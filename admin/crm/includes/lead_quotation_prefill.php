@@ -102,6 +102,34 @@ function crmQuotationMergeLiveLeadPrefill(array $prefill, array $leadPrefill): a
 }
 
 /**
+ * Normalize lead preferred hotel categories to unique "N Star" labels (sorted ascending).
+ *
+ * @param mixed $raw
+ * @return list<string>
+ */
+function crmLeadNormalizePreferredHotelCategories($raw): array
+{
+    if (!is_array($raw)) {
+        $raw = ($raw !== null && $raw !== '') ? [$raw] : [];
+    }
+    $stars = [];
+    foreach ($raw as $cat) {
+        $cat = trim((string) $cat);
+        if ($cat === '' || !preg_match('/(\d+)/', $cat, $m)) {
+            continue;
+        }
+        $n = (int) $m[1];
+        if ($n < 1 || $n > 5 || isset($stars[$n])) {
+            continue;
+        }
+        $stars[$n] = $n . ' Star';
+    }
+    ksort($stars, SORT_NUMERIC);
+
+    return array_values($stars);
+}
+
+/**
  * Map a crm_leads row to quotation_generator guest/tour prefill fields.
  */
 function crmLeadRowToQuotationPrefill(array $row, array $destinationLookup = []): array
@@ -187,6 +215,8 @@ function crmLeadRowToQuotationPrefill(array $row, array $destinationLookup = [])
     $guestName = trim((string) ($row['customer_name'] ?? ''));
     $mobileNo = trim((string) ($row['customer_phone'] ?? ''));
     $email = trim((string) ($row['customer_email'] ?? ''));
+    $preferredHotelCategories = crmLeadNormalizePreferredHotelCategories($payload['tp_hotel_category'] ?? []);
+    $rooms = max(0, (int) ($payload['tp_rooms'] ?? 0));
 
     return [
         'lead_id' => (int) ($row['id'] ?? 0),
@@ -204,6 +234,8 @@ function crmLeadRowToQuotationPrefill(array $row, array $destinationLookup = [])
         'no_of_children' => $children,
         'no_of_infants' => $infants,
         'children_ages' => $childAgesNormalized,
+        'preferred_hotel_categories' => $preferredHotelCategories,
+        'no_of_rooms' => $rooms,
     ];
 }
 

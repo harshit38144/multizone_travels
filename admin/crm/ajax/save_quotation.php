@@ -75,6 +75,26 @@ try {
         return ($encoded === false || $encoded === null) ? $fallback : $encoded;
     }
 
+    function quotationJsonIsEffectivelyEmpty($json)
+    {
+        $json = trim((string) $json);
+        if ($json === '' || $json === '[]' || $json === '{}' || $json === 'null') {
+            return true;
+        }
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded)) {
+            return $json === '';
+        }
+        if (isset($decoded['categories']) && is_array($decoded['categories'])) {
+            return count($decoded['categories']) === 0;
+        }
+        if (isset($decoded['options']) && is_array($decoded['options'])) {
+            return count($decoded['options']) === 0;
+        }
+
+        return count($decoded) === 0;
+    }
+
     $flightsJson = quotationNormalizeJson($_POST['flights_json'] ?? '', '[]');
     $hotelsJson = quotationNormalizeJson($_POST['hotels_json'] ?? '', '[]');
     $destinationName = trim((string) ($_POST['destination'] ?? ''));
@@ -136,19 +156,36 @@ try {
 
     // If client still has no quotation id (create mode / race with autosave), reuse the
     // existing row for this lead instead of inserting a duplicate UID.
+    // CRITICAL: never let a fresh Create page autosave/draft clobber a published quotation.
     if ($id <= 0 && $leadIdPost > 0) {
         $existingId = 0;
-        $findStmt = $conn->prepare('SELECT `id` FROM `crm_quotations` WHERE `lead_id` = ? ORDER BY `id` DESC LIMIT 1');
+        $existingStatus = '';
+        $findStmt = $conn->prepare('SELECT `id`, `status` FROM `crm_quotations` WHERE `lead_id` = ? ORDER BY `id` DESC LIMIT 1');
         if ($findStmt) {
             $findStmt->bind_param('i', $leadIdPost);
             if ($findStmt->execute()) {
                 $findRes = $findStmt->get_result();
                 $findRow = $findRes ? $findRes->fetch_assoc() : null;
                 $existingId = $findRow ? (int) ($findRow['id'] ?? 0) : 0;
+                $existingStatus = strtolower(trim((string) ($findRow['status'] ?? '')));
             }
             $findStmt->close();
         }
+        if ($existingStatus === '0' || $existingStatus === '') {
+            $existingStatus = 'draft';
+        }
         if ($existingId > 0) {
+            if (($isAutosave || $isDraftSave) && $existingStatus === 'published') {
+                quotationJson(true, $isAutosave
+                    ? 'Autosave skipped — published quotation already exists for this lead.'
+                    : 'A published quotation already exists for this lead. Open Edit Quotation to continue.', [
+                    'id' => $existingId,
+                    'status' => 'published',
+                    'lead_id' => $leadIdPost,
+                    'skipped_overwrite' => 1,
+                    'autosave' => $isAutosave ? 1 : 0,
+                ]);
+            }
             $id = $existingId;
         }
     }
@@ -181,101 +218,177 @@ try {
             quotationJson(false, 'Please open the current quotation version to save changes.');
         }
 
+        // Autosave must never wipe previously persisted structured JSON with empty payloads
+        // (e.g. Create tab restored after publish while flights UI is still empty).
+        if ($isAutosave) {
+            $preserveStmt = $conn->prepare(
+                'SELECT `flights_json`, `hotels_json`, `itinerary_json`, `cost_sheet_json`,
+                        `inclusion`, `exclusion`, `payment_policy`, `cancellation_policy`,
+                        `terms_conditions`, `other_details`
+                 FROM `crm_quotations` WHERE `id` = ? LIMIT 1'
+            );
+            if ($preserveStmt) {
+                $preserveStmt->bind_param('i', $id);
+                if ($preserveStmt->execute()) {
+                    $preserveRes = $preserveStmt->get_result();
+                    $prevRow = $preserveRes ? $preserveRes->fetch_assoc() : null;
+                    if (is_array($prevRow)) {
+                        if (quotationJsonIsEffectivelyEmpty($flightsJson) && !quotationJsonIsEffectivelyEmpty((string) ($prevRow['flights_json'] ?? ''))) {
+                            $flightsJson = (string) $prevRow['flights_json'];
+                        }
+                        if (quotationJsonIsEffectivelyEmpty($hotelsJson) && !quotationJsonIsEffectivelyEmpty((string) ($prevRow['hotels_json'] ?? ''))) {
+                            $hotelsJson = (string) $prevRow['hotels_json'];
+                        }
+                        if (quotationJsonIsEffectivelyEmpty($itineraryJson) && !quotationJsonIsEffectivelyEmpty((string) ($prevRow['itinerary_json'] ?? ''))) {
+                            $itineraryJson = (string) $prevRow['itinerary_json'];
+                        }
+                        if (quotationJsonIsEffectivelyEmpty($costSheetJson) && !quotationJsonIsEffectivelyEmpty((string) ($prevRow['cost_sheet_json'] ?? ''))) {
+                            $costSheetJson = (string) $prevRow['cost_sheet_json'];
+                        }
+                        $textFields = [
+                            'inclusion' => $inclusion,
+                            'exclusion' => $exclusion,
+                            'payment_policy' => $paymentPolicy,
+                            'cancellation_policy' => $cancellationPolicy,
+                            'terms_conditions' => $termsConditions,
+                            'other_details' => $otherDetails,
+                        ];
+                        foreach ($textFields as $col => $incomingHtml) {
+                            $incoming = trim(html_entity_decode(strip_tags((string) $incomingHtml), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                            $existing = trim(html_entity_decode(strip_tags((string) ($prevRow[$col] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                            if ($incoming !== '' || $existing === '') {
+                                continue;
+                            }
+                            if ($col === 'inclusion') {
+                                $inclusion = (string) $prevRow[$col];
+                            } elseif ($col === 'exclusion') {
+                                $exclusion = (string) $prevRow[$col];
+                            } elseif ($col === 'payment_policy') {
+                                $paymentPolicy = (string) $prevRow[$col];
+                            } elseif ($col === 'cancellation_policy') {
+                                $cancellationPolicy = (string) $prevRow[$col];
+                            } elseif ($col === 'terms_conditions') {
+                                $termsConditions = (string) $prevRow[$col];
+                            } elseif ($col === 'other_details') {
+                                $otherDetails = (string) $prevRow[$col];
+                            }
+                        }
+                    }
+                }
+                $preserveStmt->close();
+            }
+        }
+
         $wasDraft = $currentStatus === 'draft';
         $shouldArchive = !$isDraftSave && !$isAutosave && !$wasDraft;
-
-        if ($shouldArchive) {
-            crmQuotationArchiveCurrentVersion($conn, $id);
+        $useTxn = !$isAutosave && !$isDraftSave;
+        if ($useTxn) {
+            $conn->begin_transaction();
         }
 
-        $versionSql = $shouldArchive ? ', `version` = `version` + 1' : '';
+        try {
+            if ($shouldArchive) {
+                crmQuotationArchiveCurrentVersion($conn, $id);
+            }
 
-        $sql = "UPDATE `crm_quotations` SET
-            `guest_name`=?, `reference_name`=?, `mobile_no`=?, `email`=?, `destination`=?, `tentative_date`=?,
-            `no_of_nights`=?, `no_of_adults`=?, `no_of_children`=?, `no_of_infants`=?,
-            `flights_json`=?, `hotels_json`=?, `itinerary_json`=?,
-            `inclusion`=?, `exclusion`=?, `payment_policy`=?, `cancellation_policy`=?, `terms_conditions`=?, `other_details`=?,
-            `cost_sheet_json`=?, `total_cost`=?, `profit_type`=?, `profit_value`=?, `package_total`=?,
-            `price_per_adult`=?, `quotation_total`=?, `without_itinerary`=?, `hide_gst_note`=?,
-            `status`=?, `wizard_step`=?" . $versionSql . "
-            WHERE `id`=?";
-        $stmt = $conn->prepare($sql);
-        if (!$stmt) {
-            quotationJson(false, 'Could not prepare update. ' . $conn->error);
-        }
-        // Types: 6s + 4i + 10s + d + s + 4d + 2i + status(s) + wizard(i) + id(i)
-        $stmt->bind_param(
-            'ssssssiiiissssssssssdsddddiisii',
-            $guestName,
-            $referenceName,
-            $mobileNo,
-            $email,
-            $destination,
-            $tentativeDate,
-            $nights,
-            $adults,
-            $children,
-            $infants,
-            $flightsJson,
-            $hotelsJson,
-            $itineraryJson,
-            $inclusion,
-            $exclusion,
-            $paymentPolicy,
-            $cancellationPolicy,
-            $termsConditions,
-            $otherDetails,
-            $costSheetJson,
-            $totalCost,
-            $profitType,
-            $profitValue,
-            $packageTotal,
-            $pricePerAdult,
-            $quotationTotal,
-            $withoutItinerary,
-            $hideGstNote,
-            $newStatus,
-            $wizardStep,
-            $id
-        );
-        if (!$stmt->execute()) {
-            $err = $stmt->error;
+            $versionSql = $shouldArchive ? ', `version` = `version` + 1' : '';
+
+            $sql = "UPDATE `crm_quotations` SET
+                `guest_name`=?, `reference_name`=?, `mobile_no`=?, `email`=?, `destination`=?, `tentative_date`=?,
+                `no_of_nights`=?, `no_of_adults`=?, `no_of_children`=?, `no_of_infants`=?,
+                `flights_json`=?, `hotels_json`=?, `itinerary_json`=?,
+                `inclusion`=?, `exclusion`=?, `payment_policy`=?, `cancellation_policy`=?, `terms_conditions`=?, `other_details`=?,
+                `cost_sheet_json`=?, `total_cost`=?, `profit_type`=?, `profit_value`=?, `package_total`=?,
+                `price_per_adult`=?, `quotation_total`=?, `without_itinerary`=?, `hide_gst_note`=?,
+                `status`=?, `wizard_step`=?" . $versionSql . "
+                WHERE `id`=?";
+            $stmt = $conn->prepare($sql);
+            if (!$stmt) {
+                throw new RuntimeException('Could not prepare update. ' . $conn->error);
+            }
+            // Types: 6s + 4i + 10s + d + s + 4d + 2i + status(s) + wizard(i) + id(i)
+            $stmt->bind_param(
+                'ssssssiiiissssssssssdsddddiisii',
+                $guestName,
+                $referenceName,
+                $mobileNo,
+                $email,
+                $destination,
+                $tentativeDate,
+                $nights,
+                $adults,
+                $children,
+                $infants,
+                $flightsJson,
+                $hotelsJson,
+                $itineraryJson,
+                $inclusion,
+                $exclusion,
+                $paymentPolicy,
+                $cancellationPolicy,
+                $termsConditions,
+                $otherDetails,
+                $costSheetJson,
+                $totalCost,
+                $profitType,
+                $profitValue,
+                $packageTotal,
+                $pricePerAdult,
+                $quotationTotal,
+                $withoutItinerary,
+                $hideGstNote,
+                $newStatus,
+                $wizardStep,
+                $id
+            );
+            if (!$stmt->execute()) {
+                $err = $stmt->error;
+                $stmt->close();
+                throw new RuntimeException('Could not update quotation. ' . $err);
+            }
             $stmt->close();
-            quotationJson(false, 'Could not update quotation. ' . $err);
-        }
-        $stmt->close();
 
-        if ($leadIdPost > 0) {
-            $linkStmt = $conn->prepare('UPDATE `crm_quotations` SET `lead_id` = ? WHERE `id` = ? AND (`lead_id` IS NULL OR `lead_id` = 0)');
-            if ($linkStmt) {
-                $linkStmt->bind_param('ii', $leadIdPost, $id);
-                $linkStmt->execute();
-                $linkStmt->close();
-            }
-            crmQuotationSyncUidFromLead($conn, $id, $leadIdPost);
-        }
-
-        $uid = '';
-        $version = 1;
-        $savedLeadId = $leadIdPost;
-        $uidStmt = $conn->prepare('SELECT `quotation_uid`, `version`, `lead_id` FROM `crm_quotations` WHERE `id` = ? LIMIT 1');
-        if ($uidStmt) {
-            $uidStmt->bind_param('i', $id);
-            if ($uidStmt->execute()) {
-                $uidRes = $uidStmt->get_result();
-                $uidRow = $uidRes ? $uidRes->fetch_assoc() : null;
-                $uid = $uidRow ? (string) $uidRow['quotation_uid'] : '';
-                $version = $uidRow ? max(1, (int) ($uidRow['version'] ?? 1)) : 1;
-                if ($uidRow && (int) ($uidRow['lead_id'] ?? 0) > 0) {
-                    $savedLeadId = (int) $uidRow['lead_id'];
+            if ($leadIdPost > 0) {
+                $linkStmt = $conn->prepare('UPDATE `crm_quotations` SET `lead_id` = ? WHERE `id` = ? AND (`lead_id` IS NULL OR `lead_id` = 0)');
+                if ($linkStmt) {
+                    $linkStmt->bind_param('ii', $leadIdPost, $id);
+                    $linkStmt->execute();
+                    $linkStmt->close();
                 }
+                crmQuotationSyncUidFromLead($conn, $id, $leadIdPost);
             }
-            $uidStmt->close();
-        }
 
-        // Lead stage New Lead → Quoted only after a successful publish (not draft/autosave).
-        if ($leadIdPost > 0 && !$isAutosave && !$isDraftSave) {
-            crmLeadSyncFeatureStageForLead($conn, $leadIdPost);
+            $uid = '';
+            $version = 1;
+            $savedLeadId = $leadIdPost;
+            $uidStmt = $conn->prepare('SELECT `quotation_uid`, `version`, `lead_id` FROM `crm_quotations` WHERE `id` = ? LIMIT 1');
+            if ($uidStmt) {
+                $uidStmt->bind_param('i', $id);
+                if ($uidStmt->execute()) {
+                    $uidRes = $uidStmt->get_result();
+                    $uidRow = $uidRes ? $uidRes->fetch_assoc() : null;
+                    $uid = $uidRow ? (string) $uidRow['quotation_uid'] : '';
+                    $version = $uidRow ? max(1, (int) ($uidRow['version'] ?? 1)) : 1;
+                    if ($uidRow && (int) ($uidRow['lead_id'] ?? 0) > 0) {
+                        $savedLeadId = (int) $uidRow['lead_id'];
+                    }
+                }
+                $uidStmt->close();
+            }
+
+            // Lead stage New Lead → Quoted only after a successful publish (not draft/autosave).
+            if ($leadIdPost > 0 && !$isAutosave && !$isDraftSave) {
+                crmLeadSyncFeatureStageForLead($conn, $leadIdPost);
+            }
+
+            if ($useTxn) {
+                $conn->commit();
+            }
+        } catch (Throwable $txnEx) {
+            if ($useTxn) {
+                $conn->rollback();
+            }
+            quotationJson(false, $txnEx->getMessage());
         }
 
         if ($isAutosave) {
@@ -327,71 +440,86 @@ try {
     }
 
     $uid = crmResolveQuotationUid($conn, $leadIdPost);
-
-    $sql = "INSERT INTO `crm_quotations`
-        (`quotation_uid`, `lead_id`, `version`, `status`, `wizard_step`, `guest_name`, `reference_name`, `mobile_no`, `email`, `destination`, `tentative_date`,
-         `no_of_nights`, `no_of_adults`, `no_of_children`, `no_of_infants`,
-         `flights_json`, `hotels_json`, `itinerary_json`,
-         `inclusion`, `exclusion`, `payment_policy`, `cancellation_policy`, `terms_conditions`, `other_details`,
-         `cost_sheet_json`, `total_cost`, `profit_type`, `profit_value`, `package_total`,
-         `price_per_adult`, `quotation_total`, `without_itinerary`, `hide_gst_note`,
-         `created_by_id`, `created_by_name`)
-        VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-
-    $stmt = $conn->prepare($sql);
-    if (!$stmt) {
-        quotationJson(false, 'Could not prepare save. ' . $conn->error);
+    $insertTxn = !$isAutosave && !$isDraftSave;
+    if ($insertTxn) {
+        $conn->begin_transaction();
     }
-    $leadIdInsert = $leadIdPost > 0 ? $leadIdPost : null;
-    $stmt->bind_param(
-        'sisissssssiiiissssssssssdsddddiiis',
-        $uid,
-        $leadIdInsert,
-        $newStatus,
-        $wizardStep,
-        $guestName,
-        $referenceName,
-        $mobileNo,
-        $email,
-        $destination,
-        $tentativeDate,
-        $nights,
-        $adults,
-        $children,
-        $infants,
-        $flightsJson,
-        $hotelsJson,
-        $itineraryJson,
-        $inclusion,
-        $exclusion,
-        $paymentPolicy,
-        $cancellationPolicy,
-        $termsConditions,
-        $otherDetails,
-        $costSheetJson,
-        $totalCost,
-        $profitType,
-        $profitValue,
-        $packageTotal,
-        $pricePerAdult,
-        $quotationTotal,
-        $withoutItinerary,
-        $hideGstNote,
-        $createdById,
-        $createdByName
-    );
 
-    if (!$stmt->execute()) {
-        $err = $stmt->error;
+    try {
+        $sql = "INSERT INTO `crm_quotations`
+            (`quotation_uid`, `lead_id`, `version`, `status`, `wizard_step`, `guest_name`, `reference_name`, `mobile_no`, `email`, `destination`, `tentative_date`,
+             `no_of_nights`, `no_of_adults`, `no_of_children`, `no_of_infants`,
+             `flights_json`, `hotels_json`, `itinerary_json`,
+             `inclusion`, `exclusion`, `payment_policy`, `cancellation_policy`, `terms_conditions`, `other_details`,
+             `cost_sheet_json`, `total_cost`, `profit_type`, `profit_value`, `package_total`,
+             `price_per_adult`, `quotation_total`, `without_itinerary`, `hide_gst_note`,
+             `created_by_id`, `created_by_name`)
+            VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            throw new RuntimeException('Could not prepare save. ' . $conn->error);
+        }
+        $leadIdInsert = $leadIdPost > 0 ? $leadIdPost : null;
+        $stmt->bind_param(
+            'sisissssssiiiissssssssssdsddddiiis',
+            $uid,
+            $leadIdInsert,
+            $newStatus,
+            $wizardStep,
+            $guestName,
+            $referenceName,
+            $mobileNo,
+            $email,
+            $destination,
+            $tentativeDate,
+            $nights,
+            $adults,
+            $children,
+            $infants,
+            $flightsJson,
+            $hotelsJson,
+            $itineraryJson,
+            $inclusion,
+            $exclusion,
+            $paymentPolicy,
+            $cancellationPolicy,
+            $termsConditions,
+            $otherDetails,
+            $costSheetJson,
+            $totalCost,
+            $profitType,
+            $profitValue,
+            $packageTotal,
+            $pricePerAdult,
+            $quotationTotal,
+            $withoutItinerary,
+            $hideGstNote,
+            $createdById,
+            $createdByName
+        );
+
+        if (!$stmt->execute()) {
+            $err = $stmt->error;
+            $stmt->close();
+            throw new RuntimeException('Could not save quotation. ' . $err);
+        }
+        $newId = (int) $stmt->insert_id;
         $stmt->close();
-        quotationJson(false, 'Could not save quotation. ' . $err);
-    }
-    $newId = (int) $stmt->insert_id;
-    $stmt->close();
 
-    // Lead stage New Lead → Quoted only after a successful publish (not draft/autosave).
-    if ($leadIdPost > 0 && !$isAutosave && !$isDraftSave) {
-        crmLeadSyncFeatureStageForLead($conn, $leadIdPost);
+        // Lead stage New Lead → Quoted only after a successful publish (not draft/autosave).
+        if ($leadIdPost > 0 && !$isAutosave && !$isDraftSave) {
+            crmLeadSyncFeatureStageForLead($conn, $leadIdPost);
+        }
+
+        if ($insertTxn) {
+            $conn->commit();
+        }
+    } catch (Throwable $insertEx) {
+        if ($insertTxn) {
+            $conn->rollback();
+        }
+        quotationJson(false, $insertEx->getMessage());
     }
 
     if ($isAutosave) {

@@ -1016,8 +1016,14 @@
         return
       }
 
-      // Relay data-change notifications to every open tab pane (e.g. new CRM user).
-      if (data.type === 'mz-data-changed' && els.panes) {
+      // Create Quotation → Edit Quotation after first successful publish.
+      if (data.type === 'mz-tabs-set-path' && data.path) {
+        retargetTabPathFromFrame(ev.source, data)
+        return
+      }
+
+      // Relay lead-row refreshes + data-change notifications to every open tab pane.
+      if ((data.type === 'mz-data-changed' || data.type === 'mz-leads-refresh-row') && els.panes) {
         Array.prototype.slice.call(els.panes.querySelectorAll('iframe.mz-tab-frame')).forEach(function (frame) {
           try {
             if (frame.contentWindow && frame.contentWindow !== ev.source) {
@@ -1027,6 +1033,89 @@
         })
       }
     })
+  }
+
+  /** Find the tab whose iframe contentWindow matches the postMessage source. */
+  function findTabByFrameWindow (win) {
+    if (!win || !els.panes) return null
+    var panes = els.panes.querySelectorAll('.mz-tab-pane')
+    for (var i = 0; i < panes.length; i++) {
+      var pane = panes[i]
+      var iframe = pane.querySelector('iframe.mz-tab-frame')
+      if (!iframe) continue
+      try {
+        if (iframe.contentWindow === win) {
+          return findTab(pane.getAttribute('data-tab-id'))
+        }
+      } catch (e) {}
+    }
+    return null
+  }
+
+  /**
+   * Update a Create Quotation tab to Edit Quotation (?id=N) after publish,
+   * including tab identity, title, and persisted path — without wiping the iframe.
+   */
+  function retargetTabPathFromFrame (sourceWin, data) {
+    var norm = normalizePath(data.path) || normalizePath(toAbsoluteUrl(data.path))
+    if (!norm) return
+
+    var tab = findTabByFrameWindow(sourceWin)
+    if (!tab && data.quotation_id) {
+      tab = findQuotationTabById(data.quotation_id)
+    }
+    if (!tab && data.lead_id) {
+      var leadKey = 'crm/quotation_generator.php?lead_id=' + String(data.lead_id)
+      tab = findTab(leadKey)
+      if (!tab) {
+        for (var li = 0; li < state.tabs.length; li++) {
+          var cand = state.tabs[li]
+          if (!isMultiInstancePage(cand.path)) continue
+          var p = parseQueryParams(cand.path)
+          if (p.lead_id && String(p.lead_id) === String(data.lead_id) && !p.id) {
+            tab = cand
+            break
+          }
+        }
+      }
+    }
+    if (!tab) return
+
+    var oldId = tab.id
+    var nextId = tabIdFromPath(norm)
+    tab.path = canonicalPathForTab(norm)
+    if (data.title) tab.title = String(data.title)
+
+    if (nextId && nextId !== oldId) {
+      tab.id = nextId
+      if (state.activeId === oldId) state.activeId = nextId
+      state.mru = state.mru.map(function (id) { return id === oldId ? nextId : id })
+      var pane = findPaneEl(oldId)
+      if (pane) {
+        pane.setAttribute('data-tab-id', nextId)
+        var iframe = pane.querySelector('iframe.mz-tab-frame')
+        if (iframe) iframe.setAttribute('data-tab-id', nextId)
+      }
+      // Drop any duplicate Edit tab that already pointed at this quotation id.
+      state.tabs = state.tabs.filter(function (t) {
+        return t === tab || t.id !== nextId
+      })
+    }
+
+    if (data.reload) {
+      var paneReload = findPaneEl(tab.id)
+      var iframeReload = paneReload && paneReload.querySelector('iframe.mz-tab-frame')
+      if (iframeReload) {
+        iframeReload.setAttribute('data-mz-restoring', '1')
+        iframeReload.src = toFrameSrc(tab.path)
+      }
+    }
+
+    persist()
+    renderAll()
+    if (state.activeId === tab.id) {
+      replaceHistory(tab)
+    }
   }
 
   /**

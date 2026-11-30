@@ -5,6 +5,7 @@ require_once __DIR__ . '/includes/lead_quotation_prefill.php';
 require_once __DIR__ . '/includes/lead_db.php';
 require_once __DIR__ . '/includes/supplier_db.php';
 require_once __DIR__ . '/includes/quotation_terms_db.php';
+require_once __DIR__ . '/includes/quotation_itinerary_static_images.php';
 require_once __DIR__ . '/../mail/includes/mail_db.php';
 require_once __DIR__ . '/../mail/includes/mail_service.php';
 
@@ -4326,8 +4327,10 @@ $qWizardSteps = [
         .q-ai-incl-doc .q-ai-incl-sec[data-sec="transfers"] .q-ai-incl-sec-title i { color: #0284c7; }
         .q-ai-incl-doc .q-ai-incl-sec[data-sec="other"] .q-ai-incl-sec-title i { color: #78716c; }
         .q-ai-incl-doc .q-ai-incl-sec[data-sec="visa"] .q-ai-incl-sec-title i { color: #7c3aed; }
+        .q-ai-incl-doc .q-ai-incl-sec[data-sec="insurance"] .q-ai-incl-sec-title i { color: #059669; }
 
-        .note-editable .q-ai-incl-sec[data-sec="visa"] .q-ai-incl-sec-title {
+        .note-editable .q-ai-incl-sec[data-sec="visa"] .q-ai-incl-sec-title,
+        .note-editable .q-ai-incl-sec[data-sec="insurance"] .q-ai-incl-sec-title {
             display: flex;
             align-items: center;
             gap: 0.45rem;
@@ -4342,6 +4345,25 @@ $qWizardSteps = [
             text-align: center;
             color: #7c3aed;
             font-size: 1.03rem;
+        }
+
+        .note-editable .q-ai-incl-sec[data-sec="insurance"] .q-ai-incl-sec-title i {
+            width: 1.15rem;
+            text-align: center;
+            color: #059669;
+            font-size: 1.03rem;
+        }
+
+        .note-editable .q-ai-incl-sec[data-sec="insurance"] ul {
+            margin: 0 0 0 1.35rem;
+            padding: 0;
+            list-style: disc;
+        }
+
+        .note-editable .q-ai-incl-sec[data-sec="insurance"] li {
+            margin: 0 0 0.18rem;
+            line-height: 1.45;
+            color: #1f2937;
         }
 
         .q-ai-incl-doc .q-ai-incl-sec ul {
@@ -15396,6 +15418,10 @@ $qWizardSteps = [
             background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23e10600' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 8h18l6 6v26H12z'/%3E%3Cpath d='M30 8v6h6'/%3E%3Ccircle cx='24' cy='24' r='5'/%3E%3Cpath d='M16 36c1.5-4 14.5-4 16 0'/%3E%3C/svg%3E");
         }
 
+        .qp-incl-edit .q-ai-incl-sec[data-sec="insurance"] .q-ai-incl-sec-title i {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23e10600' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M24 6l14 6v10c0 10-6 16-14 20-8-4-14-10-14-20V12z'/%3E%3Cpath d='M18 24l4 4 8-8'/%3E%3C/svg%3E");
+        }
+
         .qp-incl-edit .q-ai-incl-sec-title strong {
             position: relative;
             display: inline-block;
@@ -20684,6 +20710,13 @@ $qWizardSteps = [
         var Q_DESTINATION_TOUR_TYPE = <?= json_encode($qDestinationTourType, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}' ?>;
         var Q_DESTINATION_COUNTRY_ID_BY_NAME = <?= json_encode($qDestinationCountryIdByName, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}' ?>;
         var QUOTATION_TERMS_MASTER = <?= json_encode($quotationTermsMaster, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}' ?>;
+        var QUOTATION_ITINERARY_STATIC_IMAGES = <?= json_encode(crmQuotationItineraryStaticImages(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}' ?>;
+        <?php
+        // Auto AI on Itinerary→Next only for brand-new create pages (no ?id=).
+        // Do NOT key off live #q_id — DB autosave assigns an id during first create.
+        $qAutoAiInclExclEnabled = ($editId <= 0);
+        ?>
+        var Q_AUTO_AI_INCL_EXCL_ENABLED = <?= $qAutoAiInclExclEnabled ? 'true' : 'false' ?>;
         var Q_SUPPLIER_MAIL_TEMPLATE = <?= json_encode([
             'subject' => $qMailSubject,
             'body_html' => $qMailBodyHtml,
@@ -20693,9 +20726,9 @@ $qWizardSteps = [
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0/dist/js/select2.min.js"></script>
     <script src="crm/assets/vendor/html2pdf.bundle.min.js?v=1"></script>
     <script src="crm/assets/airport_timezones.js?v=3"></script>
-    <script src="crm/assets/quotation_generator.js?v=432"></script>
+    <script src="crm/assets/quotation_generator.js?v=437"></script>
     <script src="crm/assets/quotation_flight_search.js?v=39"></script>
-    <script src="crm/assets/quotation_itinerary_images.js?v=8"></script>
+    <script src="crm/assets/quotation_itinerary_images.js?v=9"></script>
     <script src="crm/assets/quotation_supplier_mail.js?v=21"></script>
     <script>
         $(function () {

@@ -4195,7 +4195,10 @@ if (empty($leadSourceOptions)) {
 
             function syncConditionalSvcFields(selected) {
                 var hotelChecked = selected.indexOf('hotel') >= 0;
+                var tourChecked = selected.indexOf('tour_package') >= 0;
                 var vehicleChecked = selected.indexOf('vehicle') >= 0;
+                // Pref. Hotel Categories / Rooms live in Tour Package — show for Tour or Hotel.
+                var showHotelExtras = hotelChecked || tourChecked;
                 var $hotelFields = $form.find('.js-hotel-svc-fields');
                 var $vehicleFields = $form.find('.js-vehicle-svc-fields');
                 var $budgetField = $form.find('.js-tp-rg-wrap > .form-group').first();
@@ -4205,6 +4208,7 @@ if (empty($leadSourceOptions)) {
                     hotelChecked = hotelChecked
                         || intakeFieldEnabled('tp_hotel_category')
                         || intakeFieldEnabled('tp_rooms');
+                    showHotelExtras = hotelChecked;
                     // Vehicle Type is not offered on customer intake forms
                     vehicleChecked = false;
 
@@ -4219,8 +4223,8 @@ if (empty($leadSourceOptions)) {
 
                     $vehicleFields.hide().find('input, select, textarea, button').prop('disabled', true);
                 } else {
-                    $hotelFields.toggle(hotelChecked);
-                    $hotelFields.find('input, select, textarea, button').prop('disabled', !hotelChecked);
+                    $hotelFields.toggle(showHotelExtras);
+                    $hotelFields.find('input, select, textarea, button').prop('disabled', !showHotelExtras);
 
                     $vehicleFields.toggle(vehicleChecked);
                     $vehicleFields.find('input, select, textarea, button').prop('disabled', !vehicleChecked);
@@ -4231,7 +4235,7 @@ if (empty($leadSourceOptions)) {
                     }
                 }
 
-                if (hotelChecked) {
+                if (showHotelExtras) {
                     $budgetField.removeClass('col-md-6').addClass('col-md-3');
                     $guestsField.removeClass('col-md-6').addClass('col-md-3');
                 } else {

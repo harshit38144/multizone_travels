@@ -8097,22 +8097,46 @@ foreach ($destinationLookup as $destId => $destName) {
             return;
         }
         opts = opts || {};
+        var $tbody = $('table.crm-leads-table tbody').first();
+        var $existing = $tbody.length ? $tbody.find('tr[data-lead-id="' + leadId + '"]') : $();
+        var previousStage = '';
+        if ($existing.length) {
+            previousStage = String(
+                $existing.find('.js-lead-stage-select').attr('data-stage')
+                || $existing.find('.js-lead-stage-select').val()
+                || ''
+            );
+        }
         $.getJSON('crm/leads.php', { ajax_row: leadId })
             .done(function (res) {
                 if (!res || !res.success || !res.html) {
                     return;
                 }
-                var $tbody = $('table.crm-leads-table tbody').first();
+                if (!$tbody.length) {
+                    $tbody = $('table.crm-leads-table tbody').first();
+                }
                 if (!$tbody.length) {
                     return;
                 }
-                var $existing = $tbody.find('tr[data-lead-id="' + leadId + '"]');
+                $existing = $tbody.find('tr[data-lead-id="' + leadId + '"]');
                 var $row = $(res.html);
                 if ($existing.length) {
                     $existing.replaceWith($row);
                 } else if (opts.prependIfMissing) {
                     $tbody.find('td[colspan]').closest('tr').remove();
                     $tbody.prepend($row);
+                } else {
+                    return;
+                }
+                var nextStage = String(
+                    $row.find('.js-lead-stage-select').attr('data-stage')
+                    || $row.find('.js-lead-stage-select').val()
+                    || ''
+                );
+                if (previousStage && nextStage && previousStage !== nextStage
+                    && typeof leadsShiftStageCount === 'function') {
+                    leadsShiftStageCount(previousStage, -1);
+                    leadsShiftStageCount(nextStage, 1);
                 }
                 if (typeof scheduleLeadsTablePaneHeight === 'function') {
                     scheduleLeadsTablePaneHeight();

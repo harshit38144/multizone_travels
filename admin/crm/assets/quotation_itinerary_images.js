@@ -437,8 +437,13 @@
             }
         }).done(function (res) {
             if (res && res.success && res.url) {
-                $card.find('.q-day-image').val(res.url);
-                qiiUpdatePreview($card, res.url);
+                if (typeof window.qSetItineraryDayImage === 'function') {
+                    window.qSetItineraryDayImage($card, res.url, 'manual');
+                } else {
+                    $card.find('.q-day-image').val(res.url);
+                    $card.attr('data-image-source', 'manual');
+                    qiiUpdatePreview($card, res.url);
+                }
                 $('#qiiImageModal').modal('hide');
             } else {
                 alert((res && res.message) ? res.message : 'Could not save image.');
@@ -459,8 +464,14 @@
         $(document).on('click', '.q-clear-day-image', function (e) {
             e.preventDefault();
             var $card = $(this).closest('.q-day-card');
-            $card.find('.q-day-image').val('');
-            qiiUpdatePreview($card, '');
+            // Mark cleared images as manual so static first/last defaults are not re-applied.
+            if (typeof window.qSetItineraryDayImage === 'function') {
+                window.qSetItineraryDayImage($card, '', 'manual', { forceManualEmpty: true });
+            } else {
+                $card.find('.q-day-image').val('');
+                $card.attr('data-image-source', 'manual');
+                qiiUpdatePreview($card, '');
+            }
         });
 
         $('#qiiSearchBtn').on('click', function () {

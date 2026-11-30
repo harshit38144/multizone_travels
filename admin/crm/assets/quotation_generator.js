@@ -1975,29 +1975,48 @@
         writeInclusionEditorHtml($ta, next);
     }
 
-    var Q_TRAVEL_INSURANCE_INCLUSION_TEXT = 'Travel Insurance';
-
     function isTravelInsuranceInclusionEnabled() {
         return $('#qAddTravelInsurance').is(':checked');
     }
 
+    function getTravelInsuranceDestinationLabel() {
+        return String($('[name=destination]').val() || $('#qDestinationInput').val() || '').trim();
+    }
+
+    /** Destination-specific bullet, e.g. "Switzerland Travel Insurance." */
+    function getAutoTravelInsuranceInclusionText() {
+        var dest = getTravelInsuranceDestinationLabel();
+        if (dest) {
+            return dest + ' Travel Insurance.';
+        }
+        return 'Travel Insurance.';
+    }
+
     function inclusionHasTravelInsurance(html) {
         html = String(html || '');
-        if (/data-q-auto-travel-insurance/i.test(html)) {
+        if (/data-sec=["']insurance["']/i.test(html) || /data-q-auto-travel-insurance/i.test(html)) {
             return true;
         }
-        return /<(p|li)(?:\s[^>]*)?>\s*(?:<(?:strong|b|em|span)(?:\s[^>]*)?>\s*)*Travel\s+Insurance\.?(?:\s*<\/(?:strong|b|em|span)>)?\s*<\/\1>/i.test(html);
+        return /<(p|li)(?:\s[^>]*)?>\s*(?:<(?:strong|b|em|span)(?:\s[^>]*)?>\s*)*(?:[^<]{0,80}?\s+)?Travel\s+Insurance\.?(?:\s*<\/(?:strong|b|em|span)>)?\s*<\/\1>/i.test(html);
     }
 
     function stripAutoTravelInsuranceHtml(html) {
         html = String(html || '');
+        // Full Insurance section (checkbox-managed).
+        html = html.replace(/<div[^>]*\bdata-sec=["']insurance["'][^>]*>[\s\S]*?<\/div>/gi, '');
+        html = html.replace(/<div[^>]*\bdata-q-auto-travel-insurance\b[^>]*>[\s\S]*?<\/div>/gi, '');
         html = html.replace(
             /<(p|div|li)([^>]*)\sdata-q-auto-travel-insurance(?:=["'][^"']*["'])?([^>]*)>[\s\S]*?<\/\1>/gi,
             ''
         );
-        // Exact "Travel Insurance" lines only — do not touch longer insurance phrases.
+        // Legacy plain "Travel Insurance" / "{Destination} Travel Insurance." lines only.
         html = html.replace(
-            /<(p|li)(?:\s[^>]*)?>\s*(?:<(?:strong|b|em|span)(?:\s[^>]*)?>\s*)*Travel\s+Insurance\.?(?:\s*<\/(?:strong|b|em|span)>)?\s*<\/\1>/gi,
+            /<(p|li)(?:\s[^>]*)?>\s*(?:<(?:strong|b|em|span)(?:\s[^>]*)?>\s*)*(?:[^<]{0,80}?\s+)?Travel\s+Insurance\.?(?:\s*<\/(?:strong|b|em|span)>)?\s*<\/\1>/gi,
+            ''
+        );
+        // Orphan Insurance headings left after list removal.
+        html = html.replace(
+            /<p[^>]*class=["'][^"']*q-ai-incl-sec-title[^"']*["'][^>]*>\s*(?:<i[^>]*>\s*<\/i>\s*)?(?:<(?:strong|b)[^>]*>\s*)?Insurance(?:\s*<\/(?:strong|b)>)?\s*<\/p>/gi,
             ''
         );
         html = html.replace(/(?:\s*<p>(?:\s|&nbsp;|<br\s*\/?>)*<\/p>)+\s*$/i, '');
@@ -2005,10 +2024,18 @@
     }
 
     function buildAutoTravelInsuranceHtml() {
-        return '<p data-q-auto-travel-insurance="1">' + esc(Q_TRAVEL_INSURANCE_INCLUSION_TEXT) + '</p>';
+        var text = getAutoTravelInsuranceInclusionText();
+        // Same section layout as Airfare / Visa — Insurance heading + bullet at the end.
+        return '<div class="q-ai-incl-sec" data-sec="insurance" data-q-auto-travel-insurance="1">' +
+            '<p class="q-ai-incl-sec-title">' +
+            '<i class="fas fa-shield-alt" aria-hidden="true"></i> ' +
+            '<strong>Insurance</strong>' +
+            '</p>' +
+            '<ul><li data-q-auto-travel-insurance="1">' + esc(text) + '</li></ul>' +
+            '</div>';
     }
 
-    /** Append Travel Insurance as the last inclusion line (deduped). */
+    /** Append Insurance section at the end (strip first so toggles never duplicate). */
     function appendAutoTravelInsuranceHtml(html, enabled) {
         html = stripAutoTravelInsuranceHtml(html);
         if (!enabled) {
@@ -2408,7 +2435,8 @@
     var qHotelSearchUrl = 'crm/ajax/search_quotation_hotels.php';
     var qHotelCategorySeq = 1;
     var qActiveHotelCategoryId = '';
-    var Q_MAX_HOTEL_OPTIONS = 2;
+    // Support one option per preferred star category (3/4/5 Star, and up to 1–5).
+    var Q_MAX_HOTEL_OPTIONS = 5;
 
     function nextHotelCategoryId() {
         return 'opt_' + (qHotelCategorySeq++);
@@ -3335,6 +3363,100 @@
             categories: [{ id: 'opt_1', label: defaultHotelCategoryLabel(0), option_star: '', hotels: [] }],
             active_category_id: 'opt_1'
         };
+    }
+
+    /** Parse "4 Star" / "4★" / 4 → numeric option_star. */
+    function parsePreferredHotelStarValue(value) {
+        var m = String(value || '').match(/(\d+)/);
+        if (!m) {
+            return '';
+        }
+        return normalizeOptionStar(m[1]);
+    }
+
+    /**
+     * Build Hotel Details options from lead preferred hotel categories.
+     * Each selected star becomes one Option with shared stay defaults; hotel/rate stay blank.
+     */
+    function buildHotelsPrefillFromLeadPreferredCategories(p) {
+        p = p || {};
+        var rawCats = Array.isArray(p.preferred_hotel_categories) ? p.preferred_hotel_categories : [];
+        var stars = [];
+        rawCats.forEach(function (label) {
+            var n = parsePreferredHotelStarValue(label);
+            if (n && stars.indexOf(n) < 0) {
+                stars.push(n);
+            }
+        });
+        stars.sort(function (a, b) { return a - b; });
+        if (!stars.length) {
+            return null;
+        }
+        stars = stars.slice(0, Q_MAX_HOTEL_OPTIONS);
+
+        var rooms = parseInt(p.no_of_rooms, 10) || 0;
+        if (rooms < 1) {
+            rooms = 1;
+        }
+        var nights = parseInt(p.no_of_nights, 10) || 0;
+        if (nights < 1) {
+            nights = 1;
+        }
+        var checkin = normalizeLegacyDateInput(p.tentative_date || '');
+        var checkout = checkin ? addHotelDays(checkin, nights) : '';
+        var stayHotel = {
+            rooms: rooms,
+            nights: nights,
+            checkin: checkin,
+            checkout: checkout,
+            check_in: checkin,
+            check_out: checkout,
+            meal_plan: 'CP'
+        };
+
+        var categories = stars.map(function (star, idx) {
+            return {
+                id: 'opt_' + (idx + 1),
+                label: defaultHotelCategoryLabel(idx),
+                option_star: star,
+                hotels: [$.extend({}, stayHotel)]
+            };
+        });
+        return {
+            categories: categories,
+            active_category_id: categories[0].id
+        };
+    }
+
+    /** True when hotels are still empty enough to seed from lead preferred categories. */
+    function hotelsNeedLeadCategorySeed(raw) {
+        var data = normalizeHotelsPrefill(raw || []);
+        var cats = data.categories || [];
+        if (cats.length > 1) {
+            return false;
+        }
+        if (cats.length === 1 && normalizeOptionStar(cats[0].option_star)) {
+            return false;
+        }
+        var hotels = (cats[0] && cats[0].hotels) || [];
+        if (!hotels.length) {
+            return true;
+        }
+        return !hotels.some(function (h) {
+            if (!h || typeof h !== 'object') {
+                return false;
+            }
+            if (String(h.name || h.hotel_name || '').trim()) {
+                return true;
+            }
+            if ((parseInt(h.hotel_id, 10) || 0) > 0) {
+                return true;
+            }
+            if ((parseFloat(h.rate || h.amount) || 0) > 0) {
+                return true;
+            }
+            return false;
+        });
     }
 
     function renderHotelCategories(rawHotels) {
@@ -5129,6 +5251,7 @@
                 overnight: String(prev.overnight || '').trim() ? prev.overnight : nextOvernight,
                 meal: String(prev.meal || '').trim() ? prev.meal : nextMeal,
                 image: prev.image || '',
+                image_source: prev.image_source || '',
                 tours: prev.tours || '',
                 transfers: prev.transfers || ''
             });
@@ -5935,6 +6058,139 @@
         return '';
     }
 
+    function getItineraryStaticImagePaths() {
+        var cfg = (typeof QUOTATION_ITINERARY_STATIC_IMAGES === 'object' && QUOTATION_ITINERARY_STATIC_IMAGES)
+            ? QUOTATION_ITINERARY_STATIC_IMAGES
+            : {};
+        return {
+            arrival: String(cfg.arrival || 'crm/assets/itinerary/arrival.jpg').trim(),
+            departure: String(cfg.departure || 'crm/assets/itinerary/departure.jpg').trim()
+        };
+    }
+
+    function normalizeItineraryImagePath(url) {
+        url = String(url || '').trim();
+        if (!url) {
+            return '';
+        }
+        if (/^(https?:)?\/\//i.test(url) || /^data:/i.test(url)) {
+            return url;
+        }
+        return url.replace(/^\.?\//, '').replace(/^admin\//i, '');
+    }
+
+    function itineraryImagePathKey(url) {
+        url = normalizeItineraryImagePath(url).split('?')[0].split('#')[0].toLowerCase();
+        if (!url) {
+            return '';
+        }
+        // Compare by filename/path suffix so localhost vs production still match.
+        var marker = 'crm/assets/itinerary/';
+        var idx = url.indexOf(marker);
+        if (idx >= 0) {
+            return url.slice(idx);
+        }
+        return url.replace(/^.*\//, '');
+    }
+
+    function classifyItineraryImageSource(url, explicitSource) {
+        var source = String(explicitSource || '').trim().toLowerCase();
+        if (source === 'manual' || source === 'static_arrival' || source === 'static_departure') {
+            return source;
+        }
+        url = normalizeItineraryImagePath(url);
+        if (!url) {
+            return '';
+        }
+        var paths = getItineraryStaticImagePaths();
+        var key = itineraryImagePathKey(url);
+        if (key && key === itineraryImagePathKey(paths.arrival)) {
+            return 'static_arrival';
+        }
+        if (key && key === itineraryImagePathKey(paths.departure)) {
+            return 'static_departure';
+        }
+        return 'manual';
+    }
+
+    function isProtectedItineraryImage(url, source) {
+        source = classifyItineraryImageSource(url, source);
+        if (source === 'manual') {
+            return true;
+        }
+        url = normalizeItineraryImagePath(url);
+        if (!url) {
+            return false;
+        }
+        // Non-static existing image (upload / search / saved quotation) is protected.
+        return source !== 'static_arrival' && source !== 'static_departure';
+    }
+
+    function setItineraryDayImage($card, url, source, opts) {
+        if (!$card || !$card.length) {
+            return;
+        }
+        opts = opts || {};
+        url = normalizeItineraryImagePath(url);
+        source = classifyItineraryImageSource(url, source);
+        if (!url) {
+            source = opts.forceManualEmpty ? 'manual' : '';
+        }
+        $card.find('.q-day-image').val(url);
+        $card.attr('data-image-source', source || '');
+        updateDayImagePreview($card, url);
+    }
+
+    /**
+     * Day 1 → static arrival, last day → static departure (single-day uses arrival).
+     * Never overwrites manually uploaded/selected images. Intermediate days that still
+     * hold a moved endpoint static image are cleared so existing search/upload flow applies.
+     */
+    function applyStaticItineraryEndpointImages() {
+        var $cards = $('#qItineraryDays .q-day-card');
+        var total = $cards.length;
+        if (!total) {
+            return;
+        }
+        var paths = getItineraryStaticImagePaths();
+        if (!paths.arrival && !paths.departure) {
+            return;
+        }
+
+        $cards.each(function (index) {
+            var $card = $(this);
+            var url = normalizeItineraryImagePath($card.find('.q-day-image').val() || '');
+            var source = classifyItineraryImageSource(url, $card.attr('data-image-source') || '');
+            if (source) {
+                $card.attr('data-image-source', source);
+            }
+
+            var isFirst = index === 0;
+            var isLast = index === total - 1;
+            var isSingle = total === 1;
+            var protectedImg = isProtectedItineraryImage(url, source);
+
+            if (isSingle || isFirst) {
+                if (!protectedImg) {
+                    setItineraryDayImage($card, paths.arrival, 'static_arrival');
+                }
+                return;
+            }
+
+            if (isLast) {
+                if (!protectedImg) {
+                    setItineraryDayImage($card, paths.departure, 'static_departure');
+                }
+                return;
+            }
+
+            // Intermediate day: drop endpoint static defaults only (keep manual/search images).
+            if (source === 'static_arrival' || source === 'static_departure') {
+                setItineraryDayImage($card, '', '');
+            }
+        });
+    }
+
     function normalizeItineraryDay(day) {
         day = day || {};
         var title = day.title || day.caption || '';
@@ -5944,10 +6200,13 @@
         if (!title && day.date) {
             title = String(day.date);
         }
+        var image = day.image || day.img || day.image_url || '';
+        var imageSource = classifyItineraryImageSource(image, day.image_source || day.imageSource || '');
         return {
             title: title,
             description: day.description || day.todo || '',
-            image: day.image || day.img || day.image_url || '',
+            image: image,
+            image_source: imageSource,
             overnight: String(day.overnight || day.overnight_stay || day.stay || '').trim(),
             meal: String(day.meal || day.meals || day.meal_plan || '').trim(),
             tours: normalizeDayServiceMode(day.tours || day.tour_type || day.tour_mode),
@@ -5968,10 +6227,16 @@
         for (var i = 0; i < maxLen; i++) {
             var cur = normalizeItineraryDay(existing[i] || {});
             var saved = normalizeItineraryDay(seed[i] || {});
+            var image = cur.image || saved.image;
+            var imageSource = cur.image_source || saved.image_source || '';
+            if (!imageSource && image) {
+                imageSource = classifyItineraryImageSource(image, '');
+            }
             out.push({
                 title: cur.title || saved.title,
                 description: cur.description || saved.description,
-                image: cur.image || saved.image,
+                image: image,
+                image_source: imageSource,
                 overnight: cur.overnight || saved.overnight,
                 meal: cur.meal || saved.meal,
                 tours: cur.tours || saved.tours,
@@ -6526,6 +6791,7 @@
             title: '',
             description: '',
             image: '',
+            image_source: '',
             overnight: '',
             meal: '',
             tours: '',
@@ -6777,10 +7043,12 @@
                 $c.find('.q-day-meal').val(mealVal);
             }
             html = stripDayMetaFromDescription(html);
+            var imageSource = classifyItineraryImageSource(imageVal, $c.attr('data-image-source') || '');
             data.push({
                 title: $c.find('.q-day-title').val() || '',
                 description: html,
                 image: imageVal,
+                image_source: imageSource,
                 overnight: overnightVal,
                 meal: mealVal,
                 tours: normalizeDayServiceMode($c.find('.q-day-tours').val()),
@@ -6872,6 +7140,7 @@
             var mealVal = prev.meal || parsedFromDesc.meal || '';
             var headingHtml = fmtItineraryDayHeadingHtml(baseDate, i, i + 1);
             var imgVal = prev.image || '';
+            var imgSource = classifyItineraryImageSource(imgVal, prev.image_source || '');
             var imgCountLabel = imgVal ? '1 Image' : '0 Image';
             var dayMenuItems = '<a class="dropdown-item q-view-full-itinerary" href="#"><i class="fas fa-list-ul mr-2"></i>View full itinerary</a>' +
                 '<a class="dropdown-item q-day-add-after" href="#"><i class="fas fa-plus mr-2"></i>Add day after this</a>' +
@@ -6883,7 +7152,7 @@
             var toursVal = prev.tours || '';
             var transfersVal = prev.transfers || '';
             var $card = $(
-                '<div class="q-day-card" data-day-index="' + i + '" data-editor-id="' + editorId + '" aria-hidden="false">' +
+                '<div class="q-day-card" data-day-index="' + i + '" data-editor-id="' + editorId + '" data-image-source="' + esc(imgSource) + '" aria-hidden="false">' +
                 '<div class="q-day-toolbar">' +
                 '<div class="q-day-toolbar-left">' +
                 '<span class="q-day-calendar-icon" aria-hidden="true"><i class="fas fa-calendar-alt"></i></span>' +
@@ -6953,6 +7222,7 @@
             $card.find('.q-day-overnight').val(overnightVal);
             $card.find('.q-day-meal').val(mealVal);
             $card.find('.q-day-image').val(imgVal);
+            $card.attr('data-image-source', imgSource || '');
             $card.find('.q-day-tours').val(toursVal);
             $card.find('.q-day-transfers').val(transfersVal);
             syncDayMetaDisplay($card);
@@ -6960,6 +7230,9 @@
             updateDayImagePreview($card, imgVal);
             $wrap.append($card);
         }
+
+        // First/last day static arrival/departure defaults (skips manual images).
+        applyStaticItineraryEndpointImages();
 
         rebuildItinerarySeq += 1;
         var seq = rebuildItinerarySeq;
@@ -7483,7 +7756,9 @@
                 title: heading || prev.title || String(ai.title || '').trim() || '',
                 description: stripDayMetaFromDescription(ai.description || '') || prev.description || '',
                 // Keep manually configured media / stay / service choices.
+                // Do not take AI images for first/last — static defaults are applied after rebuild.
                 image: prev.image || '',
+                image_source: prev.image_source || '',
                 overnight: prev.overnight || '',
                 meal: prev.meal || '',
                 tours: prev.tours || '',
@@ -8753,7 +9028,36 @@
         doneMemory: {}
     };
 
+    function isAutoAiInclExclEnabledForPage() {
+        // Page-load flag from PHP (create vs edit). Never infer from live #q_id —
+        // autosave assigns a quotation id during the first create flow.
+        if (typeof window.Q_AUTO_AI_INCL_EXCL_ENABLED !== 'undefined') {
+            return !!window.Q_AUTO_AI_INCL_EXCL_ENABLED;
+        }
+        return true;
+    }
+
     function getQuotationAutoAiStorageKey() {
+        // During create sessions, prefer a stable lead/draft key so autosave q_id
+        // changes do not fork the once-only flag mid-wizard.
+        if (isAutoAiInclExclEnabledForPage()) {
+            var leadCreate = parseInt($('#q_lead_id').val(), 10) || 0;
+            if (leadCreate > 0) {
+                return 'mz_q_auto_ai_incl_excl:lead:' + leadCreate;
+            }
+            var draftCreate = '';
+            try {
+                draftCreate = String(window.sessionStorage.getItem('mz_q_draft_token') || '');
+                if (!draftCreate) {
+                    draftCreate = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+                    window.sessionStorage.setItem('mz_q_draft_token', draftCreate);
+                }
+            } catch (eCreate) {
+                draftCreate = 'session';
+            }
+            return 'mz_q_auto_ai_incl_excl:draft:' + draftCreate;
+        }
+
         var qid = parseInt($('#q_id').val(), 10) || 0;
         if (qid > 0) {
             return 'mz_q_auto_ai_incl_excl:q:' + qid;
@@ -8797,37 +9101,166 @@
         } catch (e) { /* ignore */ }
     }
 
+    function clearAutoAiInclExclDone() {
+        var keys = [];
+        try {
+            keys.push(getQuotationAutoAiStorageKey());
+        } catch (e0) { /* ignore */ }
+        try {
+            var lead = parseInt($('#q_lead_id').val(), 10) || 0;
+            if (!lead) {
+                var params = new URLSearchParams(window.location.search || '');
+                lead = parseInt(params.get('lead_id'), 10) || 0;
+            }
+            if (lead > 0) {
+                keys.push('mz_q_auto_ai_incl_excl:lead:' + lead);
+            }
+        } catch (e1) { /* ignore */ }
+        try {
+            var draft = String(window.sessionStorage.getItem('mz_q_draft_token') || '');
+            if (draft) {
+                keys.push('mz_q_auto_ai_incl_excl:draft:' + draft);
+            }
+        } catch (e2) { /* ignore */ }
+        keys.forEach(function (key) {
+            if (!key) {
+                return;
+            }
+            delete qAutoAiInclExclState.doneMemory[key];
+            try {
+                window.localStorage.removeItem(key);
+            } catch (e3) { /* ignore */ }
+        });
+    }
+
+    function readInclExclEditorHtml(selector) {
+        try {
+            return String(readSummernoteHtml($(selector)) || '');
+        } catch (e) {
+            return String($(selector).val() || '');
+        }
+    }
+
+    function stripAutoManagedInclusionHtml(html) {
+        var cleaned = String(html || '');
+        if (typeof stripAutoReturnAirfareHtml === 'function') {
+            cleaned = stripAutoReturnAirfareHtml(cleaned);
+        } else if (typeof stripAutoTouristVisaHtml === 'function') {
+            cleaned = stripAutoTouristVisaHtml(cleaned);
+        }
+        if (typeof stripAutoTravelInsuranceHtml === 'function') {
+            cleaned = stripAutoTravelInsuranceHtml(cleaned);
+        }
+        return cleaned;
+    }
+
+    function quotationHasAiInclExclMarkers() {
+        var inclHtml = readInclExclEditorHtml('#qed_inclusion');
+        var exclHtml = readInclExclEditorHtml('#qed_exclusion');
+        return /data-q-ai-inclusions/i.test(inclHtml) || /data-q-ai-exclusions/i.test(exclHtml);
+    }
+
+    function hasSubstantialNonAutoInclusion() {
+        var remainingIncl = stripHtmlText(stripAutoManagedInclusionHtml(readInclExclEditorHtml('#qed_inclusion')));
+        return remainingIncl.length >= 40;
+    }
+
     function quotationAlreadyHasInclExclContent() {
-        var inclHtml = '';
-        var exclHtml = '';
-        try {
-            inclHtml = String(readSummernoteHtml($('#qed_inclusion')) || '');
-        } catch (e1) {
-            inclHtml = String($('#qed_inclusion').val() || '');
-        }
-        try {
-            exclHtml = String(readSummernoteHtml($('#qed_exclusion')) || '');
-        } catch (e2) {
-            exclHtml = String($('#qed_exclusion').val() || '');
-        }
+        var inclHtml = readInclExclEditorHtml('#qed_inclusion');
+        var exclHtml = readInclExclEditorHtml('#qed_exclusion');
 
         // Prior AI-formatted insert — never overwrite automatically again.
         if (/data-q-ai-inclusions/i.test(inclHtml) || /data-q-ai-exclusions/i.test(exclHtml)) {
             return true;
         }
 
-        // Ignore auto-synced airfare / hotel / meals / visa lines when deciding.
-        var cleanedIncl = inclHtml;
-        if (typeof stripAutoReturnAirfareHtml === 'function') {
-            cleanedIncl = stripAutoReturnAirfareHtml(cleanedIncl);
-        } else if (typeof stripAutoTouristVisaHtml === 'function') {
-            cleanedIncl = stripAutoTouristVisaHtml(cleanedIncl);
+        // Ignore auto-synced airfare / hotel / meals / visa / insurance when deciding.
+        // Only block when the user/package typed real inclusion content beyond helpers.
+        var remainingIncl = stripHtmlText(stripAutoManagedInclusionHtml(inclHtml));
+        if (remainingIncl.length >= 40) {
+            return true;
         }
-        var remainingIncl = stripHtmlText(cleanedIncl);
-        var remainingExcl = stripHtmlText(exclHtml);
 
-        // Saved / manually typed content beyond the auto helpers.
-        return remainingIncl.length >= 40 || remainingExcl.length >= 40;
+        // On edit pages, also treat substantial exclusion text as existing content.
+        // On create pages, terms-master exclusion prefill must not block AI.
+        if (!isAutoAiInclExclEnabledForPage()) {
+            var remainingExcl = stripHtmlText(exclHtml);
+            return remainingExcl.length >= 40;
+        }
+
+        return false;
+    }
+
+    function applySilentAiInclusionsHtml(html) {
+        html = String(html || '').trim();
+        if (!html) {
+            return false;
+        }
+        ensureInclExclEditorsReadyForAutoAi();
+        var $ta = $('#qed_inclusion');
+        if (!$ta.length) {
+            return false;
+        }
+        // Same write path as the manual AI Generate → Use flow.
+        writeInclusionEditorHtml($ta, html);
+        $ta.val(html);
+        try {
+            $ta.trigger('change');
+        } catch (e1) { /* ignore */ }
+        pendingAiInclusionsHtml = html;
+        if (typeof scheduleSyncReturnAirfareInclusion === 'function') {
+            scheduleSyncReturnAirfareInclusion(true);
+        }
+        window.setTimeout(function () {
+            if (typeof syncTravelInsuranceInclusion === 'function') {
+                syncTravelInsuranceInclusion(true);
+            }
+        }, 160);
+        return true;
+    }
+
+    function applySilentAiExclusionsHtml(html) {
+        html = String(html || '').trim();
+        if (!html) {
+            return false;
+        }
+        ensureInclExclEditorsReadyForAutoAi();
+        var $ta = $('#qed_exclusion');
+        if (!$ta.length) {
+            return false;
+        }
+        if ($.fn.summernote && $ta.data('summernote')) {
+            $ta.summernote('code', html);
+        } else {
+            $ta.val(html);
+        }
+        $ta.val(html);
+        try {
+            $ta.trigger('change');
+        } catch (e1) { /* ignore */ }
+        pendingAiExclusionsHtml = html;
+        return true;
+    }
+
+    function ensureInclExclEditorsReadyForAutoAi() {
+        try {
+            expandWizardSection(5);
+        } catch (e0) { /* ignore */ }
+        ['inclusion', 'exclusion'].forEach(function (field) {
+            var $body = $('#qbody_' + field);
+            if ($body.length && !$body.is(':visible')) {
+                var $head = $body.closest('.q-terms-item').find('.q-terms-item-head').first();
+                if ($head.length) {
+                    try {
+                        toggleAccordionHead($head, true);
+                    } catch (e1) { /* ignore */ }
+                }
+            }
+            var $ta = $('#qed_' + field);
+            if ($ta.length && typeof initQuotationSummernote === 'function') {
+                initQuotationSummernote($ta, quotationEditorHeight($ta));
+            }
+        });
     }
 
     function hasEnoughContextForAutoAiInclExcl() {
@@ -8969,9 +9402,21 @@
         if (qAutoAiInclExclState.running) {
             return;
         }
-        if (isAutoAiInclExclDone()) {
+
+        // Edit / continue-saved pages only — never key off live autosave #q_id.
+        if (!isAutoAiInclExclEnabledForPage()) {
             return;
         }
+
+        if (isAutoAiInclExclDone()) {
+            // Recover from a stale "done" flag when AI content never landed.
+            if (!quotationHasAiInclExclMarkers() && !hasSubstantialNonAutoInclusion()) {
+                clearAutoAiInclExclDone();
+            } else {
+                return;
+            }
+        }
+
         if (quotationAlreadyHasInclExclContent()) {
             markAutoAiInclExclDone();
             return;
@@ -8981,24 +9426,27 @@
         }
 
         qAutoAiInclExclState.running = true;
+        ensureInclExclEditorsReadyForAutoAi();
         showAutoAiInclExclOverlay('AI is preparing professional lists from your quotation details…');
 
+        // Collect latest flight / hotel / itinerary context inside the fetch helpers
+        // (same APIs + prompts as the AI Generate buttons).
         fetchAiInclusionsHtmlSilent().then(function (inclHtml) {
             showAutoAiInclExclOverlay('Inserting inclusions, then generating exclusions…');
-            writeRichEditorHtmlSilent('#qed_inclusion', inclHtml);
-            pendingAiInclusionsHtml = inclHtml;
-            if (typeof scheduleSyncReturnAirfareInclusion === 'function') {
-                scheduleSyncReturnAirfareInclusion(true);
+            if (!applySilentAiInclusionsHtml(inclHtml)) {
+                throw new Error('Could not populate the Inclusions editor.');
             }
             return new Promise(function (resolve) {
-                window.setTimeout(resolve, 280);
+                window.setTimeout(resolve, 320);
             }).then(function () {
                 showAutoAiInclExclOverlay('Generating exclusions from your inclusions…');
                 return fetchAiExclusionsHtmlSilent();
             });
         }).then(function (exclHtml) {
-            writeRichEditorHtmlSilent('#qed_exclusion', exclHtml);
-            pendingAiExclusionsHtml = exclHtml;
+            if (!applySilentAiExclusionsHtml(exclHtml)) {
+                throw new Error('Could not populate the Exclusions editor.');
+            }
+            // Only mark completed after both editors are populated successfully.
             markAutoAiInclExclDone();
             try {
                 saveFormDraftToStorage();
@@ -9304,8 +9752,13 @@
             dataType: 'json'
         }).done(function (res) {
             if (res && res.success && res.url) {
-                $card.find('.q-day-image').val(res.url);
-                updateDayImagePreview($card, res.url);
+                if (typeof setItineraryDayImage === 'function') {
+                    setItineraryDayImage($card, res.url, 'manual');
+                } else {
+                    $card.find('.q-day-image').val(res.url);
+                    $card.attr('data-image-source', 'manual');
+                    updateDayImagePreview($card, res.url);
+                }
             } else {
                 alert((res && res.message) || 'Upload failed.');
             }
@@ -9313,6 +9766,10 @@
             alert('Upload failed.');
         });
     });
+
+    // Expose for itinerary image search module (manual select / clear).
+    window.qSetItineraryDayImage = setItineraryDayImage;
+    window.qApplyStaticItineraryEndpointImages = applyStaticItineraryEndpointImages;
 
     /* ------------------------------------------------------------------ */
     /* Custom cost rows + multi option pricing sheets                      */
@@ -16055,6 +16512,14 @@
             p.hotels || [],
             draft && draft.hotels ? draft.hotels : null
         );
+        // First-time create from lead: seed one Hotel Details option per preferred star category.
+        // Skip when editing a saved quotation or when hotels are already configured.
+        if (!p.id && (parseInt(p.lead_id, 10) || 0) > 0 && hotelsNeedLeadCategorySeed(hotelsToLoad)) {
+            var seededHotels = buildHotelsPrefillFromLeadPreferredCategories(p);
+            if (seededHotels) {
+                hotelsToLoad = seededHotels;
+            }
+        }
         if (draft && draft.cost_sheet && Array.isArray(draft.cost_sheet.options) && !Array.isArray(cs.options)) {
             var draftTaxFallback = normalizeOptionTourTax((draft.cost_sheet && draft.cost_sheet.tour_cost) || cs.tour_cost || {});
             draft.cost_sheet.options.forEach(function (opt) {
@@ -16216,6 +16681,11 @@
         // Never mix in the shared "new" bucket — that leaked other tours into Create Quotation.
         if (ids.quotationId > 0) {
             keys.push('qWizardState:id:' + ids.quotationId + ':formDraft');
+            // Also read the create-session lead draft so a same-browser reopen can
+            // recover flights/hotels if V1 was briefly overwritten before this fix.
+            if (ids.leadId > 0) {
+                keys.push('qWizardState:lead:' + ids.leadId + ':formDraft');
+            }
             return keys;
         }
         if (ids.leadId > 0) {
@@ -16583,6 +17053,16 @@
         postQuotationAutosaveAjax(p)
             .done(function (res) {
                 if (res && res.success) {
+                    // Published quotation already exists for this lead — do not bind its id
+                    // onto a Create/fresh page (would let later autosaves target V1).
+                    if (res.skipped_overwrite) {
+                        qDbAutoSave.paused = true;
+                        qDbAutoSave.dirty = false;
+                        qDbAutoSave.pending = false;
+                        qDbAutoSave.lastError = '';
+                        setQuotationAutosaveStatus('saved', 'Published');
+                        return;
+                    }
                     bindQuotationIdAfterAutosave(res);
                     qDbAutoSave.lastFingerprint = fingerprint;
                     qDbAutoSave.lastSavedAt = Date.now();
@@ -17229,7 +17709,13 @@
             e.preventDefault();
             e.stopPropagation();
             var from = parseInt($(this).attr('data-q-next-from'), 10) || qWizardCurrent;
-            advanceWizardFrom(from);
+            var advanced = advanceWizardFrom(from);
+            // Explicit Itinerary → Next trigger (in addition to onWizardStepShown(5)).
+            if (advanced && from === 4) {
+                window.setTimeout(function () {
+                    maybeAutoGenerateInclusionsExclusions();
+                }, 450);
+            }
         });
         $(document).on('click', '.q-qty-btn', function () {
             var targetId = String($(this).attr('data-qty-target') || '');
@@ -20637,6 +21123,40 @@
             }
         }
 
+        function promoteCreateTabToEditQuotation(quotationId, leadId) {
+            quotationId = parseInt(quotationId, 10) || 0;
+            if (quotationId <= 0) {
+                return;
+            }
+            leadId = parseInt(leadId, 10) || 0;
+            var editPath = 'crm/quotation_generator.php?id=' + encodeURIComponent(String(quotationId));
+            if (leadId > 0) {
+                editPath += '&lead_id=' + encodeURIComponent(String(leadId));
+            }
+            try {
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState({}, '', absUrl(editPath));
+                }
+            } catch (eHist) { /* ignore */ }
+            try {
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({
+                        type: 'mz-tabs-set-path',
+                        path: editPath,
+                        title: 'Edit Quotation',
+                        quotation_id: quotationId,
+                        lead_id: leadId,
+                        reload: false
+                    }, '*');
+                }
+            } catch (eMsg) { /* ignore */ }
+            $('#quotationForm').attr('data-quotation-status', 'published');
+            if (typeof QUOTATION_PREFILL === 'object' && QUOTATION_PREFILL) {
+                QUOTATION_PREFILL.id = quotationId;
+                QUOTATION_PREFILL.status = 'published';
+            }
+        }
+
         function postQuotationSave(p, saveMode, $btn, btnDefaultHtml, onSuccess, onFailure) {
             p = p || {};
             p.save_mode = saveMode;
@@ -20667,8 +21187,40 @@
 
             qDbAutoSave.paused = true;
             clearTimeout(qDbAutoSave.timer);
+            var publishSucceeded = false;
 
             function runAjax(payload) {
+                // Re-collect immediately before publish so idle wait cannot leave stale/empty JSON.
+                if (saveMode === 'publish') {
+                    try {
+                        var fresh = collectPayload();
+                        Object.keys(fresh).forEach(function (key) {
+                            payload[key] = fresh[key];
+                        });
+                        if (payload.hotels_json && typeof payload.hotels_json !== 'string') {
+                            payload.hotels_json = JSON.stringify(payload.hotels_json);
+                        }
+                        if (payload.flights_json && typeof payload.flights_json !== 'string') {
+                            payload.flights_json = JSON.stringify(payload.flights_json);
+                        }
+                        if (payload.itinerary_json && typeof payload.itinerary_json !== 'string') {
+                            payload.itinerary_json = JSON.stringify(payload.itinerary_json);
+                        }
+                        if (payload.cost_sheet_json && typeof payload.cost_sheet_json !== 'string') {
+                            payload.cost_sheet_json = JSON.stringify(payload.cost_sheet_json);
+                        }
+                        delete payload.pricing_options;
+                        payload.save_mode = 'publish';
+                        var liveIdFresh = parseInt($('#q_id').val(), 10) || 0;
+                        if (liveIdFresh > 0) {
+                            payload.id = String(liveIdFresh);
+                        }
+                        var liveLeadFresh = parseInt($('#q_lead_id').val(), 10) || 0;
+                        if (liveLeadFresh > 0) {
+                            payload.lead_id = String(liveLeadFresh);
+                        }
+                    } catch (eFresh) { /* keep original payload */ }
+                }
                 var saveUrl = absUrl($('#quotationForm').attr('data-save-url') || 'crm/ajax/save_quotation.php');
                 $.ajax({
                     url: saveUrl,
@@ -20680,6 +21232,9 @@
                 })
                     .done(function (res) {
                         if (res && res.success) {
+                            if (saveMode === 'publish') {
+                                publishSucceeded = true;
+                            }
                             if (res.id) {
                                 $('#q_id').val(res.id);
                             }
@@ -20697,6 +21252,9 @@
                                         QUOTATION_PREFILL.version = res.version;
                                         QUOTATION_PREFILL.view_version = res.version;
                                         delete QUOTATION_PREFILL.editing_from_version;
+                                    }
+                                    if (saveMode === 'publish') {
+                                        QUOTATION_PREFILL.status = 'published';
                                     }
                                 }
                                 qDbAutoSave.lastFingerprint = buildAutosaveFingerprint(normalizeAutosavePayload($.extend({}, payload, { id: res.id || payload.id })));
@@ -20744,7 +21302,15 @@
                         }
                     })
                     .always(function () {
-                        qDbAutoSave.paused = false;
+                        // Keep autosave paused after a successful publish so a restored
+                        // Create/?fresh=1 tab cannot overwrite Version 1 with empty data.
+                        if (!(saveMode === 'publish' && publishSucceeded)) {
+                            qDbAutoSave.paused = false;
+                        } else {
+                            qDbAutoSave.paused = true;
+                            qDbAutoSave.dirty = false;
+                            qDbAutoSave.pending = false;
+                        }
                         qPublishSaveBusy = false;
                         hideQuotationSaveOverlay();
                         if ($btn && $btn.length) {
@@ -21021,7 +21587,18 @@
                     if (res.id) {
                         $('#q_id').val(res.id);
                     }
-                    saveFormDraftToStorage();
+                    // Persist local draft under the published quotation id key; skip DB autosave.
+                    try {
+                        saveFormDraftToStorage({ skipAutosave: true });
+                    } catch (eDraft) { /* ignore */ }
+
+                    var savedLeadId = parseInt(res.lead_id, 10) || parseInt($('#q_lead_id').val(), 10) || 0;
+                    var savedQuotationId = parseInt(res.id, 10) || parseInt($('#q_id').val(), 10) || 0;
+
+                    // Convert Create tab → Edit tab with ?id= before leaving this page.
+                    if (savedQuotationId > 0 && !previewOnlySave) {
+                        promoteCreateTabToEditQuotation(savedQuotationId, savedLeadId);
+                    }
 
                     // Embedded Leads preview: save in place, do not redirect away.
                     if (previewOnlySave) {
@@ -21029,7 +21606,6 @@
                         if (flightRecheckResult && flightRecheckResult.changed) {
                             previewMsg += ' Updated flight fares were applied to this quotation.';
                         }
-                        var previewLeadId = parseInt(res.lead_id, 10) || parseInt($('#q_lead_id').val(), 10) || 0;
                         notifyParentPreviewState({
                             saved: true,
                             dirty: false,
@@ -21037,12 +21613,12 @@
                             id: res.id || null,
                             version: res.version || null,
                             quotation_uid: res.quotation_uid || null,
-                            lead_id: previewLeadId || null,
+                            lead_id: savedLeadId || null,
                             flight_rates_changed: !!(flightRecheckResult && flightRecheckResult.changed)
                         });
                         try {
-                            if (previewLeadId > 0 && window.parent && window.parent !== window) {
-                                window.parent.postMessage({ type: 'mz-leads-refresh-row', lead_id: previewLeadId }, '*');
+                            if (savedLeadId > 0 && window.parent && window.parent !== window) {
+                                window.parent.postMessage({ type: 'mz-leads-refresh-row', lead_id: savedLeadId }, '*');
                             }
                         } catch (eRefreshPrev) { /* ignore */ }
                         qCrmToast(previewMsg, 'success');
@@ -21064,7 +21640,6 @@
                     if ($('#qPreviewModal').hasClass('show')) {
                         $('#qPreviewModal').modal('hide');
                     }
-                    var savedLeadId = parseInt(res.lead_id, 10) || parseInt($('#q_lead_id').val(), 10) || 0;
                     var leadsUrl = 'crm/leads.php';
                     if (savedLeadId > 0) {
                         leadsUrl += '?highlight=' + encodeURIComponent(String(savedLeadId));
@@ -21080,6 +21655,26 @@
                         type: 'success',
                         confirmText: 'OK'
                     }).then(function () {
+                        // Prefer opening/activating the Leads tab so this quotation iframe
+                        // is not navigated away (which used to restore ?fresh=1 and wipe V1).
+                        try {
+                            if (window.parent && window.parent !== window) {
+                                window.parent.postMessage({
+                                    type: 'mz-tabs-open',
+                                    path: leadsUrl,
+                                    title: 'Leads'
+                                }, '*');
+                                if (savedLeadId > 0) {
+                                    var refreshLeadId = savedLeadId;
+                                    window.setTimeout(function () {
+                                        try {
+                                            window.parent.postMessage({ type: 'mz-leads-refresh-row', lead_id: refreshLeadId }, '*');
+                                        } catch (eDelayed) { /* ignore */ }
+                                    }, 350);
+                                }
+                                return;
+                            }
+                        } catch (eTab) { /* fall through */ }
                         window.location.href = absUrl(leadsUrl);
                     });
                 }, function (failMsg) {
@@ -21485,6 +22080,12 @@
                 // Also drop the legacy shared bucket that used to leak other tours.
                 sessionStorage.removeItem('qWizardState:new:formDraft');
             } catch (eClear) {}
+            // Allow first-time auto AI inclusions/exclusions again on a fresh create.
+            try {
+                if (typeof clearAutoAiInclExclDone === 'function') {
+                    clearAutoAiInclExclDone();
+                }
+            } catch (eAiClear) {}
             try {
                 var cleanUrl = window.location.pathname + window.location.search
                     .replace(/([?&])fresh=1(&|$)/, function (_, sep, end) {
