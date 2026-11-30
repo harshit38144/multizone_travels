@@ -95,12 +95,23 @@
         }
         var variant = String(options.variant || 'danger').toLowerCase();
         var icon = String(options.icon || (variant === 'danger' ? 'fas fa-exclamation-triangle' : 'fas fa-exclamation-triangle'));
-        $m.toggleClass('is-danger', variant === 'danger');
-        $m.toggleClass('is-warning', variant === 'warning');
+        $m.removeClass('is-danger is-warning is-success');
+        if (variant === 'danger') {
+            $m.addClass('is-danger');
+        } else if (variant === 'success') {
+            $m.addClass('is-success');
+        } else {
+            $m.addClass('is-warning');
+        }
         $m.find('.q-crm-confirm-icon').html('<i class="' + esc(icon) + '"></i>');
         $('#qCrmConfirmTitle').text(options.title || 'Are you sure?');
         $('#qCrmConfirmMessage').text(options.message || 'Please confirm this action.');
-        $('#qCrmConfirmCancel').text(options.cancelText || 'Cancel');
+        var $cancel = $('#qCrmConfirmCancel');
+        if (options.hideCancel) {
+            $cancel.hide();
+        } else {
+            $cancel.show().text(options.cancelText || 'Cancel');
+        }
         $('#qCrmConfirmOk').text(options.confirmText || 'Confirm');
         return new Promise(function (resolve) {
             qCrmConfirmState.resolve = resolve;
@@ -140,8 +151,33 @@
         }, 3200);
     }
 
+    /**
+     * Single-button professional alert (success / error / info). No browser alert().
+     * @returns {Promise<boolean>}
+     */
+    function qCrmAlert(options) {
+        options = options || {};
+        var variant = String(options.variant || options.type || 'info').toLowerCase();
+        if (variant === 'error') {
+            variant = 'danger';
+        }
+        var icon = String(options.icon || (
+            variant === 'success' ? 'fas fa-check-circle'
+                : (variant === 'danger' ? 'fas fa-times-circle' : 'fas fa-info-circle')
+        ));
+        return qCrmConfirm({
+            title: options.title || (variant === 'success' ? 'Saved' : (variant === 'danger' ? 'Could not save' : 'Notice')),
+            message: options.message || '',
+            confirmText: options.confirmText || options.okText || 'OK',
+            hideCancel: true,
+            variant: variant === 'success' ? 'success' : (variant === 'danger' ? 'danger' : 'warning'),
+            icon: icon
+        });
+    }
+
     window.qCrmConfirm = qCrmConfirm;
     window.qCrmToast = qCrmToast;
+    window.qCrmAlert = qCrmAlert;
 
     // admin root URL (page lives at .../admin/crm/quotation_generator.php)
     var ADMIN_BASE = location.href.replace(/[?#].*$/, '').replace(/\/crm\/[^\/]*$/, '/');
@@ -436,8 +472,15 @@
             layover_at: data.layover_at || '',
             journey_start: data.journey_start ? true : false,
             journey_label: normalizeFlightJourneyType(data.journey_label || data.direction || data.trip_type || '') || (data.journey_label || ''),
+            journey_uid: String(data.journey_uid || data.group_id || '').trim(),
             _legacy_type: data._legacy_type || ''
         };
+    }
+
+    var qFlightJourneyUidSeq = 1;
+    function nextFlightJourneyUid() {
+        qFlightJourneyUidSeq += 1;
+        return 'fj_' + Date.now().toString(36) + '_' + qFlightJourneyUidSeq;
     }
 
     function normalizeFlightJourneyType(label) {
@@ -613,20 +656,26 @@
     /**
      * Decide whether `nextData` starts a new independently selected journey.
      * Never merge separate selections just because airports happen to match.
+     * Explicit journey_uid / journey_start always force a new card.
      */
     function shouldStartNewFlightGroup(currentGroup, nextData) {
         if (!currentGroup || !currentGroup.rows || !currentGroup.rows.length) {
             return true;
         }
         var d = normalizeFlightData(nextData);
+        var curUid = String((currentGroup.rows[0] && currentGroup.rows[0].journey_uid) || '').trim();
+        var nextUid = String(d.journey_uid || '').trim();
+        if (nextUid && curUid && nextUid !== curUid) {
+            return true;
+        }
+        if (nextUid && !curUid) {
+            return true;
+        }
         if (d.journey_start) {
             return true;
         }
-        // Incomplete draft follow-on ("Add Another Segment") stays in the current journey
-        // until both airports are filled and can be evaluated.
-        var fromFilled = !!String(d.from || '').trim();
-        var toFilled = !!String(d.to || '').trim();
-        if ((!fromFilled || !toFilled) && flightSegmentFareAmount(d) <= 0) {
+        // Same journey_uid without journey_start → keep inside this connecting card.
+        if (nextUid && curUid && nextUid === curUid) {
             return false;
         }
         var prev = currentGroup.rows[currentGroup.rows.length - 1];
@@ -704,7 +753,9 @@
             return;
         }
         var summary = buildFlightJourneySummary(rows, opts);
+        var journeyUid = String(opts.journey_uid || rows[0].journey_uid || '').trim() || nextFlightJourneyUid();
         var $card = $('<div class="q-flight-journey-card"></div>');
+        $card.attr('data-journey-uid', journeyUid);
         var isFirstCard = $('#qFlightRows > .q-flight-journey-card').length === 0;
         var typeLabel = isFirstCard ? 'Onward' : (normalizeFlightJourneyType(summary.label) || 'Return');
         // Onward/Return stays hidden for pricing; Direct/Connecting badge is shown via refreshFlightJourneyTypes.
@@ -715,6 +766,7 @@
         );
         var $body = $('<div class="q-flight-journey-body"></div>');
         rows.forEach(function (row, idx) {
+            row.journey_uid = journeyUid;
             if (idx === 0) {
                 row.journey_start = true;
                 row.journey_label = typeLabel;
@@ -2060,7 +2112,8 @@
             arr_time: $row.find('.f-arr-time').val(),
             fare: $row.find('.f-fare').val(),
             journey_start: $row.find('.f-journey-start').val() === '1',
-            journey_label: $row.find('.f-journey-label').val()
+            journey_label: $row.find('.f-journey-label').val(),
+            journey_uid: String($row.find('.f-journey-uid').val() || $row.closest('.q-flight-journey-card').attr('data-journey-uid') || '').trim()
         });
     }
 
@@ -2071,6 +2124,11 @@
         var $prevJourney = $prev.closest('.q-flight-journey-card');
         var $curJourney = $row.closest('.q-flight-journey-card');
         if ($prevJourney.length && $curJourney.length && $prevJourney[0] !== $curJourney[0]) {
+            return true;
+        }
+        var prevUid = String($prev.find('.f-journey-uid').val() || ($prevJourney.attr('data-journey-uid') || '')).trim();
+        var curUid = String($row.find('.f-journey-uid').val() || ($curJourney.attr('data-journey-uid') || '')).trim();
+        if (prevUid && curUid && prevUid !== curUid) {
             return true;
         }
         // Logical boundary even inside one card (legacy / edited routes / new priced selection).
@@ -2141,11 +2199,16 @@
                     $toMove.eq(0).find('.f-journey-label').val(
                         normalizeFlightJourneyType($toMove.eq(0).find('.f-journey-label').val()) || 'Return'
                     );
+                    var splitUid = nextFlightJourneyUid();
                     var $newCard = $('<div class="q-flight-journey-card"></div>');
+                    $newCard.attr('data-journey-uid', splitUid);
                     $newCard.append('<span class="q-flight-journey-type-wrap" aria-hidden="true"></span>');
                     var $newBody = $('<div class="q-flight-journey-body"></div>');
                     $newBody.append($toMove);
                     $newCard.append($newBody);
+                    $toMove.each(function () {
+                        $(this).find('.f-journey-uid').val(splitUid);
+                    });
                     $card.after($newCard);
                     didSplit = true;
                     return false;
@@ -2157,11 +2220,16 @@
         }
 
         $('#qFlightRows > .q-flight-journey-card').each(function () {
-            var $rows = $(this).find('.q-flight-row');
+            var $card = $(this);
+            var uid = String($card.attr('data-journey-uid') || '').trim() || nextFlightJourneyUid();
+            $card.attr('data-journey-uid', uid);
+            var $rows = $card.find('.q-flight-row');
             $rows.each(function (idx) {
-                $(this).find('.f-journey-start').val(idx === 0 ? '1' : '0');
+                var $row = $(this);
+                $row.find('.f-journey-uid').val(uid);
+                $row.find('.f-journey-start').val(idx === 0 ? '1' : '0');
                 if (idx > 0) {
-                    $(this).find('.f-journey-label').val('');
+                    $row.find('.f-journey-label').val('');
                 }
             });
         });
@@ -2227,6 +2295,7 @@
             '<input type="hidden" class="f-layover-at" value="' + esc(d.layover_at) + '">' +
             '<input type="hidden" class="f-journey-start" value="' + (d.journey_start ? '1' : '0') + '">' +
             '<input type="hidden" class="f-journey-label" value="' + esc(d.journey_label) + '">' +
+            '<input type="hidden" class="f-journey-uid" value="' + esc(d.journey_uid) + '">' +
             '<div class="q-flight-segment-card">' +
             '<div class="q-flight-segment-row">' +
             '<div class="q-flight-travel">' +
@@ -2323,6 +2392,7 @@
                 layover_at: $r.find('.f-layover-at').val(),
                 journey_start: $r.find('.f-journey-start').val() === '1',
                 journey_label: $r.find('.f-journey-label').val(),
+                journey_uid: String($r.find('.f-journey-uid').val() || $r.closest('.q-flight-journey-card').attr('data-journey-uid') || '').trim(),
                 date: depDate,
                 time: depTime,
                 pnr: flNo,
@@ -13308,27 +13378,39 @@
         return raw;
     }
 
-    function buildPreviewMealPlanLegendHtml(hotelsData) {
+    /**
+     * Meal Plan legend for one hotel option (or a hotels list).
+     * Accepts: hotels array, a category object, or hotelsData with categories.
+     */
+    function buildPreviewMealPlanLegendHtml(source) {
+        var hotels = [];
+        if (Array.isArray(source)) {
+            hotels = source;
+        } else if (source && Array.isArray(source.hotels)) {
+            hotels = source.hotels;
+        } else if (source && Array.isArray(source.categories)) {
+            source.categories.forEach(function (cat) {
+                hotels = hotels.concat(cat.hotels || []);
+            });
+        }
+
         var seen = {};
         var items = [];
-        var cats = (hotelsData && hotelsData.categories) ? hotelsData.categories : [];
-        cats.forEach(function (cat) {
-            (cat.hotels || []).forEach(function (h) {
-                var d = normalizeHotelData(h);
-                var code = qpHotelMealCode(d.meal_plan);
-                if (!code) {
-                    return;
-                }
-                var key = String(code).toUpperCase();
-                if (seen[key]) {
-                    return;
-                }
-                seen[key] = true;
-                var mealName = qpHotelMealLegendForm(code);
-                items.push({
-                    code: key,
-                    name: mealName || key
-                });
+        hotels.forEach(function (h) {
+            var d = normalizeHotelData(h);
+            var code = qpHotelMealCode(d.meal_plan);
+            if (!code) {
+                return;
+            }
+            var key = String(code).toUpperCase();
+            if (seen[key]) {
+                return;
+            }
+            seen[key] = true;
+            var mealName = qpHotelMealLegendForm(code);
+            items.push({
+                code: key,
+                name: mealName || key
             });
         });
         if (!items.length) {
@@ -15142,7 +15224,7 @@
 
         /* —— 3. Travel Details —— */
         html += '<div class="qp-sec">';
-        html += qpSectionHead('fas fa-plane', 'Travel Details', 'DISCOVER • EXPERIENCE • BELONG');
+        html += qpSectionHead('fas fa-map-marker-alt', 'Travel Details', 'DISCOVER • EXPERIENCE • BELONG');
         html += '<div class="qp-info-card qp-cols-6 qp-travel-details">';
         html += qpInfoCell('Destination', previewEditable(destination.toUpperCase(), 'destination', { cls: 'q-preview-cell-edit' }), 'qp-cell-wide');
         html += qpInfoCell('No Of Nights', previewEditable(nightsLabel, 'no_of_nights', { type: 'nights_label', cls: 'q-preview-cell-edit' }), 'qp-cell-grow');
@@ -15387,6 +15469,8 @@
                 }
                 html += qpHotelOptionHeadingHtml(cat, idx, multiHotelOptions);
                 html += buildPreviewHotelCardsHtml(cat.hotels || [], idx);
+                // Per-option meal plan (from that option's Hotel Details only).
+                html += buildPreviewMealPlanLegendHtml(cat.hotels || []);
 
                 if (multiHotelOptions) {
                     var optForCat = findPricingOptionForCategory(cat, idx);
@@ -15405,7 +15489,6 @@
                 }
             });
             html += '</div>';
-            html += buildPreviewMealPlanLegendHtml(hotelsData);
         }
 
         /* —— 5b. Tour Cost (directly after Hotel Details) —— */
@@ -16328,18 +16411,8 @@
                 $('#q_lead_id').val(String(lid));
             }
         }
-        if (prevId !== newId && !window.location.search.match(/[?&]id=/)) {
-            var nextUrl = absUrl('crm/quotation_generator.php?id=' + encodeURIComponent(String(newId)));
-            var leadId = parseInt($('#q_lead_id').val(), 10) || 0;
-            if (leadId > 0 && nextUrl.indexOf('lead_id=') < 0) {
-                nextUrl += (nextUrl.indexOf('?') >= 0 ? '&' : '?') + 'lead_id=' + encodeURIComponent(String(leadId));
-            }
-            if (window.history && window.history.replaceState) {
-                try {
-                    window.history.replaceState({}, '', nextUrl);
-                } catch (eHist) {}
-            }
-        }
+        // Stay in create mode (lead_id URL) until an explicit Save/Publish.
+        // Only bind the hidden quotation id so subsequent autosaves UPDATE the same row.
         try {
             var nextKey = formDraftStorageKey();
             if (prevKey && nextKey && prevKey !== nextKey) {
@@ -16352,6 +16425,61 @@
                 QUOTATION_PREFILL.status = res.status;
             }
         }
+        if (prevId !== newId) {
+            // no-op: kept for clarity / future hooks
+        }
+    }
+
+    function waitForQuotationAutosaveIdle(timeoutMs) {
+        var deferred = $.Deferred();
+        var started = Date.now();
+        timeoutMs = Math.max(500, parseInt(timeoutMs, 10) || 12000);
+        clearTimeout(qDbAutoSave.timer);
+        qDbAutoSave.paused = true;
+        function poll() {
+            if (!qDbAutoSave.inFlight) {
+                deferred.resolve();
+                return;
+            }
+            if ((Date.now() - started) >= timeoutMs) {
+                deferred.resolve();
+                return;
+            }
+            window.setTimeout(poll, 120);
+        }
+        poll();
+        return deferred.promise();
+    }
+
+    function ensureQuotationSaveOverlay() {
+        var $el = $('#qSaveBusyOverlay');
+        if ($el.length) {
+            return $el;
+        }
+        $el = $(
+            '<div id="qSaveBusyOverlay" class="q-save-busy-overlay" hidden aria-live="polite" aria-busy="false">' +
+            '<div class="q-save-busy-card" role="status">' +
+            '<div class="q-save-busy-spinner" aria-hidden="true"><i class="fas fa-spinner fa-spin"></i></div>' +
+            '<h5 id="qSaveBusyTitle">Saving quotation</h5>' +
+            '<p id="qSaveBusyMsg">Please wait while your quotation is saved…</p>' +
+            '</div></div>'
+        );
+        $('body').append($el);
+        return $el;
+    }
+
+    function showQuotationSaveOverlay(message) {
+        var $el = ensureQuotationSaveOverlay();
+        $('#qSaveBusyMsg').text(message || 'Please wait while your quotation is saved…');
+        $el.attr({ hidden: false, 'aria-busy': 'true' }).addClass('is-on');
+    }
+
+    function hideQuotationSaveOverlay() {
+        var $el = $('#qSaveBusyOverlay');
+        if (!$el.length) {
+            return;
+        }
+        $el.attr({ hidden: true, 'aria-busy': 'false' }).removeClass('is-on');
     }
 
     function normalizeAutosavePayload(p) {
@@ -17341,31 +17469,23 @@
 
         function addFlightSegment(data, opts) {
             opts = opts || {};
-            var rowData = data || {};
-            // "Add Another Segment" continues a journey only when the last card is already a multi-leg connection.
-            if (opts.continueJourney) {
-                var $lastJourney = $('#qFlightRows .q-flight-journey-card').last();
-                if ($lastJourney.length && $lastJourney.find('.q-flight-row').length >= 1) {
-                    var $row = $(flightRowHtml(rowData, { hideRemove: true }));
-                    $row.find('.f-journey-start').val('0');
-                    $row.find('.f-journey-label').val('');
-                    $lastJourney.find('.q-flight-journey-body').first().append($row);
-            initQuotationDatePickers($row);
-            qInitSupplierSelect2($row.find('.f-supplier'), { placeholder: 'Select' });
-            renumberFlightRows();
-                    refreshFlightJourneyTypes();
-                    recalcCosts();
-                    scheduleSyncReturnAirfareInclusion();
-                    return;
-                }
-            }
-            appendFlightJourneyCard([rowData]);
+            var rowData = normalizeFlightData(data || {});
+            // Always create an independent flight card (never append into Direct/Connecting cards).
+            // Connecting multi-leg cards come from flight search / OCR via appendFlightJourneyCard(rows).
+            rowData.journey_start = true;
+            rowData.journey_uid = rowData.journey_uid || nextFlightJourneyUid();
+            appendFlightJourneyCard([rowData], {
+                label: rowData.journey_label || opts.label || '',
+                journey_uid: rowData.journey_uid
+            });
             qInitSupplierSelect2In($('#qFlightRows'));
             initQuotationDatePickers($('#qFlightRows'));
             renumberFlightRows();
+            refreshFlightLayovers();
             refreshFlightJourneyTypes();
             recalcCosts();
             scheduleSyncReturnAirfareInclusion();
+            saveFormDraftToStorage();
         }
 
         $('#qAddFlight').on('click', function () {
@@ -17373,7 +17493,7 @@
         });
 
         $('#qAddFlightSegment').on('click', function () {
-            addFlightSegment({}, { continueJourney: true });
+            addFlightSegment({ journey_start: true });
         });
 
         function setFlightActionActive($el) {
@@ -17388,10 +17508,20 @@
             addFlightSegment(data || {});
         };
         window.qQuotationAddFlightJourney = function (rows, opts) {
-            appendFlightJourneyCard(rows || [], opts || {});
+            opts = opts || {};
+            rows = rows || [];
+            var journeyUid = String(opts.journey_uid || '').trim() || nextFlightJourneyUid();
+            rows = rows.map(function (row, idx) {
+                row = normalizeFlightData(row || {});
+                row.journey_uid = journeyUid;
+                row.journey_start = idx === 0;
+                return row;
+            });
+            appendFlightJourneyCard(rows, $.extend({}, opts, { journey_uid: journeyUid }));
             qInitSupplierSelect2In($('#qFlightRows'));
             initQuotationDatePickers($('#qFlightRows'));
             renumberFlightRows();
+            refreshFlightLayovers();
             refreshFlightJourneyTypes();
             recalcCosts();
             scheduleSyncReturnAirfareInclusion();
@@ -19371,6 +19501,7 @@
                 'background:#f3f8f5!important;border:1px solid #d5e6dc!important;' +
                 '}' +
                 '.qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-hotel-option-heading{margin-top:0!important;margin-bottom:8px!important;}' +
+                '.qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-meal-legend{margin:10px 0 0!important;background:rgba(255,255,255,0.78)!important;}' +
                 '.qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-cost-notes-row{margin:10px 0 2px!important;}' +
                 '.qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-hotel-panel{margin-bottom:0!important;}' +
                 '.qp-hotel-option-block{break-inside:avoid;page-break-inside:avoid;}' +
@@ -20486,7 +20617,28 @@
             }, 180000);
         };
 
-        function postQuotationSave(p, saveMode, $btn, btnDefaultHtml, onSuccess) {
+        var qPublishSaveBusy = false;
+
+        function showSaveFailure(message, previewOnlySave) {
+            var failMsg = String(message || 'Could not save. Please try again.');
+            if (previewOnlySave || isPreviewOnlyMode()) {
+                notifyParentPreviewState({ saveError: true, message: failMsg, dirty: true });
+            }
+            $('#qAlert').html('<div class="alert alert-danger">' + esc(failMsg) + '</div>');
+            if (typeof qCrmAlert === 'function') {
+                qCrmAlert({
+                    title: 'Could not save',
+                    message: failMsg,
+                    type: 'error',
+                    confirmText: 'OK'
+                });
+            } else {
+                qCrmToast(failMsg, 'error');
+            }
+        }
+
+        function postQuotationSave(p, saveMode, $btn, btnDefaultHtml, onSuccess, onFailure) {
+            p = p || {};
             p.save_mode = saveMode;
             // Keep hotels_json / flights_json / itinerary_json as raw JSON strings
             // so PHP receives the multi-option hotel shape intact.
@@ -20503,120 +20655,167 @@
                 p.cost_sheet_json = JSON.stringify(p.cost_sheet_json);
             }
             delete p.pricing_options;
+            // Always send the latest bound quotation id (autosave may have created it).
+            var liveId = parseInt($('#q_id').val(), 10) || 0;
+            if (liveId > 0) {
+                p.id = String(liveId);
+            }
+            var liveLeadId = parseInt($('#q_lead_id').val(), 10) || 0;
+            if (liveLeadId > 0) {
+                p.lead_id = String(liveLeadId);
+            }
+
             qDbAutoSave.paused = true;
             clearTimeout(qDbAutoSave.timer);
-            var saveUrl = absUrl($('#quotationForm').attr('data-save-url') || 'crm/ajax/save_quotation.php');
-            $.ajax({
-                url: saveUrl,
-                type: 'POST',
-                data: p,
-                traditional: true,
-                dataType: 'json',
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            })
-                .done(function (res) {
-                    if (res && res.success) {
-                        if (res.id) {
-                            $('#q_id').val(res.id);
-                        }
-                        $('#q_edit_from_version').remove();
-                        try {
-                            if (window.QUOTATION_PREFILL && typeof QUOTATION_PREFILL === 'object') {
-                                if (res.id) QUOTATION_PREFILL.id = res.id;
-                                if (res.version) {
-                                    QUOTATION_PREFILL.version = res.version;
-                                    QUOTATION_PREFILL.view_version = res.version;
-                                    delete QUOTATION_PREFILL.editing_from_version;
+
+            function runAjax(payload) {
+                var saveUrl = absUrl($('#quotationForm').attr('data-save-url') || 'crm/ajax/save_quotation.php');
+                $.ajax({
+                    url: saveUrl,
+                    type: 'POST',
+                    data: payload,
+                    traditional: true,
+                    dataType: 'json',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                })
+                    .done(function (res) {
+                        if (res && res.success) {
+                            if (res.id) {
+                                $('#q_id').val(res.id);
+                            }
+                            if (res.lead_id) {
+                                var lid = parseInt(res.lead_id, 10) || 0;
+                                if (lid > 0) {
+                                    $('#q_lead_id').val(String(lid));
                                 }
                             }
-                            qDbAutoSave.lastFingerprint = buildAutosaveFingerprint(normalizeAutosavePayload($.extend({}, p, { id: res.id || p.id })));
-                            qDbAutoSave.lastSavedAt = Date.now();
-                            qDbAutoSave.dirty = false;
-                            qDbAutoSave.pending = false;
-                            setQuotationAutosaveStatus('saved');
-                            // Saved quotation content changed — stored PDF must be regenerated.
+                            $('#q_edit_from_version').remove();
                             try {
-                                sessionStorage.removeItem('qpdf_html_' + (res.id || p.id));
-                            } catch (eSs) { /* ignore */ }
-                        } catch (eFp) {}
-                        if (typeof onSuccess === 'function') {
-                            onSuccess(res);
-                        }
-                    } else {
-                        var failMsg = (res && res.message) || 'Could not save.';
-                        if (isPreviewOnlyMode()) {
-                            notifyParentPreviewState({ saveError: true, message: failMsg, dirty: true });
-                            window.alert(failMsg);
-                        } else {
-                            $('#qAlert').html('<div class="alert alert-danger">' + esc(failMsg) + '</div>');
-                            window.scrollTo(0, 0);
-                        }
-                    }
-                })
-                .fail(function (xhr) {
-                    var msg = 'Could not save. Please try again.';
-                    if (xhr && xhr.responseJSON && xhr.responseJSON.message) {
-                        msg = xhr.responseJSON.message;
-                    } else if (xhr && xhr.responseText) {
-                        var text = $.trim(xhr.responseText);
-                        if (text.indexOf('{') === 0) {
-                            try {
-                                var parsed = JSON.parse(text);
-                                if (parsed && parsed.message) {
-                                    msg = parsed.message;
+                                if (window.QUOTATION_PREFILL && typeof QUOTATION_PREFILL === 'object') {
+                                    if (res.id) QUOTATION_PREFILL.id = res.id;
+                                    if (res.version) {
+                                        QUOTATION_PREFILL.version = res.version;
+                                        QUOTATION_PREFILL.view_version = res.version;
+                                        delete QUOTATION_PREFILL.editing_from_version;
+                                    }
                                 }
-                            } catch (e) { /* ignore */ }
-                        } else if (text !== '') {
-                            msg = text.substring(0, 240);
+                                qDbAutoSave.lastFingerprint = buildAutosaveFingerprint(normalizeAutosavePayload($.extend({}, payload, { id: res.id || payload.id })));
+                                qDbAutoSave.lastSavedAt = Date.now();
+                                qDbAutoSave.dirty = false;
+                                qDbAutoSave.pending = false;
+                                setQuotationAutosaveStatus('saved');
+                                try {
+                                    sessionStorage.removeItem('qpdf_html_' + (res.id || payload.id));
+                                } catch (eSs) { /* ignore */ }
+                            } catch (eFp) {}
+                            if (typeof onSuccess === 'function') {
+                                onSuccess(res);
+                            }
+                        } else {
+                            var failMsg = (res && res.message) || 'Could not save.';
+                            if (typeof onFailure === 'function') {
+                                onFailure(failMsg, res);
+                            } else {
+                                showSaveFailure(failMsg, isPreviewOnlyMode());
+                            }
                         }
-                    }
-                    if (isPreviewOnlyMode()) {
-                        notifyParentPreviewState({ saveError: true, message: msg, dirty: true });
-                        window.alert(msg);
-                    } else {
-                        $('#qAlert').html('<div class="alert alert-danger">' + esc(msg) + '</div>');
-                        window.scrollTo(0, 0);
-                    }
-                })
-                .always(function () {
-                    qDbAutoSave.paused = false;
-                    if ($btn && $btn.length) {
-                        $btn.prop('disabled', false).html(btnDefaultHtml);
-                    }
-                    if (isPreviewOnlyMode()) {
-                        notifyParentPreviewState({ saving: false });
-                    }
-                });
+                    })
+                    .fail(function (xhr) {
+                        var msg = 'Could not save. Please try again.';
+                        if (xhr && xhr.responseJSON && xhr.responseJSON.message) {
+                            msg = xhr.responseJSON.message;
+                        } else if (xhr && xhr.responseText) {
+                            var text = $.trim(xhr.responseText);
+                            if (text.indexOf('{') === 0) {
+                                try {
+                                    var parsed = JSON.parse(text);
+                                    if (parsed && parsed.message) {
+                                        msg = parsed.message;
+                                    }
+                                } catch (e) { /* ignore */ }
+                            } else if (text !== '') {
+                                msg = text.substring(0, 240);
+                            }
+                        }
+                        if (typeof onFailure === 'function') {
+                            onFailure(msg, null);
+                        } else {
+                            showSaveFailure(msg, isPreviewOnlyMode());
+                        }
+                    })
+                    .always(function () {
+                        qDbAutoSave.paused = false;
+                        qPublishSaveBusy = false;
+                        hideQuotationSaveOverlay();
+                        if ($btn && $btn.length) {
+                            $btn.prop('disabled', false).html(btnDefaultHtml);
+                        }
+                        if (isPreviewOnlyMode()) {
+                            notifyParentPreviewState({ saving: false });
+                        }
+                    });
+            }
+
+            // Wait for any in-flight autosave so we UPDATE the same row (no duplicate UID).
+            waitForQuotationAutosaveIdle(12000).always(function () {
+                var liveIdAfter = parseInt($('#q_id').val(), 10) || 0;
+                if (liveIdAfter > 0) {
+                    p.id = String(liveIdAfter);
+                }
+                runAjax(p);
+            });
         }
 
         function saveQuotationDraft() {
+            if (qPublishSaveBusy) {
+                return;
+            }
             var p;
             try {
                 p = collectPayload();
             } catch (err) {
-                alert('Could not prepare draft data. ' + (err && err.message ? err.message : ''));
+                qCrmAlert({
+                    title: 'Could not prepare draft',
+                    message: 'Could not prepare draft data. ' + (err && err.message ? err.message : ''),
+                    type: 'error'
+                });
                 return;
             }
+            qPublishSaveBusy = true;
+            showQuotationSaveOverlay('Saving your draft…');
             var $btn = $('#qSaveDraftBtn').prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i>Saving...');
             postQuotationSave(p, 'draft', $btn, '<i class="fas fa-bookmark mr-1"></i> Save Draft', function (res) {
-                var successHtml = esc(res.message || 'Draft saved.');
+                var successMsg = res.message || 'Draft saved.';
                 if (res.quotation_uid) {
-                    successHtml += ' (' + esc(res.quotation_uid) + ')';
+                    successMsg += ' (' + res.quotation_uid + ')';
                 }
-                $('#qAlert').html('<div class="alert alert-success">' + successHtml + '</div>');
+                $('#qAlert').html('<div class="alert alert-success">' + esc(successMsg) + '</div>');
                 window.scrollTo(0, 0);
                 if (res.id) {
                     $('#q_id').val(res.id);
                 }
                 markTourCostAutoSaved();
                 saveFormDraftToStorage();
+                // Explicit draft save may switch to edit URL; keep lead_id when present.
                 if (res.id && !window.location.search.match(/[?&]id=/)) {
                     var nextUrl = absUrl('crm/quotation_generator.php?id=' + encodeURIComponent(res.id));
+                    var leadId = parseInt($('#q_lead_id').val(), 10) || 0;
+                    if (leadId > 0) {
+                        nextUrl += (nextUrl.indexOf('?') >= 0 ? '&' : '?') + 'lead_id=' + encodeURIComponent(String(leadId));
+                    }
                     if (window.history && window.history.replaceState) {
                         window.history.replaceState({}, '', nextUrl);
                     }
                     saveFormDraftToStorage();
                 }
+                qCrmAlert({
+                    title: 'Draft saved',
+                    message: successMsg,
+                    type: 'success',
+                    confirmText: 'OK'
+                });
+            }, function (failMsg) {
+                showSaveFailure(failMsg, false);
             });
         }
 
@@ -20766,15 +20965,26 @@
         function saveQuotation($btnOverride, options) {
             options = options || {};
             var previewOnlySave = !!options.previewOnly || isPreviewOnlyMode();
+            if (qPublishSaveBusy) {
+                return;
+            }
             var p;
             try {
                 p = collectPayload();
             } catch (err) {
-                alert('Could not prepare quotation data. ' + (err && err.message ? err.message : ''));
+                qCrmAlert({
+                    title: 'Could not prepare quotation',
+                    message: 'Could not prepare quotation data. ' + (err && err.message ? err.message : ''),
+                    type: 'error'
+                });
                 return;
             }
             if (!p.guest_name) {
-                alert('Please enter the guest name.');
+                qCrmAlert({
+                    title: 'Guest name required',
+                    message: 'Please enter the guest name before saving this quotation.',
+                    type: 'error'
+                });
                 if (!previewOnlySave) {
                     expandWizardSection(1);
                     setWizardStep(1);
@@ -20787,6 +20997,8 @@
                 : '<i class="fas fa-save mr-1"></i>Save Quotation';
 
             function restoreSaveButton() {
+                qPublishSaveBusy = false;
+                hideQuotationSaveOverlay();
                 if ($btn.length) {
                     $btn.prop('disabled', false).html(btnDefaultHtml);
                 }
@@ -20796,9 +21008,11 @@
             }
 
             function runPublishSave(payload, flightRecheckResult) {
+                qPublishSaveBusy = true;
                 if ($btn.length) {
                     $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i>Saving...');
                 }
+                showQuotationSaveOverlay('Saving quotation. Please wait…');
                 if (previewOnlySave) {
                     notifyParentPreviewState({ saving: true, dirty: true });
                 }
@@ -20815,6 +21029,7 @@
                         if (flightRecheckResult && flightRecheckResult.changed) {
                             previewMsg += ' Updated flight fares were applied to this quotation.';
                         }
+                        var previewLeadId = parseInt(res.lead_id, 10) || parseInt($('#q_lead_id').val(), 10) || 0;
                         notifyParentPreviewState({
                             saved: true,
                             dirty: false,
@@ -20822,24 +21037,29 @@
                             id: res.id || null,
                             version: res.version || null,
                             quotation_uid: res.quotation_uid || null,
+                            lead_id: previewLeadId || null,
                             flight_rates_changed: !!(flightRecheckResult && flightRecheckResult.changed)
                         });
+                        try {
+                            if (previewLeadId > 0 && window.parent && window.parent !== window) {
+                                window.parent.postMessage({ type: 'mz-leads-refresh-row', lead_id: previewLeadId }, '*');
+                            }
+                        } catch (eRefreshPrev) { /* ignore */ }
+                        qCrmToast(previewMsg, 'success');
                         return;
                     }
 
-                    var successHtml = esc(res.message || 'Quotation saved.');
+                    var successMsg = res.message || 'Quotation saved successfully.';
                     if (res.quotation_uid) {
-                        successHtml += ' (' + esc(res.quotation_uid) + ')';
+                        successMsg += ' (' + res.quotation_uid + ')';
                     }
                     if (res.version) {
-                        successHtml += ' — now at <strong>v' + esc(String(res.version)) + '</strong>.';
+                        successMsg += ' — now at v' + String(res.version) + '.';
                     }
                     if (flightRecheckResult && flightRecheckResult.changed) {
-                        successHtml += '<div class="mt-2 mb-0"><i class="fas fa-plane mr-1"></i>'
-                            + esc('Updated flight fares were applied to this quotation.')
-                            + '</div>';
+                        successMsg += ' Updated flight fares were applied to this quotation.';
                     }
-                    $('#qAlert').html('<div class="alert alert-success">' + successHtml + '</div>');
+                    $('#qAlert').html('<div class="alert alert-success">' + esc(successMsg) + '</div>');
                     window.scrollTo(0, 0);
                     if ($('#qPreviewModal').hasClass('show')) {
                         $('#qPreviewModal').modal('hide');
@@ -20849,7 +21069,21 @@
                     if (savedLeadId > 0) {
                         leadsUrl += '?highlight=' + encodeURIComponent(String(savedLeadId));
                     }
-                    window.location.href = absUrl(leadsUrl);
+                    try {
+                        if (savedLeadId > 0 && window.parent && window.parent !== window) {
+                            window.parent.postMessage({ type: 'mz-leads-refresh-row', lead_id: savedLeadId }, '*');
+                        }
+                    } catch (eRefresh) { /* ignore */ }
+                    qCrmAlert({
+                        title: 'Quotation saved',
+                        message: successMsg,
+                        type: 'success',
+                        confirmText: 'OK'
+                    }).then(function () {
+                        window.location.href = absUrl(leadsUrl);
+                    });
+                }, function (failMsg) {
+                    showSaveFailure(failMsg, previewOnlySave);
                 });
             }
 
@@ -20870,12 +21104,17 @@
                     nextPayload = collectPayload();
                 } catch (errCollect) {
                     restoreSaveButton();
-                    alert('Could not prepare quotation data after flight recheck. ' + (errCollect && errCollect.message ? errCollect.message : ''));
+                    qCrmAlert({
+                        title: 'Could not prepare quotation',
+                        message: 'Could not prepare quotation data after flight recheck. ' + (errCollect && errCollect.message ? errCollect.message : ''),
+                        type: 'error'
+                    });
                     return;
                 }
                 if (!nextPayload.guest_name) {
                     nextPayload.guest_name = p.guest_name;
                 }
+                options._fromFlightConfirm = true;
                 runPublishSave(nextPayload, result);
             }
 
@@ -20897,6 +21136,7 @@
                 return;
             }
 
+            qPublishSaveBusy = true;
             if ($btn.length) {
                 $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i>Checking flights...');
             }
@@ -20921,7 +21161,11 @@
                 })
                 .fail(function () {
                     restoreSaveButton();
-                    window.alert('Could not recheck flight fares. Quotation was not saved. Please try again.');
+                    qCrmAlert({
+                        title: 'Flight recheck failed',
+                        message: 'Could not recheck flight fares. Quotation was not saved. Please try again.',
+                        type: 'error'
+                    });
                 });
         }
 

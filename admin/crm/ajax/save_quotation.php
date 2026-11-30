@@ -132,6 +132,27 @@ try {
     // Autosave keeps the existing status (never demotes published → draft, never publishes).
     $newStatus = ($isDraftSave || $isAutosave) ? 'draft' : 'published';
 
+    // Quotations must be linked by explicit Lead ID only (never phone/email/name matching).
+
+    // If client still has no quotation id (create mode / race with autosave), reuse the
+    // existing row for this lead instead of inserting a duplicate UID.
+    if ($id <= 0 && $leadIdPost > 0) {
+        $existingId = 0;
+        $findStmt = $conn->prepare('SELECT `id` FROM `crm_quotations` WHERE `lead_id` = ? ORDER BY `id` DESC LIMIT 1');
+        if ($findStmt) {
+            $findStmt->bind_param('i', $leadIdPost);
+            if ($findStmt->execute()) {
+                $findRes = $findStmt->get_result();
+                $findRow = $findRes ? $findRes->fetch_assoc() : null;
+                $existingId = $findRow ? (int) ($findRow['id'] ?? 0) : 0;
+            }
+            $findStmt->close();
+        }
+        if ($existingId > 0) {
+            $id = $existingId;
+        }
+    }
+
     if ($id > 0) {
         $currentVersionBeforeSave = 1;
         $currentStatus = 'published';
@@ -145,6 +166,11 @@ try {
                 $currentStatus = (string) ($verRow['status'] ?? 'published');
             }
             $verCheck->close();
+        }
+
+        // Repair legacy/corrupt status values produced by a prior bind_param type bug ("0").
+        if ($currentStatus === '0' || $currentStatus === '') {
+            $currentStatus = 'draft';
         }
 
         if ($isAutosave) {
@@ -177,8 +203,9 @@ try {
         if (!$stmt) {
             quotationJson(false, 'Could not prepare update. ' . $conn->error);
         }
+        // Types: 6s + 4i + 10s + d + s + 4d + 2i + status(s) + wizard(i) + id(i)
         $stmt->bind_param(
-            'ssssssiiiissssssssssdsddddiiisi',
+            'ssssssiiiissssssssssdsddddiisii',
             $guestName,
             $referenceName,
             $mobileNo,
@@ -246,7 +273,8 @@ try {
             $uidStmt->close();
         }
 
-        if ($leadIdPost > 0) {
+        // Lead stage New Lead → Quoted only after a successful publish (not draft/autosave).
+        if ($leadIdPost > 0 && !$isAutosave && !$isDraftSave) {
             crmLeadSyncFeatureStageForLead($conn, $leadIdPost);
         }
 
@@ -268,6 +296,7 @@ try {
                 'quotation_uid' => $uid,
                 'status' => 'draft',
                 'wizard_step' => $wizardStep,
+                'lead_id' => $savedLeadId,
             ]);
         }
 
@@ -287,14 +316,6 @@ try {
             'status' => 'published',
             'lead_id' => $savedLeadId,
             'edited_from_version' => $editFromVersion > 0 ? $editFromVersion : null,
-        ]);
-    }
-
-    if ($leadIdPost <= 0 && ($mobileNo !== '' || $email !== '')) {
-        $leadIdPost = crmQuotationResolveLeadId($conn, [
-            'lead_id' => 0,
-            'mobile_no' => $mobileNo,
-            'email' => $email,
         ]);
     }
 
@@ -368,7 +389,8 @@ try {
     $newId = (int) $stmt->insert_id;
     $stmt->close();
 
-    if ($leadIdPost > 0) {
+    // Lead stage New Lead → Quoted only after a successful publish (not draft/autosave).
+    if ($leadIdPost > 0 && !$isAutosave && !$isDraftSave) {
         crmLeadSyncFeatureStageForLead($conn, $leadIdPost);
     }
 
@@ -389,6 +411,7 @@ try {
             'quotation_uid' => $uid,
             'status' => 'draft',
             'wizard_step' => $wizardStep,
+            'lead_id' => $leadIdPost,
         ]);
     }
 
@@ -396,6 +419,7 @@ try {
         'id' => $newId,
         'quotation_uid' => $uid,
         'status' => 'published',
+        'version' => 1,
         'lead_id' => $leadIdPost,
     ]);
 } catch (Throwable $e) {

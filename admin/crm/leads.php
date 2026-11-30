@@ -695,8 +695,97 @@ foreach ($destinationLookup as $destId => $destName) {
     <base href="../">
     <title>Leads</title>
     <?php include __DIR__ . '/../includes/header-links.php'; ?>
+    <link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min.css">
     <link rel="stylesheet" href="crm/assets/quotation_supplier_mail.css?v=3">
     <style>
+        .swal2-popup.leads-swal-popup {
+            width: 22rem !important;
+            max-width: calc(100vw - 2rem) !important;
+            padding: 1.25rem 1.15rem 1.05rem !important;
+            border-radius: 12px !important;
+            font-size: 0.92rem !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            overflow: hidden !important;
+        }
+
+        /* Keep SA2 success/error icon geometry intact; scale the whole icon instead. */
+        .swal2-popup.leads-swal-popup .swal2-icon {
+            margin: 0.1rem auto 0.75rem !important;
+            position: relative !important;
+            flex-shrink: 0 !important;
+        }
+
+        .swal2-popup.leads-swal-popup .swal2-icon.swal2-success,
+        .swal2-popup.leads-swal-popup .swal2-icon.swal2-error,
+        .swal2-popup.leads-swal-popup .swal2-icon.swal2-warning,
+        .swal2-popup.leads-swal-popup .swal2-icon.swal2-info,
+        .swal2-popup.leads-swal-popup .swal2-icon.swal2-question {
+            transform: scale(0.72);
+            transform-origin: center center;
+            margin-bottom: 0.15rem !important;
+        }
+
+        .swal2-popup.leads-swal-popup .swal2-icon.swal2-success [class^='swal2-success-circular-line'],
+        .swal2-popup.leads-swal-popup .swal2-icon.swal2-success .swal2-success-fix-tip,
+        .swal2-popup.leads-swal-popup .swal2-icon.swal2-success .swal2-success-fix-long {
+            background-color: #fff !important;
+        }
+
+        .swal2-popup.leads-swal-popup .leads-swal-trash-icon,
+        .swal2-popup.leads-swal-popup .leads-swal-custom-icon.leads-swal-trash-icon {
+            width: 3.25rem !important;
+            height: 3.25rem !important;
+            margin: 0.1rem auto 0.7rem !important;
+            border-width: 3px !important;
+            border-color: #fecaca !important;
+            color: #dc2626 !important;
+            font-size: 1.35rem !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }
+
+        .swal2-popup.leads-swal-popup .swal2-title {
+            font-size: 1.05rem !important;
+            padding: 0 !important;
+            margin: 0 0 0.35rem !important;
+            line-height: 1.35 !important;
+            text-align: center !important;
+            max-width: 100%;
+            position: relative;
+            z-index: 2;
+        }
+
+        .swal2-popup.leads-swal-popup .swal2-html-container {
+            font-size: 0.88rem !important;
+            margin: 0 0 0.9rem !important;
+            padding: 0 !important;
+            line-height: 1.45 !important;
+            text-align: center !important;
+            max-width: 100%;
+            overflow: visible !important;
+            position: relative;
+            z-index: 2;
+        }
+
+        .swal2-popup.leads-swal-popup .swal2-actions {
+            margin: 0.2rem auto 0 !important;
+            gap: 0.45rem;
+            justify-content: center !important;
+            width: 100%;
+            position: relative;
+            z-index: 2;
+        }
+
+        .swal2-popup.leads-swal-popup .swal2-styled {
+            font-size: 0.86rem !important;
+            padding: 0.45rem 0.95rem !important;
+            margin: 0 !important;
+            border-radius: 8px !important;
+        }
+
         .crm-leads-ui .content-wrapper>.content {
             background: #f4f6f9;
             padding: 0.75rem 0.5rem 0.5rem;
@@ -6421,6 +6510,7 @@ foreach ($destinationLookup as $destId => $destName) {
         </div>
 
         <?php include __DIR__ . '/../includes/footer-links.php'; ?>
+    <script src="plugins/sweetalert2/sweetalert2.min.js"></script>
 
     </div>
 
@@ -8001,9 +8091,46 @@ foreach ($destinationLookup as $destId => $destName) {
         $(this).removeClass('d-none');
     });
 
+    function refreshLeadListRow(leadId, opts) {
+        leadId = parseInt(leadId, 10) || 0;
+        if (leadId <= 0) {
+            return;
+        }
+        opts = opts || {};
+        $.getJSON('crm/leads.php', { ajax_row: leadId })
+            .done(function (res) {
+                if (!res || !res.success || !res.html) {
+                    return;
+                }
+                var $tbody = $('table.crm-leads-table tbody').first();
+                if (!$tbody.length) {
+                    return;
+                }
+                var $existing = $tbody.find('tr[data-lead-id="' + leadId + '"]');
+                var $row = $(res.html);
+                if ($existing.length) {
+                    $existing.replaceWith($row);
+                } else if (opts.prependIfMissing) {
+                    $tbody.find('td[colspan]').closest('tr').remove();
+                    $tbody.prepend($row);
+                }
+                if (typeof scheduleLeadsTablePaneHeight === 'function') {
+                    scheduleLeadsTablePaneHeight();
+                }
+                if (typeof syncLeadsTablePaneHeight === 'function') {
+                    syncLeadsTablePaneHeight();
+                }
+            });
+    }
+    window.refreshLeadListRow = refreshLeadListRow;
+
     window.addEventListener('message', function (ev) {
         var data = ev && ev.data;
         if (!data || typeof data !== 'object') {
+            return;
+        }
+        if (data.type === 'mz-leads-refresh-row') {
+            refreshLeadListRow(data.lead_id || data.leadId);
             return;
         }
         if (data.type === 'mz-quotation-preview-ready') {
@@ -8033,8 +8160,17 @@ foreach ($destinationLookup as $destId => $destName) {
             }
             if (window.toastr && typeof window.toastr.success === 'function') {
                 window.toastr.success(okMsg);
-            } else {
-                window.alert(okMsg);
+            }
+            var refreshLeadId = parseInt(data.lead_id, 10) || 0;
+            if (!refreshLeadId) {
+                var $activeRow = $('table.crm-leads-table tbody tr.is-lead-highlight[data-lead-id]').first();
+                if (!$activeRow.length) {
+                    $activeRow = $('table.crm-leads-table tbody tr[data-lead-id]').has('.js-lead-q-preview').first();
+                }
+                refreshLeadId = parseInt($activeRow.attr('data-lead-id'), 10) || 0;
+            }
+            if (refreshLeadId > 0) {
+                refreshLeadListRow(refreshLeadId);
             }
             return;
         }
@@ -9282,19 +9418,37 @@ foreach ($destinationLookup as $destId => $destName) {
 
     $(document).on('click', '.js-lead-delete-btn', function (e) {
         e.preventDefault();
-        var leadId = Number($(this).attr('data-lead-id') || 0);
+        var $btn = $(this);
+        var leadId = Number($btn.attr('data-lead-id') || 0);
         if (!leadId) {
             return;
         }
-        if (!window.confirm('Move this lead to trash? It will be hidden from the leads list.')) {
-            return;
-        }
-        deleteLeadByMode(leadId, 'soft', $(this));
+        var $row = $btn.closest('tr[data-lead-id]');
+        var stage = String($row.find('.js-lead-stage-select').attr('data-stage') || $row.find('.js-lead-stage-select').val() || '');
+        closeLeadActionsMenu();
+        showLeadsConfirm({
+            icon: 'warning',
+            iconHtml: '<i class="fas fa-trash-alt"></i>',
+            customClass: { icon: 'leads-swal-trash-icon' },
+            title: 'Move Lead to Trash?',
+            text: 'Are you sure you want to move this lead to the trash? It will be hidden from the leads list.',
+            confirmText: 'Move to Trash',
+            cancelText: 'Cancel',
+            confirmColor: '#dc3545'
+        }).then(function (result) {
+            if (!leadsSwalConfirmed(result)) {
+                return;
+            }
+            deleteLeadByMode(leadId, 'soft', $btn, stage);
+        });
     });
 
-    function deleteLeadByMode(leadId, mode, $btn) {
-        var $items = $btn.closest('.lead-actions-menu').find('.dropdown-item');
+    function deleteLeadByMode(leadId, mode, $btn, stageHint) {
+        var $items = ($btn && $btn.length) ? $btn.closest('.lead-actions-menu').find('.dropdown-item') : $();
         $items.prop('disabled', true);
+        if ($btn && $btn.length) {
+            $btn.prop('disabled', true);
+        }
         $.ajax({
             url: 'crm/ajax/delete_lead.php',
             method: 'POST',
@@ -9302,14 +9456,32 @@ foreach ($destinationLookup as $destId => $destName) {
             dataType: 'json'
         }).done(function (response) {
             if (response && response.success) {
-                window.location.reload();
+                if (mode === 'soft') {
+                    var stage = String(response.stage || stageHint || '');
+                    if (typeof response.trash_count !== 'undefined') {
+                        updateTrashBadge(Number(response.trash_count) || 0);
+                    } else {
+                        var currentTrash = parseInt($('.trash-count-badge').first().text(), 10) || 0;
+                        updateTrashBadge(currentTrash + 1);
+                    }
+                    removeLeadRowFromList(leadId, stage);
+                    showLeadsAlert('success', 'Moved to trash', response.message || 'Lead moved to trash.');
+                    return;
+                }
+                showLeadsAlert('success', 'Deleted', response.message || 'Lead deleted.');
                 return;
             }
-            window.alert((response && response.message) ? response.message : 'Could not delete lead.');
+            showLeadsAlert('error', 'Could not delete', (response && response.message) ? response.message : 'Could not delete lead.');
             $items.prop('disabled', false);
+            if ($btn && $btn.length) {
+                $btn.prop('disabled', false);
+            }
         }).fail(function () {
-            window.alert('Could not delete lead. Please try again.');
+            showLeadsAlert('error', 'Could not delete', 'Could not delete lead. Please try again.');
             $items.prop('disabled', false);
+            if ($btn && $btn.length) {
+                $btn.prop('disabled', false);
+            }
         });
     }
 
@@ -9484,6 +9656,122 @@ foreach ($destinationLookup as $destId => $destName) {
         }
         var next = Math.max(0, (parseInt($badge.text(), 10) || 0) + delta);
         $badge.text(String(next));
+    }
+
+    function leadsSwalAvailable() {
+        return typeof window.Swal === 'function' || (window.Swal && typeof window.Swal.fire === 'function');
+    }
+
+    function leadsSwalConfirmed(result) {
+        return !!(result && (result.value === true || result.isConfirmed));
+    }
+
+    function showLeadsAlert(type, title, text) {
+        if (!leadsSwalAvailable()) {
+            window.alert((title ? title + '\n' : '') + (text || ''));
+            return Promise.resolve();
+        }
+        return Swal.fire({
+            icon: type || 'info',
+            title: title || '',
+            text: text || '',
+            width: 352,
+            confirmButtonColor: type === 'error' ? '#dc3545' : '#007bff',
+            confirmButtonText: 'OK',
+            customClass: { popup: 'leads-swal-popup' }
+        });
+    }
+
+    function showLeadsConfirm(options) {
+        options = options || {};
+        if (!leadsSwalAvailable()) {
+            return Promise.resolve({
+                isConfirmed: window.confirm(String(options.text || options.title || 'Please confirm')),
+                value: true
+            });
+        }
+        var cfg = {
+            icon: options.icon || 'warning',
+            title: options.title || 'Please confirm',
+            text: options.text || '',
+            width: options.width || 352,
+            showCancelButton: true,
+            focusCancel: true,
+            reverseButtons: true,
+            confirmButtonColor: options.confirmColor || '#dc3545',
+            cancelButtonColor: options.cancelColor || '#6c757d',
+            confirmButtonText: options.confirmText || 'Confirm',
+            cancelButtonText: options.cancelText || 'Cancel',
+            customClass: $.extend({
+                popup: 'leads-swal-popup'
+            }, options.customClass || {})
+        };
+        if (options.iconHtml) {
+            cfg.iconHtml = options.iconHtml;
+            var iconClass = ((options.customClass && options.customClass.icon) ? options.customClass.icon + ' ' : '') + 'leads-swal-custom-icon';
+            cfg.customClass = $.extend({}, cfg.customClass, { icon: iconClass });
+        }
+        return Swal.fire(cfg);
+    }
+
+    function updateLeadsPageSummaryAfterRemove(removedCount) {
+        removedCount = Math.max(0, parseInt(removedCount, 10) || 0);
+        if (!removedCount) {
+            return;
+        }
+        var $summary = $('.pagination-bar .page-summary').first();
+        if (!$summary.length) {
+            return;
+        }
+        var text = $.trim($summary.text());
+        var match = text.match(/Showing\s+([\d,]+)–([\d,]+)\s+of\s+([\d,]+)\s+leads/i);
+        if (!match) {
+            if (!$('table.crm-leads-table tbody tr[data-lead-id]').length) {
+                $summary.text('No leads to display');
+            }
+            return;
+        }
+        var start = parseInt(String(match[1]).replace(/,/g, ''), 10) || 0;
+        var end = parseInt(String(match[2]).replace(/,/g, ''), 10) || 0;
+        var total = Math.max(0, (parseInt(String(match[3]).replace(/,/g, ''), 10) || 0) - removedCount);
+        var visible = $('table.crm-leads-table tbody tr[data-lead-id]').length;
+        if (total <= 0 || visible <= 0) {
+            $summary.text('No leads to display');
+            return;
+        }
+        var nextEnd = Math.min(end, start + visible - 1);
+        $summary.text('Showing ' + start.toLocaleString() + '–' + nextEnd.toLocaleString() + ' of ' + total.toLocaleString() + ' leads');
+    }
+
+    function removeLeadRowFromList(leadId, stage) {
+        leadId = parseInt(leadId, 10) || 0;
+        if (!leadId) {
+            return;
+        }
+        var $row = $('table.crm-leads-table tbody tr[data-lead-id="' + leadId + '"]');
+        var $expand = $('table.crm-leads-table tbody tr.lead-expand-row[data-lead-id="' + leadId + '"]');
+        leadRowsData = (leadRowsData || []).filter(function (row) {
+            return Number(row && row.id) !== leadId;
+        });
+        if (stage) {
+            leadsShiftStageCount(stage, -1);
+            leadsShiftStageCount('all', -1);
+        }
+        function afterRemove() {
+            updateLeadsPageSummaryAfterRemove(1);
+            if (!$('table.crm-leads-table tbody tr[data-lead-id]').length) {
+                window.location.href = crmLeadsListUrl({ page: 1 });
+            }
+        }
+        if ($row.length) {
+            $expand.remove();
+            $row.fadeOut(180, function () {
+                $(this).remove();
+                afterRemove();
+            });
+        } else {
+            afterRemove();
+        }
     }
 
     $(document).on('click', '.js-leads-stage-filter', function () {
@@ -9823,17 +10111,18 @@ foreach ($destinationLookup as $destId => $destName) {
             if (response && response.success) {
                 updateTrashBadge(Number(response.remaining || 0));
                 loadDeletedLeadsModal(deletedLeadsPage);
+                showLeadsAlert('success', 'Deleted', response.message || 'Lead(s) permanently deleted.');
                 if (typeof onDone === 'function') {
                     onDone(true, response);
                 }
                 return;
             }
-            window.alert((response && response.message) ? response.message : 'Could not delete selected leads.');
+            showLeadsAlert('error', 'Could not delete', (response && response.message) ? response.message : 'Could not delete selected leads.');
             if (typeof onDone === 'function') {
                 onDone(false, response);
             }
         }).fail(function () {
-            window.alert('Could not delete selected leads. Please try again.');
+            showLeadsAlert('error', 'Could not delete', 'Could not delete selected leads. Please try again.');
             if (typeof onDone === 'function') {
                 onDone(false);
             }
@@ -9855,17 +10144,18 @@ foreach ($destinationLookup as $destId => $destName) {
                 deletedLeadsRestored = true;
                 updateTrashBadge(Number(response.remaining || 0));
                 loadDeletedLeadsModal(deletedLeadsPage);
+                showLeadsAlert('success', 'Restored', response.message || 'Lead(s) restored to the leads list.');
                 if (typeof onDone === 'function') {
                     onDone(true, response);
                 }
                 return;
             }
-            window.alert((response && response.message) ? response.message : 'Could not restore selected leads.');
+            showLeadsAlert('error', 'Could not restore', (response && response.message) ? response.message : 'Could not restore selected leads.');
             if (typeof onDone === 'function') {
                 onDone(false, response);
             }
         }).fail(function () {
-            window.alert('Could not restore selected leads. Please try again.');
+            showLeadsAlert('error', 'Could not restore', 'Could not restore selected leads. Please try again.');
             if (typeof onDone === 'function') {
                 onDone(false);
             }
@@ -9913,12 +10203,23 @@ foreach ($destinationLookup as $destId => $destName) {
         if (!leadIds.length) {
             return;
         }
-        if (!window.confirm('Permanently delete ' + leadIds.length + ' selected lead' + (leadIds.length === 1 ? '' : 's') + '? This cannot be undone.')) {
-            return;
-        }
-        var $btn = $(this).prop('disabled', true);
-        permanentlyDeleteLeads(leadIds, function () {
-            $btn.prop('disabled', false);
+        var countLabel = leadIds.length === 1 ? '1 selected lead' : (leadIds.length + ' selected leads');
+        var $btn = $(this);
+        showLeadsConfirm({
+            icon: 'warning',
+            title: 'Permanently Delete Leads?',
+            text: 'Permanently delete ' + countLabel + '? This cannot be undone.',
+            confirmText: 'Delete Permanently',
+            cancelText: 'Cancel',
+            confirmColor: '#dc3545'
+        }).then(function (result) {
+            if (!leadsSwalConfirmed(result)) {
+                return;
+            }
+            $btn.prop('disabled', true);
+            permanentlyDeleteLeads(leadIds, function () {
+                $btn.prop('disabled', false);
+            });
         });
     });
 
@@ -9930,12 +10231,23 @@ foreach ($destinationLookup as $destId => $destName) {
         if (!leadIds.length) {
             return;
         }
-        if (!window.confirm('Restore ' + leadIds.length + ' selected lead' + (leadIds.length === 1 ? '' : 's') + ' to the leads list?')) {
-            return;
-        }
-        var $btn = $(this).prop('disabled', true);
-        restoreDeletedLeads(leadIds, function () {
-            $btn.prop('disabled', false);
+        var countLabel = leadIds.length === 1 ? '1 selected lead' : (leadIds.length + ' selected leads');
+        var $btn = $(this);
+        showLeadsConfirm({
+            icon: 'question',
+            title: 'Restore Leads?',
+            text: 'Restore ' + countLabel + ' to the leads list?',
+            confirmText: 'Restore',
+            cancelText: 'Cancel',
+            confirmColor: '#28a745'
+        }).then(function (result) {
+            if (!leadsSwalConfirmed(result)) {
+                return;
+            }
+            $btn.prop('disabled', true);
+            restoreDeletedLeads(leadIds, function () {
+                $btn.prop('disabled', false);
+            });
         });
     });
 
@@ -9944,12 +10256,22 @@ foreach ($destinationLookup as $destId => $destName) {
         if (!leadId) {
             return;
         }
-        if (!window.confirm('Restore this lead to the leads list?')) {
-            return;
-        }
-        var $btn = $(this).prop('disabled', true);
-        restoreDeletedLeads([leadId], function () {
-            $btn.prop('disabled', false);
+        var $btn = $(this);
+        showLeadsConfirm({
+            icon: 'question',
+            title: 'Restore Lead?',
+            text: 'Restore this lead to the leads list?',
+            confirmText: 'Restore',
+            cancelText: 'Cancel',
+            confirmColor: '#28a745'
+        }).then(function (result) {
+            if (!leadsSwalConfirmed(result)) {
+                return;
+            }
+            $btn.prop('disabled', true);
+            restoreDeletedLeads([leadId], function () {
+                $btn.prop('disabled', false);
+            });
         });
     });
 
@@ -9958,12 +10280,22 @@ foreach ($destinationLookup as $destId => $destName) {
         if (!leadId) {
             return;
         }
-        if (!window.confirm('Permanently delete this lead? This cannot be undone.')) {
-            return;
-        }
-        var $btn = $(this).prop('disabled', true);
-        permanentlyDeleteLeads([leadId], function () {
-            $btn.prop('disabled', false);
+        var $btn = $(this);
+        showLeadsConfirm({
+            icon: 'warning',
+            title: 'Permanently Delete Lead?',
+            text: 'Permanently delete this lead? This cannot be undone.',
+            confirmText: 'Delete Permanently',
+            cancelText: 'Cancel',
+            confirmColor: '#dc3545'
+        }).then(function (result) {
+            if (!leadsSwalConfirmed(result)) {
+                return;
+            }
+            $btn.prop('disabled', true);
+            permanentlyDeleteLeads([leadId], function () {
+                $btn.prop('disabled', false);
+            });
         });
     });
 })();

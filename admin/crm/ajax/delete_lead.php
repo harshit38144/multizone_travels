@@ -31,6 +31,14 @@ if (!in_array($mode, ['soft', 'permanent'], true)) {
 $deletedById = isset($_SESSION['id']) ? (int) $_SESSION['id'] : 0;
 $deletedByName = isset($_SESSION['name']) ? trim((string) $_SESSION['name']) : '';
 
+$stageBefore = '';
+if ($mode === 'soft') {
+    $activeRow = crmLeadFetchById($conn, $leadId, false);
+    if ($activeRow) {
+        $stageBefore = crmLeadNormalizeStage($activeRow['stage'] ?? 'new_lead');
+    }
+}
+
 if ($mode === 'permanent') {
     if (!crmLeadFetchDeletedById($conn, $leadId)) {
         deleteLeadJson(false, 'Lead is not in trash.');
@@ -47,4 +55,6 @@ if (empty($result['success'])) {
 deleteLeadJson(true, (string) $result['message'], [
     'mode' => (string) ($result['mode'] ?? $mode),
     'lead_id' => $leadId,
+    'stage' => $stageBefore,
+    'trash_count' => crmLeadsDeletedCount($conn),
 ]);

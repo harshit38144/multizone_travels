@@ -212,19 +212,14 @@
                                                             $waUid = trim((string) ($lead['lead_uid'] ?? ''));
                                                         ?>
                                                         <?php
+                                                            // Source of truth: successfully saved quotation linked by Lead ID (not stage alone).
+                                                            $hasSavedQuotation = !empty($lead['has_quotation']);
                                                             $latestQuotationHref = trim((string) ($lead['latest_quotation_href'] ?? ''));
                                                             $latestQuotationId = (int) ($lead['latest_quotation_id'] ?? 0);
-                                                            if ($latestQuotationHref === '' && $latestQuotationId > 0) {
+                                                            if ($hasSavedQuotation && $latestQuotationHref === '' && $latestQuotationId > 0) {
                                                                 $latestQuotationHref = 'crm/quotation_generator.php?id=' . $latestQuotationId;
                                                             }
-                                                            if ($latestQuotationHref === '' && !empty($lead['quotation_groups'][0]['current_href'])) {
-                                                                $latestQuotationHref = (string) $lead['quotation_groups'][0]['current_href'];
-                                                                $latestQuotationId = (int) ($lead['quotation_groups'][0]['quotation_id'] ?? $latestQuotationId);
-                                                            }
-                                                            $hasQuotationAction = ($latestQuotationHref !== '')
-                                                                || $latestQuotationId > 0
-                                                                || !empty($lead['has_quotation'])
-                                                                || in_array($leadStage, ['quoted', 'confirmed'], true);
+                                                            $hasQuotationAction = $hasSavedQuotation && $latestQuotationId > 0 && $latestQuotationHref !== '';
                                                         ?>
                                                         <button type="button"
                                                             class="btn-icon btn-whatsapp js-lead-wa-chat"
@@ -238,12 +233,12 @@
                                                             aria-label="Open WhatsApp chat">
                                                             <i class="fab fa-whatsapp"></i>
                                                         </button>
-                                                        <?php if ($hasQuotationAction && $latestQuotationHref !== '') {
-                                                            $latestIsDraft = (($lead['latest_quotation_status'] ?? '') === 'draft');
+                                                        <?php if ($hasQuotationAction) {
+                                                            $latestIsDraft = false;
                                                             $latestTourConfirmed = !empty($lead['latest_is_tour_confirmed'])
                                                                 || !empty($lead['is_tour_confirmed'])
                                                                 || ($leadStage === 'confirmed');
-                                                            $viewOpensPreview = (in_array($leadStage, ['quoted', 'confirmed'], true) && !$latestIsDraft && $latestQuotationId > 0);
+                                                            $viewOpensPreview = $latestQuotationId > 0;
                                                             $viewTitle = $viewOpensPreview ? 'Preview Quotation' : 'View Quotation';
                                                             ?>
                                                             <?php if ($viewOpensPreview) { ?>

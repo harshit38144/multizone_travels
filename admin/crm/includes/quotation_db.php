@@ -75,6 +75,66 @@ function crmEnsureQuotationTables(mysqli $conn)
         KEY `idx_qv_quotation` (`quotation_id`),
         KEY `idx_qv_lead` (`lead_id`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    crmQuotationRepairInconsistentRecords($conn);
+}
+
+/**
+ * One-shot per request: repair corrupt status values and bind orphans by Lead UID only.
+ * Never links quotations by customer phone/email/name.
+ */
+function crmQuotationRepairInconsistentRecords(mysqli $conn): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    // Bind orphan quotations to leads via unique quotation_uid = lead_uid (Lead identity).
+    @$conn->query(
+        "UPDATE `crm_quotations` q
+         INNER JOIN `crm_leads` l
+            ON l.`lead_uid` = q.`quotation_uid`
+           AND TRIM(IFNULL(l.`lead_uid`, '')) <> ''
+         SET q.`lead_id` = l.`id`
+         WHERE (q.`lead_id` IS NULL OR q.`lead_id` = 0 OR q.`lead_id` <> l.`id`)"
+    );
+
+    // Confirmed tours must be published.
+    @$conn->query(
+        "UPDATE `crm_quotations`
+         SET `status` = 'published'
+         WHERE `tour_confirmed` = 1
+           AND `status` IN ('0', '', 'draft')"
+    );
+
+    // Rows with archived versions were published at least once.
+    @$conn->query(
+        "UPDATE `crm_quotations` q
+         SET q.`status` = 'published'
+         WHERE q.`status` IN ('0', '')
+           AND EXISTS (
+             SELECT 1 FROM `crm_quotation_versions` v
+             WHERE v.`quotation_id` = q.`id`
+           )"
+    );
+
+    // Corrupt status on leads already marked Quoted/Confirmed → published.
+    @$conn->query(
+        "UPDATE `crm_quotations` q
+         INNER JOIN `crm_leads` l ON l.`id` = q.`lead_id`
+         SET q.`status` = 'published'
+         WHERE q.`status` IN ('0', '')
+           AND l.`stage` IN ('quoted', 'confirmed')"
+    );
+
+    // Remaining corrupt statuses are unfinished drafts.
+    @$conn->query(
+        "UPDATE `crm_quotations`
+         SET `status` = 'draft'
+         WHERE `status` IN ('0', '')"
+    );
 }
 
 /** @return array<string, string> */
@@ -2160,7 +2220,22 @@ function crmQuotationRowToPrefill(array $quotation): array
 
 function crmQuotationIsDraft(array $quotation): bool
 {
-    return ($quotation['status'] ?? 'published') === 'draft';
+    return !crmQuotationIsSuccessfullySaved($quotation);
+}
+
+/**
+ * Successfully saved (published) quotation — source of truth for Quoted stage / action buttons.
+ *
+ * @param array<string, mixed> $quotation
+ */
+function crmQuotationIsSuccessfullySaved(array $quotation): bool
+{
+    if ((int) ($quotation['tour_confirmed'] ?? 0) === 1) {
+        return true;
+    }
+    $status = strtolower(trim((string) ($quotation['status'] ?? '')));
+
+    return $status === 'published';
 }
 
 /**
@@ -2404,40 +2479,26 @@ function crmLeadHasLinkedQuotation(mysqli $conn, int $leadId, array $leadRow = [
 
     crmEnsureQuotationTables($conn);
 
-    $stmt = $conn->prepare('SELECT `id` FROM `crm_quotations` WHERE `lead_id` = ? LIMIT 1');
+    // Only Lead ID–linked, successfully saved quotations count (never phone/email matching).
+    $stmt = $conn->prepare(
+        'SELECT `id`, `status`, `tour_confirmed`
+         FROM `crm_quotations`
+         WHERE `lead_id` = ?
+         ORDER BY `id` DESC
+         LIMIT 50'
+    );
     if ($stmt) {
         $stmt->bind_param('i', $leadId);
         if ($stmt->execute()) {
             $res = $stmt->get_result();
-            if ($res && $res->fetch_assoc()) {
-                $stmt->close();
-                return true;
+            while ($res && ($row = $res->fetch_assoc())) {
+                if (crmQuotationIsSuccessfullySaved($row)) {
+                    $stmt->close();
+                    return true;
+                }
             }
         }
         $stmt->close();
-    }
-
-    $phone = crmQuotationNormalizePhone($leadRow['customer_phone'] ?? '');
-    $email = crmQuotationNormalizeEmail($leadRow['customer_email'] ?? '');
-
-    // Match unlinked quotations by normalized phone/email (same logic as attach).
-    $res2 = $conn->query(
-        'SELECT `mobile_no`, `email` FROM `crm_quotations`
-         WHERE (`lead_id` IS NULL OR `lead_id` = 0)
-         ORDER BY `id` DESC
-         LIMIT 500'
-    );
-    if ($res2) {
-        while ($row = $res2->fetch_assoc()) {
-            $qPhone = crmQuotationNormalizePhone($row['mobile_no'] ?? '');
-            $qEmail = crmQuotationNormalizeEmail($row['email'] ?? '');
-            if ($phone !== '' && $qPhone !== '' && crmQuotationPhonesMatch($qPhone, $phone)) {
-                return true;
-            }
-            if ($email !== '' && $qEmail !== '' && $qEmail === $email) {
-                return true;
-            }
-        }
     }
 
     return false;
@@ -2454,6 +2515,7 @@ function crmLeadHasConfirmedQuotation(mysqli $conn, int $leadId, array $leadRow 
 
     crmEnsureQuotationTables($conn);
 
+    // Confirmed tours are linked by Lead ID only.
     $stmt = $conn->prepare('SELECT `id` FROM `crm_quotations` WHERE `lead_id` = ? AND `tour_confirmed` = 1 LIMIT 1');
     if ($stmt) {
         $stmt->bind_param('i', $leadId);
@@ -2465,28 +2527,6 @@ function crmLeadHasConfirmedQuotation(mysqli $conn, int $leadId, array $leadRow 
             }
         }
         $stmt->close();
-    }
-
-    $phone = crmQuotationNormalizePhone($leadRow['customer_phone'] ?? '');
-    $email = crmQuotationNormalizeEmail($leadRow['customer_email'] ?? '');
-
-    $res2 = $conn->query(
-        'SELECT `mobile_no`, `email`, `tour_confirmed` FROM `crm_quotations`
-         WHERE (`lead_id` IS NULL OR `lead_id` = 0) AND `tour_confirmed` = 1
-         ORDER BY `id` DESC
-         LIMIT 500'
-    );
-    if ($res2) {
-        while ($row = $res2->fetch_assoc()) {
-            $qPhone = crmQuotationNormalizePhone($row['mobile_no'] ?? '');
-            $qEmail = crmQuotationNormalizeEmail($row['email'] ?? '');
-            if ($phone !== '' && $qPhone !== '' && crmQuotationPhonesMatch($qPhone, $phone)) {
-                return true;
-            }
-            if ($email !== '' && $qEmail !== '' && $qEmail === $email) {
-                return true;
-            }
-        }
     }
 
     return false;
@@ -2504,8 +2544,7 @@ function crmLeadsAttachQuotationLines(mysqli $conn, array &$leadRows): void
     crmEnsureQuotationTables($conn);
 
     $leadById = [];
-    $phones = [];
-    $emails = [];
+    $leadUidToId = [];
     foreach ($leadRows as &$lead) {
         $lead['quotation_lines'] = [];
         $lead['quotation_groups'] = [];
@@ -2519,13 +2558,9 @@ function crmLeadsAttachQuotationLines(mysqli $conn, array &$leadRows): void
             continue;
         }
         $leadById[$lid] = true;
-        $phoneKey = crmQuotationPhoneKey($lead['customer_phone'] ?? '');
-        $email = crmQuotationNormalizeEmail($lead['customer_email'] ?? '');
-        if ($phoneKey !== '') {
-            $phones[$phoneKey][] = $lid;
-        }
-        if ($email !== '') {
-            $emails[$email][] = $lid;
+        $uid = trim((string) ($lead['lead_uid'] ?? ''));
+        if ($uid !== '') {
+            $leadUidToId[$uid] = $lid;
         }
     }
     unset($lead);
@@ -2539,6 +2574,7 @@ function crmLeadsAttachQuotationLines(mysqli $conn, array &$leadRows): void
     $quotations = [];
     $matchedIds = [];
 
+    // Source of truth: quotations linked by lead_id only.
     $res = $conn->query(
         'SELECT `id`, `lead_id`, `quotation_uid`, `version`, `mobile_no`, `email`, `tour_confirmed`, `status`
          FROM `crm_quotations`
@@ -2552,29 +2588,31 @@ function crmLeadsAttachQuotationLines(mysqli $conn, array &$leadRows): void
         }
     }
 
-    $res2 = $conn->query(
-        'SELECT `id`, `lead_id`, `quotation_uid`, `version`, `mobile_no`, `email`, `tour_confirmed`, `status`
-         FROM `crm_quotations`
-         WHERE (`lead_id` IS NULL OR `lead_id` = 0)
-         ORDER BY `id` DESC'
-    );
-    if ($res2) {
-        while ($row = $res2->fetch_assoc()) {
-            $qid = (int) ($row['id'] ?? 0);
-            if ($qid <= 0 || !empty($matchedIds[$qid])) {
-                continue;
-            }
-
-            $targetLead = 0;
-            $phoneKey = crmQuotationPhoneKey($row['mobile_no'] ?? '');
-            $email = crmQuotationNormalizeEmail($row['email'] ?? '');
-            if ($phoneKey !== '' && !empty($phones[$phoneKey])) {
-                $targetLead = (int) $phones[$phoneKey][0];
-            } elseif ($email !== '' && !empty($emails[$email])) {
-                $targetLead = (int) $emails[$email][0];
-            }
-
-            if ($targetLead > 0) {
+    // Bind orphans that share this page's lead_uid (= quotation_uid). Never phone/email/name.
+    if ($leadUidToId !== []) {
+        $uidList = [];
+        foreach (array_keys($leadUidToId) as $uid) {
+            $uidList[] = "'" . $conn->real_escape_string($uid) . "'";
+        }
+        $uidSql = implode(',', $uidList);
+        $resUid = $conn->query(
+            'SELECT `id`, `lead_id`, `quotation_uid`, `version`, `mobile_no`, `email`, `tour_confirmed`, `status`
+             FROM `crm_quotations`
+             WHERE `quotation_uid` IN (' . $uidSql . ')
+               AND (`lead_id` IS NULL OR `lead_id` = 0)
+             ORDER BY `id` DESC'
+        );
+        if ($resUid) {
+            while ($row = $resUid->fetch_assoc()) {
+                $qid = (int) ($row['id'] ?? 0);
+                $qUid = trim((string) ($row['quotation_uid'] ?? ''));
+                if ($qid <= 0 || $qUid === '' || !empty($matchedIds[$qid])) {
+                    continue;
+                }
+                $targetLead = (int) ($leadUidToId[$qUid] ?? 0);
+                if ($targetLead <= 0) {
+                    continue;
+                }
                 $row['lead_id'] = $targetLead;
                 $quotations[] = $row;
                 $matchedIds[$qid] = true;
@@ -2621,8 +2659,9 @@ function crmLeadsAttachQuotationLines(mysqli $conn, array &$leadRows): void
 
     foreach ($leadRows as &$lead) {
         $lid = (int) ($lead['id'] ?? 0);
+        $leadQuotations = $byLead[$lid] ?? [];
         $lines = [];
-        foreach ($byLead[$lid] ?? [] as $q) {
+        foreach ($leadQuotations as $q) {
             $qid = (int) ($q['id'] ?? 0);
             $lines = array_merge($lines, crmQuotationBuildDisplayLines($q, $versionsByQ[$qid] ?? []));
         }
@@ -2635,18 +2674,24 @@ function crmLeadsAttachQuotationLines(mysqli $conn, array &$leadRows): void
         });
         $lead['quotation_lines'] = $lines;
         $lead['quotation_groups'] = crmLeadsGroupQuotationLines($lines);
-        $pick = crmLeadLatestQuotationPick($lead);
-        $lead['latest_quotation_href'] = $pick ? (string) $pick['href'] : '';
-        $lead['latest_quotation_id'] = $pick ? (int) $pick['qid'] : 0;
-        $lead['latest_quotation_status'] = '';
 
-        $leadQuotations = $byLead[$lid] ?? [];
-        $lead['has_quotation'] = !empty($leadQuotations);
+        // Action buttons + stage use successfully saved quotations only (not drafts/autosaves).
+        $savedRows = [];
+        foreach ($leadQuotations as $qHasRow) {
+            if (crmQuotationIsSuccessfullySaved($qHasRow)) {
+                $savedRows[] = $qHasRow;
+            }
+        }
+        $lead['has_quotation'] = $savedRows !== [];
         $lead['is_tour_confirmed'] = false;
         $lead['latest_is_tour_confirmed'] = false;
+        $lead['latest_quotation_href'] = '';
+        $lead['latest_quotation_id'] = 0;
+        $lead['latest_quotation_status'] = '';
 
         $confirmedPick = null;
-        foreach ($leadQuotations as $qRow) {
+        $latestSaved = null;
+        foreach ($savedRows as $qRow) {
             $qid = (int) ($qRow['id'] ?? 0);
             $rowConfirmed = (int) ($qRow['tour_confirmed'] ?? 0) === 1;
             if ($rowConfirmed) {
@@ -2655,23 +2700,20 @@ function crmLeadsAttachQuotationLines(mysqli $conn, array &$leadRows): void
                     $confirmedPick = $qRow;
                 }
             }
-            if ($lead['latest_quotation_id'] > 0 && $qid === $lead['latest_quotation_id']) {
-                $lead['latest_quotation_status'] = (string) ($qRow['status'] ?? '');
-                $lead['latest_is_tour_confirmed'] = $rowConfirmed;
+            if ($qid > 0 && ($latestSaved === null || $qid > (int) ($latestSaved['id'] ?? 0))) {
+                $latestSaved = $qRow;
             }
         }
 
-        // Confirmed leads should open the confirmed quotation (eye + confirmed book), not a newer draft.
-        if ($confirmedPick !== null) {
-            $cqid = (int) ($confirmedPick['id'] ?? 0);
-            if ($cqid > 0) {
-                $lead['latest_quotation_id'] = $cqid;
-                $lead['latest_quotation_href'] = 'crm/quotation_generator.php?id=' . $cqid;
-                $lead['latest_quotation_status'] = (string) ($confirmedPick['status'] ?? '');
-                $lead['latest_is_tour_confirmed'] = true;
+        $actionRow = $confirmedPick ?: $latestSaved;
+        if ($actionRow !== null) {
+            $aqid = (int) ($actionRow['id'] ?? 0);
+            if ($aqid > 0) {
+                $lead['latest_quotation_id'] = $aqid;
+                $lead['latest_quotation_href'] = 'crm/quotation_generator.php?id=' . $aqid;
+                $lead['latest_quotation_status'] = (string) ($actionRow['status'] ?? 'published');
+                $lead['latest_is_tour_confirmed'] = (int) ($actionRow['tour_confirmed'] ?? 0) === 1;
             }
-        } elseif ($lead['latest_quotation_id'] > 0 && $lead['latest_quotation_href'] === '') {
-            $lead['latest_quotation_href'] = 'crm/quotation_generator.php?id=' . (int) $lead['latest_quotation_id'];
         }
     }
     unset($lead);
@@ -2697,22 +2739,12 @@ function crmLeadsResolveMissingQuotationActions(mysqli $conn, array &$leadRows):
     foreach ($leadRows as &$lead) {
         $href = trim((string) ($lead['latest_quotation_href'] ?? ''));
         $qid = (int) ($lead['latest_quotation_id'] ?? 0);
-        if ($href !== '' && $qid > 0) {
+        if ($href !== '' && $qid > 0 && !empty($lead['has_quotation'])) {
             continue;
         }
 
-        $stage = crmLeadNormalizeStage($lead['stage'] ?? 'new_lead');
-        $needs = $qid > 0
-            || !empty($lead['has_quotation'])
-            || !empty($lead['is_tour_confirmed'])
-            || in_array($stage, ['quoted', 'confirmed'], true);
-        if (!$needs) {
-            continue;
-        }
-
-        if ($qid > 0 && $href === '') {
+        if ($qid > 0 && $href === '' && !empty($lead['has_quotation'])) {
             $lead['latest_quotation_href'] = 'crm/quotation_generator.php?id=' . $qid;
-            $lead['has_quotation'] = true;
             continue;
         }
 
@@ -2721,52 +2753,27 @@ function crmLeadsResolveMissingQuotationActions(mysqli $conn, array &$leadRows):
             continue;
         }
 
-        $qRow = null;
-        $preferConfirmed = ($stage === 'confirmed' || !empty($lead['is_tour_confirmed']));
+        // Lookup by Lead ID only — successfully saved / confirmed quotations.
+        $preferConfirmed = !empty($lead['is_tour_confirmed'])
+            || crmLeadNormalizeStage($lead['stage'] ?? 'new_lead') === 'confirmed';
         $sql = 'SELECT `id`, `status`, `tour_confirmed`
                 FROM `crm_quotations`
-                WHERE `lead_id` = ' . $leadId;
+                WHERE `lead_id` = ' . $leadId . '
+                  AND (`tour_confirmed` = 1 OR `status` = \'published\')';
         if ($preferConfirmed) {
             $sql .= ' ORDER BY (`tour_confirmed` = 1) DESC, `id` DESC LIMIT 1';
         } else {
             $sql .= ' ORDER BY `id` DESC LIMIT 1';
         }
         $res = $conn->query($sql);
-        if ($res) {
-            $qRow = $res->fetch_assoc() ?: null;
-        }
-
-        if (!$qRow) {
-            $phoneKey = crmQuotationPhoneKey($lead['customer_phone'] ?? '');
-            $email = crmQuotationNormalizeEmail($lead['customer_email'] ?? '');
-            $res2 = $conn->query(
-                'SELECT `id`, `status`, `tour_confirmed`, `mobile_no`, `email`
-                 FROM `crm_quotations`
-                 WHERE (`lead_id` IS NULL OR `lead_id` = 0)
-                 ORDER BY `id` DESC
-                 LIMIT 300'
-            );
-            while ($res2 && ($cand = $res2->fetch_assoc())) {
-                $phoneOk = $phoneKey !== '' && crmQuotationPhonesMatch($cand['mobile_no'] ?? '', $phoneKey);
-                $emailOk = $email !== '' && crmQuotationNormalizeEmail($cand['email'] ?? '') === $email;
-                if (!$phoneOk && !$emailOk) {
-                    continue;
-                }
-                if ($preferConfirmed && (int) ($cand['tour_confirmed'] ?? 0) !== 1) {
-                    if ($qRow === null) {
-                        $qRow = $cand;
-                    }
-                    continue;
-                }
-                $qRow = $cand;
-                break;
+        $qRow = ($res && ($row = $res->fetch_assoc())) ? $row : null;
+        if (!$qRow || !crmQuotationIsSuccessfullySaved($qRow)) {
+            // No saved quotation for this lead — keep Create (+) actions.
+            if (empty($lead['has_quotation'])) {
+                $lead['latest_quotation_id'] = 0;
+                $lead['latest_quotation_href'] = '';
+                $lead['latest_quotation_status'] = '';
             }
-            if ($qRow && (int) ($qRow['id'] ?? 0) > 0) {
-                crmQuotationPersistLeadLink($conn, (int) $qRow['id'], $leadId);
-            }
-        }
-
-        if (!$qRow) {
             continue;
         }
 
@@ -2777,7 +2784,7 @@ function crmLeadsResolveMissingQuotationActions(mysqli $conn, array &$leadRows):
 
         $lead['latest_quotation_id'] = $foundId;
         $lead['latest_quotation_href'] = 'crm/quotation_generator.php?id=' . $foundId;
-        $lead['latest_quotation_status'] = (string) ($qRow['status'] ?? '');
+        $lead['latest_quotation_status'] = (string) ($qRow['status'] ?? 'published');
         $lead['has_quotation'] = true;
         $lead['latest_is_tour_confirmed'] = (int) ($qRow['tour_confirmed'] ?? 0) === 1;
         if ($lead['latest_is_tour_confirmed']) {

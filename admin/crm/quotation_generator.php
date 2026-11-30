@@ -3809,6 +3809,63 @@ $qWizardSteps = [
             color: #c62828;
         }
 
+        .q-crm-confirm-modal.is-success .q-crm-confirm-icon {
+            background: #ecfdf5;
+            color: #15803d;
+        }
+
+        #qSaveBusyOverlay.q-save-busy-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 1190;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1.25rem;
+            background: rgba(15, 23, 42, 0.45);
+            backdrop-filter: blur(2px);
+        }
+
+        #qSaveBusyOverlay.q-save-busy-overlay.is-on {
+            display: flex;
+        }
+
+        #qSaveBusyOverlay .q-save-busy-card {
+            width: min(400px, 100%);
+            background: #fff;
+            border-radius: 14px;
+            box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+            padding: 1.55rem 1.45rem 1.4rem;
+            text-align: center;
+        }
+
+        #qSaveBusyOverlay .q-save-busy-spinner {
+            width: 56px;
+            height: 56px;
+            margin: 0 auto 0.95rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #fef2f2;
+            color: #c62828;
+            font-size: 1.45rem;
+        }
+
+        #qSaveBusyOverlay h5 {
+            margin: 0 0 0.4rem;
+            font-size: 1.08rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        #qSaveBusyOverlay p {
+            margin: 0;
+            font-size: 0.94rem;
+            color: #64748b;
+            line-height: 1.45;
+        }
+
         .q-crm-confirm-title,
         .q-ai-itin-confirm-title {
             font-size: 1.1rem;
@@ -5413,7 +5470,7 @@ $qWizardSteps = [
         .crm-quotation-gen .q-flight-rows {
             display: flex;
             flex-direction: column;
-            gap: 0.55rem;
+            gap: 0.85rem;
         }
 
         /* Direct / Connecting journey containers with alternating light tints */
@@ -14002,7 +14059,7 @@ $qWizardSteps = [
             border: 1px solid #e8ecf1;
             border-radius: 8px;
             font-family: inherit;
-            font-size: 11px;
+            font-size: 13px;
             font-weight: 500;
             color: var(--qp-ink);
             line-height: 1.45;
@@ -14100,6 +14157,11 @@ $qWizardSteps = [
         .qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-hotel-panel {
             margin-bottom: 0;
             box-shadow: 0 1px 4px rgba(17, 24, 39, 0.04);
+        }
+
+        .qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-meal-legend {
+            margin: 10px 0 0;
+            background: rgba(255, 255, 255, 0.72);
         }
 
         .qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-cost-notes-row {
@@ -17528,6 +17590,11 @@ $qWizardSteps = [
                 background: #f3f8f5 !important;
                 border: 1px solid #d5e6dc !important;
             }
+            .qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-meal-legend {
+                margin: 10px 0 0 !important;
+                background: rgba(255, 255, 255, 0.78) !important;
+            }
+
             .qp-sec-hotels.has-multi-options .qp-hotel-option-block .qp-cost-notes-row {
                 margin-top: 10px !important;
             }
@@ -20626,7 +20693,7 @@ $qWizardSteps = [
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0/dist/js/select2.min.js"></script>
     <script src="crm/assets/vendor/html2pdf.bundle.min.js?v=1"></script>
     <script src="crm/assets/airport_timezones.js?v=3"></script>
-    <script src="crm/assets/quotation_generator.js?v=427"></script>
+    <script src="crm/assets/quotation_generator.js?v=432"></script>
     <script src="crm/assets/quotation_flight_search.js?v=39"></script>
     <script src="crm/assets/quotation_itinerary_images.js?v=8"></script>
     <script src="crm/assets/quotation_supplier_mail.js?v=21"></script>
