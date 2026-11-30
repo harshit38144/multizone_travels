@@ -23,8 +23,8 @@ if (strpos($scriptPath, '/crm/') !== false || preg_match('#/crm/[^/]+\.php$#', $
 // Menu Groups
 $eticketsPages = ['etickets', 'eticketslist', 'e-ticket-master'];
 $crmPages = ['crm_leads', 'crm_lead_add', 'crm_lead_intake_pending', 'crm_tasks_followups'];
-$mastersPages = ['crm_lead_source_master', 'crm_hotel_master', 'crm_hotel_create', 'crm_airline_master', 'crm_airline_create', 'crm_cruise_master', 'crm_cruise_create', 'crm_cruise_view', 'crm_vehicle_master', 'crm_vehicle_create', 'crm_vehicle_view', 'crm_addon_service_master', 'crm_addon_service_view', 'crm_sightseeing_master', 'crm_sightseeing_create', 'crm_sightseeing_destination', 'crm_sightseeing_view', 'crm_testimonial_master', 'crm_testimonial_create', 'crm_quotation_terms_master', 'geo_import'];
-$quotationsPages = ['crm_quotation_templates', 'crm_quotation-generator-list', 'crm_quotation_generator'];
+$mastersPages = ['crm_lead_source_master', 'crm_hotel_master', 'crm_hotel_create', 'crm_airline_master', 'crm_airline_create', 'crm_cruise_master', 'crm_cruise_create', 'crm_cruise_view', 'crm_vehicle_master', 'crm_vehicle_create', 'crm_vehicle_view', 'crm_addon_service_master', 'crm_addon_service_view', 'crm_sightseeing_master', 'crm_sightseeing_create', 'crm_sightseeing_destination', 'crm_sightseeing_view', 'crm_testimonial_master', 'crm_testimonial_create', 'crm_quotation_terms_master', 'crm_quotation_templates', 'geo_import'];
+$quotationsPages = ['crm_quotation-generator-list', 'crm_quotation_generator'];
 $bookingsPages = ['crm_bookings', 'crm_booking_add', 'crm_hotel_bookings'];
 $giftingPages = ['crm_gifting_inventory', 'crm_gifting_issue'];
 $crmCustomersPages = ['crm_customers', 'crm_customer_add'];
@@ -650,6 +650,13 @@ $crmParentPages = array_merge(
                     class="nav-link <?= ($page === 'crm_quotation_terms_master') ? 'active' : '' ?>">
                     <i class="far fa-circle nav-icon"></i>
                     <p>Quotation Terms &amp; Policies</p>
+                  </a>
+                </li>
+                <li class="nav-item">
+                  <a href="crm/quotation_templates.php"
+                    class="nav-link <?= ($page === 'crm_quotation_templates') ? 'active' : '' ?>">
+                    <i class="far fa-circle nav-icon"></i>
+                    <p>Quotation Templates</p>
                   </a>
                 </li>
               </ul>
