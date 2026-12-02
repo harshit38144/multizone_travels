@@ -404,7 +404,7 @@ if (isset($_POST['update_ticket'])) {
                                                         data-pdf="<?= htmlspecialchars($row['pdf_path']); ?>"
                                                         title="View"><i
                                                             class="fas fa-eye"></i></a>
-                                                    <a href="etickets.php?edit_id=<?= (int) $row['id']; ?>" class="action-btn btn-edit-ticket"
+                                                    <a href="etickets.php?edit_id=<?= $row['id']; ?>" class="action-btn"
                                                         style="background:#d9efe1; color:green;" title="Edit"><i
                                                             class="fas fa-pen"></i></a>
                                                     <a href="<?= $row['pdf_path']; ?>" download class="action-btn"
@@ -571,27 +571,6 @@ if (isset($_POST['update_ticket'])) {
                     } else {
                         alert("Saved print copy not available. Please print the ticket first.");
                     }
-                });
-
-                // Edit Ticket — open etickets.php in edit mode with edit_id preserved
-                $(document).on('click', '.btn-edit-ticket', function (e) {
-                    e.preventDefault();
-                    var href = $(this).attr('href');
-                    if (!href) return false;
-                    try {
-                        if (window.parent && window.parent.MZTabWorkspace && typeof window.parent.MZTabWorkspace.open === 'function') {
-                            window.parent.MZTabWorkspace.open(href, 'Edit Ticket', { pushHistory: true });
-                            return false;
-                        }
-                    } catch (err) {}
-                    window.location.href = href;
-                    return false;
-                });
-
-                // Refresh list after a successful ticket update from another tab
-                window.addEventListener('message', function (ev) {
-                    if (!ev || !ev.data || ev.data.type !== 'mz-etickets-list-refresh') return;
-                    window.location.reload();
                 });
 
                 // Clear iframe on close
