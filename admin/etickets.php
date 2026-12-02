@@ -2,11 +2,19 @@
 include "connection.php";
 
 $editData = null;
+$editError = null;
 if (isset($_GET['edit_id'])) {
     $edit_id = (int)$_GET['edit_id'];
-    $res = mysqli_query($conn, "SELECT * FROM saved_tickets WHERE id=$edit_id");
-    if ($res) {
-        $editData = mysqli_fetch_assoc($res);
+    if ($edit_id <= 0) {
+        $editError = 'Invalid ticket ID. The selected ticket could not be opened for editing.';
+    } else {
+        $res = mysqli_query($conn, "SELECT * FROM saved_tickets WHERE id=" . $edit_id . " LIMIT 1");
+        if ($res) {
+            $editData = mysqli_fetch_assoc($res);
+        }
+        if (!$editData) {
+            $editError = 'Ticket not found or has been deleted. Please return to Saved Tickets and try again.';
+        }
     }
 }
 
@@ -69,8 +77,9 @@ if ($res && mysqli_num_rows($res) > 0) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Multi Zone Travels - Flight E-Ticket</title>
+    <title><?php echo $editData ? 'Edit Ticket' : 'Multi Zone Travels - Flight E-Ticket'; ?></title>
     <?php include 'includes/header-links.php'; ?>
+    <link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min.css">
     <style>
         /* A4 Sheet Style - exactly like image */
         .ticket {
@@ -2095,8 +2104,10 @@ if ($res && mysqli_num_rows($res) > 0) {
 
                                 </div>
 
+                                <button type="button" class="btn btn-warning" id="btnSaveTicket" onclick="saveTicketOnly()"
+                                    style="margin-left: 0;"><?php echo $editData ? 'Update Ticket' : 'Save Ticket'; ?></button>
                                 <button class="btn btn-success" onclick="saveTicketOnPrint()"
-                                    style="margin-left: 0;">Print Ticket</button>
+                                    style="margin-left: 8px;">Print Ticket</button>
                                 <button class="btn btn-primary" onclick="downloadTicket()"
                                     style="margin-left: 8px;">Download Ticket</button>
 
@@ -3112,47 +3123,122 @@ if ($res && mysqli_num_rows($res) > 0) {
             return rows;
         }
 
-        function persistTicketPdf(pdfBlob, filename, done) {
+        function ticketNotify(type, title, text) {
+            var icon = type === 'success' ? 'success' : (type === 'warning' ? 'warning' : 'error');
+            if (window.Swal && typeof Swal.fire === 'function') {
+                return Swal.fire({
+                    icon: icon,
+                    title: title || (icon === 'success' ? 'Success' : 'Error'),
+                    text: text || '',
+                    confirmButtonText: 'OK',
+                    confirmButtonColor: '#c62828'
+                });
+            }
+            window.alert((title ? title + '\n' : '') + (text || ''));
+            return null;
+        }
+
+        function refreshSavedTicketsList() {
+            try {
+                var parentWin = window.parent;
+                if (!parentWin || parentWin === window) {
+                    return;
+                }
+                try {
+                    parentWin.postMessage({ type: 'mz-etickets-list-refresh' }, '*');
+                } catch (e0) {}
+                var iframes = parentWin.document.querySelectorAll('iframe.mz-tab-frame');
+                for (var i = 0; i < iframes.length; i++) {
+                    try {
+                        var frameWin = iframes[i].contentWindow;
+                        var href = '';
+                        try { href = frameWin && frameWin.location ? String(frameWin.location.href || '') : ''; } catch (e1) { href = ''; }
+                        var src = iframes[i].getAttribute('src') || '';
+                        if (/eticketslist\.php/i.test(href) || /eticketslist\.php/i.test(src)) {
+                            if (frameWin) {
+                                frameWin.location.reload();
+                            }
+                        }
+                    } catch (e2) {}
+                }
+            } catch (e) {}
+        }
+
+        function buildTicketPayload(pdfBase64, filename) {
+            var names = collectPassengerNames();
+            var from = getAirportCode($("#apiFrom"), "DEL");
+            var to = getAirportCode($("#apiTo"), "CCU");
+            var sector = from + " - " + to;
+            var airlines = [];
+            $(".airline-name").each(function () {
+                var txt = $(this).text().trim();
+                if (txt && airlines.indexOf(txt) === -1) {
+                    airlines.push(txt);
+                }
+            });
+            var airline = airlines.length > 0 ? airlines.join(", ") : "-";
+            return {
+                edit_id: typeof window.editTicketId !== 'undefined' ? window.editTicketId : 0,
+                pnr: $("#pnrInput").val(),
+                date: $("#bookingDate").val(),
+                pax: $("#paxCount").val(),
+                base: $("#baseInput").val(),
+                tax: $("#taxInput").val(),
+                total: $("#totalInput").val(),
+                passenger_names: names.join(", "),
+                passengers_json: JSON.stringify(collectPassengerDetails()),
+                sector: sector,
+                airline: airline,
+                departure_date: $("#apiDate").val(),
+                arrival_date: $("#apiReturnDate").val(),
+                flight_html: $("#flightDetailsContainer").html(),
+                return_flight_html: $("input[name='tripType']:checked").val() === "roundtrip" ? $("#returnFlightDetailsContainer").html() : "",
+                pdf_data: pdfBase64 || '',
+                pdf_filename: filename || ''
+            };
+        }
+
+        function persistTicketPdf(pdfBlob, filename, done, options) {
+            options = options || {};
             var reader = new FileReader();
             reader.readAsDataURL(pdfBlob);
             reader.onloadend = function () {
                 var pdfBase64 = reader.result;
-                var names = collectPassengerNames();
-                var from = getAirportCode($("#apiFrom"), "DEL");
-                var to = getAirportCode($("#apiTo"), "CCU");
-                var sector = from + " - " + to;
-                var airlines = [];
-                $(".airline-name").each(function () {
-                    var txt = $(this).text().trim();
-                    if (txt && airlines.indexOf(txt) === -1) {
-                        airlines.push(txt);
-                    }
-                });
-                var airline = airlines.length > 0 ? airlines.join(", ") : "-";
-
-                $.post("ajax/save_ticket.php", {
-                    edit_id: typeof window.editTicketId !== 'undefined' ? window.editTicketId : 0,
-                    pnr: $("#pnrInput").val(),
-                    date: $("#bookingDate").val(),
-                    pax: $("#paxCount").val(),
-                    base: $("#baseInput").val(),
-                    tax: $("#taxInput").val(),
-                    total: $("#totalInput").val(),
-                    passenger_names: names.join(", "),
-                    passengers_json: JSON.stringify(collectPassengerDetails()),
-                    sector: sector,
-                    airline: airline,
-                    departure_date: $("#apiDate").val(),
-                    arrival_date: $("#apiReturnDate").val(),
-                    flight_html: $("#flightDetailsContainer").html(),
-                    return_flight_html: $("input[name='tripType']:checked").val() === "roundtrip" ? $("#returnFlightDetailsContainer").html() : "",
-                    pdf_data: pdfBase64,
-                    pdf_filename: filename
-                }).always(function () {
-                    if (typeof done === "function") {
-                        done();
-                    }
-                });
+                $.post("ajax/save_ticket.php", buildTicketPayload(pdfBase64, filename))
+                    .done(function (res) {
+                        if (typeof res === 'string') {
+                            try { res = JSON.parse(res); } catch (e) { res = null; }
+                        }
+                        if (res && res.status === 'success') {
+                            if (res.id) {
+                                window.editTicketId = parseInt(res.id, 10) || window.editTicketId;
+                                $("#btnSaveTicket").text('Update Ticket');
+                            }
+                            refreshSavedTicketsList();
+                            if (options.showFeedback !== false) {
+                                ticketNotify('success', res.mode === 'update' ? 'Ticket Updated' : 'Ticket Saved', res.message || 'Saved successfully.');
+                            }
+                            if (typeof done === "function") {
+                                done(true, res);
+                            }
+                        } else {
+                            var errMsg = (res && res.message) ? res.message : 'Could not save ticket. Please try again.';
+                            if (options.showFeedback !== false) {
+                                ticketNotify('error', 'Save Failed', errMsg);
+                            }
+                            if (typeof done === "function") {
+                                done(false, res);
+                            }
+                        }
+                    })
+                    .fail(function () {
+                        if (options.showFeedback !== false) {
+                            ticketNotify('error', 'Save Failed', 'Could not reach the server. Please try again.');
+                        }
+                        if (typeof done === "function") {
+                            done(false, null);
+                        }
+                    });
             };
         }
 
@@ -3169,7 +3255,31 @@ if ($res && mysqli_num_rows($res) > 0) {
                     }).catch(function (err) {
                         removeTicketPdfCaptureNode(capture);
                         console.error("Ticket PDF generation failed:", err);
-                        alert("Could not generate ticket PDF. Please try again.");
+                        ticketNotify('error', 'PDF Error', 'Could not generate ticket PDF. Please try again.');
+                    });
+                });
+            });
+        }
+
+        function saveTicketOnly() {
+            var $btn = $("#btnSaveTicket");
+            var prevLabel = window.editTicketId ? 'Update Ticket' : 'Save Ticket';
+            $btn.prop('disabled', true).text(window.editTicketId ? 'Updating…' : 'Saving…');
+            updateTicketData();
+            var filename = buildTicketFilename();
+            var capture = createTicketPdfCaptureNode();
+            window.requestAnimationFrame(function () {
+                window.requestAnimationFrame(function () {
+                    html2pdf().set(getTicketPdfOptions(filename)).from(capture.element).output('blob').then(function (pdfBlob) {
+                        removeTicketPdfCaptureNode(capture);
+                        persistTicketPdf(pdfBlob, filename, function () {
+                            $btn.prop('disabled', false).text(window.editTicketId ? 'Update Ticket' : prevLabel);
+                        }, { showFeedback: true });
+                    }).catch(function (err) {
+                        removeTicketPdfCaptureNode(capture);
+                        console.error("Ticket PDF generation failed:", err);
+                        $btn.prop('disabled', false).text(prevLabel);
+                        ticketNotify('error', 'PDF Error', 'Could not generate ticket PDF. Please try again.');
                     });
                 });
             });
@@ -3177,17 +3287,19 @@ if ($res && mysqli_num_rows($res) > 0) {
 
         function saveTicketOnPrint() {
             generateTicketPdfBlob(function (pdfBlob, filename) {
-                persistTicketPdf(pdfBlob, filename, function () {
+                persistTicketPdf(pdfBlob, filename, function (ok) {
+                    if (!ok) return;
                     document.title = filename.replace(/\.pdf$/i, "");
                     window._ticketPrintTriggered = true;
                     window.print();
-                });
+                }, { showFeedback: true });
             });
         }
 
         function downloadTicket() {
             generateTicketPdfBlob(function (pdfBlob, filename) {
-                persistTicketPdf(pdfBlob, filename, function () {
+                persistTicketPdf(pdfBlob, filename, function (ok) {
+                    if (!ok) return;
                     var link = document.createElement("a");
                     link.href = URL.createObjectURL(pdfBlob);
                     link.download = filename;
@@ -3197,7 +3309,7 @@ if ($res && mysqli_num_rows($res) > 0) {
                     setTimeout(function () {
                         URL.revokeObjectURL(link.href);
                     }, 1000);
-                });
+                }, { showFeedback: true });
             });
         }
 
@@ -5049,24 +5161,80 @@ if ($res && mysqli_num_rows($res) > 0) {
     </script>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="plugins/sweetalert2/sweetalert2.min.js"></script>
 
-    <?php if ($editData): ?>
+    <?php if ($editError): ?>
+    <script>
+    $(document).ready(function () {
+        if (window.Swal && typeof Swal.fire === 'function') {
+            Swal.fire({
+                icon: 'error',
+                title: 'Cannot Edit Ticket',
+                text: <?php echo json_encode($editError); ?>,
+                confirmButtonText: 'Back to Saved Tickets',
+                confirmButtonColor: '#c62828'
+            }).then(function () {
+                try {
+                    if (window.parent && window.parent.MZTabWorkspace) {
+                        window.parent.MZTabWorkspace.open('eticketslist.php', 'Saved Tickets', { pushHistory: true });
+                        return;
+                    }
+                } catch (e) {}
+                window.location.href = 'eticketslist.php';
+            });
+        } else {
+            window.alert(<?php echo json_encode($editError); ?>);
+            window.location.href = 'eticketslist.php';
+        }
+    });
+    </script>
+    <?php endif; ?>
+
+    <?php if ($editData):
+        $bookingDateRaw = trim((string) ($editData['booking_date'] ?? ''));
+        $bookingDateTs = $bookingDateRaw !== '' ? strtotime($bookingDateRaw) : false;
+        $bookingDateVal = $bookingDateTs ? date('Y-m-d', $bookingDateTs) : '';
+        $sectorParts = [];
+        if (!empty($editData['sector']) && strpos($editData['sector'], ' - ') !== false) {
+            $sectorParts = explode(' - ', $editData['sector'], 2);
+        }
+        $legacyPassengerNames = [];
+        if (empty($editPassengers) && !empty($editData['passenger_names'])) {
+            foreach (array_map('trim', explode(',', $editData['passenger_names'])) as $fullName) {
+                if ($fullName === '') continue;
+                $parts = preg_split('/\s+/', $fullName, 2);
+                $legacyPassengerNames[] = [
+                    'initial' => isset($parts[0]) ? $parts[0] : 'Mr',
+                    'name' => isset($parts[1]) ? $parts[1] : '',
+                    'type' => 'Adult'
+                ];
+            }
+        }
+    ?>
     <script>
     $(document).ready(function() {
-        // Pre-fill fields
-        $("#bookingDate").val("<?php echo date('Y-m-d', strtotime($editData['booking_date'])); ?>").trigger('input');
-        $("#pnrInput").val("<?php echo addslashes($editData['pnr']); ?>").trigger('input');
-        $("#paxCount").val("<?php echo $editData['pax_count']; ?>").trigger('change');
-        
-        setTimeout(function() {
-            $("#baseInput").val("<?php echo $editData['base_fare']; ?>").trigger('input');
-            $("#taxInput").val("<?php echo $editData['tax']; ?>").trigger('input');
-            $("#totalInput").val("<?php echo $editData['total_fare']; ?>").trigger('input');
+        window.editTicketId = <?php echo (int) $editData['id']; ?>;
+        $("#btnSaveTicket").text('Update Ticket');
 
-            // Fill passenger details
+        var bookingDateVal = <?php echo json_encode($bookingDateVal); ?>;
+        if (bookingDateVal) {
+            $("#bookingDate").val(bookingDateVal).trigger('input');
+        }
+        $("#pnrInput").val(<?php echo json_encode((string) ($editData['pnr'] ?? '')); ?>).trigger('input');
+        $("#paxCount").val(<?php echo (int) ($editData['pax_count'] ?: 1); ?>).trigger('change');
+
+        setTimeout(function() {
+            $("#baseInput").val(<?php echo json_encode((string) ($editData['base_fare'] ?? '')); ?>).trigger('input');
+            $("#taxInput").val(<?php echo json_encode((string) ($editData['tax'] ?? '')); ?>).trigger('input');
+            $("#totalInput").val(<?php echo json_encode((string) ($editData['total_fare'] ?? '')); ?>).trigger('input');
+
             var savedPassengers = <?php echo json_encode($editPassengers, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
-            if (savedPassengers.length) {
-                savedPassengers.forEach(function (p, index) {
+            var legacyPassengers = <?php echo json_encode($legacyPassengerNames, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+            var passengersToFill = savedPassengers.length ? savedPassengers : legacyPassengers;
+
+            if (passengersToFill.length) {
+                $("#paxCount").val(passengersToFill.length).trigger('change');
+                passengersToFill.forEach(function (p, index) {
                     var $row = $(".pax-group").eq(index);
                     if (!$row.length) {
                         return;
@@ -5074,59 +5242,47 @@ if ($res && mysqli_num_rows($res) > 0) {
                     $row.find(".pax-initial").val(p.initial || "Mr");
                     $row.find(".pax-name").val(p.name || "");
                     $row.find(".pax-type").val(p.type || "Adult");
-                    $row.find(".pax-meal").val(cleanPaxField(p.meal || "", false));
-                    $row.find(".pax-seat").val(cleanPaxField(p.seat || "", false));
-                    $row.find(".pax-ticket").val(cleanPaxField(p.ticket || "", true));
-                    $row.find(".pax-services").val(cleanPaxField(p.services || "", false));
+                    if (typeof cleanPaxField === 'function') {
+                        $row.find(".pax-meal").val(cleanPaxField(p.meal || "", false));
+                        $row.find(".pax-seat").val(cleanPaxField(p.seat || "", false));
+                        $row.find(".pax-ticket").val(cleanPaxField(p.ticket || "", true));
+                        $row.find(".pax-services").val(cleanPaxField(p.services || "", false));
+                    } else {
+                        $row.find(".pax-meal").val(p.meal || "");
+                        $row.find(".pax-seat").val(p.seat || "");
+                        $row.find(".pax-ticket").val(p.ticket || "");
+                        $row.find(".pax-services").val(p.services || "");
+                    }
                 });
-            } else {
-            <?php
-            if (!empty($editData['passenger_names'])) {
-                $names = array_map('trim', explode(',', $editData['passenger_names']));
-                foreach ($names as $index => $fullName) {
-                    $parts = preg_split('/\s+/', trim($fullName), 2);
-                    $initial = isset($parts[0]) ? $parts[0] : '';
-                    $name = isset($parts[1]) ? $parts[1] : '';
-                    echo "$('.pax-group').eq($index).find('.pax-initial').val('".addslashes($initial)."');\n";
-                    echo "$('.pax-group').eq($index).find('.pax-name').val('".addslashes($name)."');\n";
-                }
             }
-            ?>
-            }
-            updateTicketData();
 
-            // Extract Sector if possible
-            <?php
-            $sector = $editData['sector'];
-            if (!empty($sector) && strpos($sector, ' - ') !== false) {
-                list($from, $to) = explode(' - ', $sector);
-                echo "$('#apiFrom').val('".addslashes($from)."').attr('data-code', '".addslashes($from)."');\n";
-                echo "$('#apiTo').val('".addslashes($to)."').attr('data-code', '".addslashes($to)."');\n";
-                echo "$('#hotelCity').text('".addslashes(strtoupper($to))."');\n";
-            }
-            ?>
-            
+            <?php if (count($sectorParts) === 2): ?>
+            $('#apiFrom').val(<?php echo json_encode(trim($sectorParts[0])); ?>).attr('data-code', <?php echo json_encode(trim($sectorParts[0])); ?>);
+            $('#apiTo').val(<?php echo json_encode(trim($sectorParts[1])); ?>).attr('data-code', <?php echo json_encode(trim($sectorParts[1])); ?>);
+            $('#hotelCity').text(<?php echo json_encode(strtoupper(trim($sectorParts[1]))); ?>);
+            <?php endif; ?>
+
             <?php if (!empty($editData['departure_date'])): ?>
-            $("#apiDate").val("<?php echo addslashes($editData['departure_date']); ?>");
+            $("#apiDate").val(<?php echo json_encode((string) $editData['departure_date']); ?>);
             <?php endif; ?>
 
-            // Restore Flight HTML
-            <?php if (!empty($editData['flight_html'])): ?>
-                $("#flightDetailsContainer").html(`<?php echo str_replace('`', '\`', $editData['flight_html']); ?>`);
-            <?php endif; ?>
+            var flightHtml = <?php echo json_encode((string) ($editData['flight_html'] ?? ''), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+            var returnFlightHtml = <?php echo json_encode((string) ($editData['return_flight_html'] ?? ''), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+            if (flightHtml) {
+                $("#flightDetailsContainer").html(flightHtml);
+            }
+            if (returnFlightHtml) {
+                $("#returnFlightDetailsContainer").html(returnFlightHtml);
+            }
 
-            <?php if (!empty($editData['return_flight_html'])): ?>
-                $("#returnFlightDetailsContainer").html(`<?php echo str_replace('`', '\`', $editData['return_flight_html']); ?>`);
-            <?php endif; ?>
-
-            var hasReturnFlight = $("#returnFlightDetailsContainer .flight-card").length > 0;
+            var hasReturnFlight = $("#returnFlightDetailsContainer .flight-card").length > 0 || !!returnFlightHtml;
             if (hasReturnFlight) {
                 $("#roundtrip").prop("checked", true);
                 $("#returnDateContainer").show();
                 $(".return-flight-title").show();
                 $("#returnFlightDetailsContainer").show();
                 <?php if (!empty($editData['arrival_date'])): ?>
-                $("#apiReturnDate").val("<?php echo addslashes($editData['arrival_date']); ?>");
+                $("#apiReturnDate").val(<?php echo json_encode((string) $editData['arrival_date']); ?>);
                 <?php endif; ?>
             } else {
                 $("#oneway").prop("checked", true);
@@ -5144,9 +5300,9 @@ if ($res && mysqli_num_rows($res) > 0) {
                     $("#airlineLogoBox").css("display", "flex");
                 }
             }
-        }, 500);
 
-        window.editTicketId = <?php echo $editData['id']; ?>;
+            updateTicketData();
+        }, 500);
     });
     </script>
     <?php endif; ?>

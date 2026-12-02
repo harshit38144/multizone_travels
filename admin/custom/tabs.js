@@ -152,9 +152,10 @@
     return pathFileKey(a) === pathFileKey(b)
   }
 
-  /** Pages that may have multiple tabs (keyed by quotation/lead id). */
+  /** Pages that may have multiple tabs (keyed by record id / edit_id). */
   function isMultiInstancePage (file) {
-    return pathFileKey(file) === 'crm/quotation_generator.php'
+    var key = pathFileKey(file)
+    return key === 'crm/quotation_generator.php' || key === 'etickets.php'
   }
 
   function parseQueryParams (path) {
@@ -176,6 +177,7 @@
    * Tab identity:
    * - Most admin pages → one tab per PHP file (Leads, Bookings, …).
    * - quotation_generator.php → one tab per quotation id (or lead_id / blank create).
+   * - etickets.php → one tab per edit_id (or blank create).
    */
   function tabIdentityKey (path) {
     var clean = String(path || '').split('#')[0]
@@ -187,6 +189,7 @@
     var params = parseQueryParams(clean)
     if (params.id) return file + '?id=' + String(params.id)
     if (params.lead_id) return file + '?lead_id=' + String(params.lead_id)
+    if (params.edit_id) return file + '?edit_id=' + String(params.edit_id)
     return file + '?new=1'
   }
 
@@ -558,6 +561,13 @@
     if (!iframe) return
     var framePath = readFramePath(iframe)
     if (!framePath) return
+    // Multi-instance pages must match identity (edit_id / id), not just the PHP file.
+    if (isMultiInstancePage(tab.path) || isMultiInstancePage(framePath)) {
+      if (tabIdentityKey(framePath) === tabIdentityKey(tab.path)) return
+      iframe.setAttribute('data-mz-restoring', '1')
+      iframe.src = toFrameSrc(tab.path)
+      return
+    }
     if (sameTabPage(framePath, tab.path)) return
     iframe.setAttribute('data-mz-restoring', '1')
     iframe.src = toFrameSrc(tab.path)
@@ -680,14 +690,34 @@
     var existing = findExistingTabForPath(norm)
     if (existing) {
       if (title && !existing.pinned) existing.title = title
-      // Prefer a concrete quotation id path when reopening / after save
+      // Prefer a concrete quotation/edit id path when reopening / after save
       if (isMultiInstancePage(norm)) {
         var nextParams = parseQueryParams(norm)
         var curParams = parseQueryParams(existing.path)
+        var pathChanged = false
         if (nextParams.id && (!curParams.id || String(curParams.id) !== String(nextParams.id))) {
           existing.path = norm
-        } else if (norm !== existing.path && nextParams.id) {
+          pathChanged = true
+        } else if (nextParams.edit_id && (!curParams.edit_id || String(curParams.edit_id) !== String(nextParams.edit_id))) {
           existing.path = norm
+          pathChanged = true
+        } else if (norm !== existing.path && (nextParams.id || nextParams.edit_id)) {
+          existing.path = norm
+          pathChanged = true
+        }
+        if (pathChanged) {
+          persist()
+          activateTab(existing.id, {
+            pushHistory: options.pushHistory !== false,
+            skipFrameSync: false
+          })
+          var paneReload = findPaneEl(existing.id)
+          var iframeReload = paneReload && paneReload.querySelector('iframe.mz-tab-frame')
+          if (iframeReload) {
+            iframeReload.setAttribute('data-mz-restoring', '1')
+            iframeReload.src = toFrameSrc(existing.path)
+          }
+          return existing
         }
       }
       // Re-activate only — do not reload the iframe
@@ -1023,7 +1053,7 @@
       }
 
       // Relay lead-row refreshes + data-change notifications to every open tab pane.
-      if ((data.type === 'mz-data-changed' || data.type === 'mz-leads-refresh-row') && els.panes) {
+      if ((data.type === 'mz-data-changed' || data.type === 'mz-leads-refresh-row' || data.type === 'mz-etickets-list-refresh') && els.panes) {
         Array.prototype.slice.call(els.panes.querySelectorAll('iframe.mz-tab-frame')).forEach(function (frame) {
           try {
             if (frame.contentWindow && frame.contentWindow !== ev.source) {

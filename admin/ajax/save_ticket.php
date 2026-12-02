@@ -67,6 +67,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $edit_id = isset($_POST['edit_id']) ? (int)$_POST['edit_id'] : 0;
 
     if ($edit_id > 0) {
+        $exists = mysqli_query($conn, "SELECT id FROM saved_tickets WHERE id=$edit_id LIMIT 1");
+        if (!$exists || mysqli_num_rows($exists) === 0) {
+            echo json_encode(['status' => 'error', 'message' => 'Ticket not found. It may have been deleted.']);
+            exit;
+        }
+
         $sql = "UPDATE saved_tickets SET 
                 pnr='$pnr', booking_date='$date', pax_count=$pax, 
                 base_fare=$base, tax=$tax, total_fare=$total, 
@@ -95,7 +101,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
             
     if (mysqli_query($conn, $sql)) {
-        echo json_encode(['status' => 'success', 'message' => 'Ticket successfully saved/updated in database.']);
+        $savedId = $edit_id > 0 ? $edit_id : (int) mysqli_insert_id($conn);
+        $mode = $edit_id > 0 ? 'update' : 'create';
+        $msg = $mode === 'update'
+            ? 'Ticket updated successfully.'
+            : 'Ticket saved successfully.';
+        echo json_encode([
+            'status' => 'success',
+            'message' => $msg,
+            'id' => $savedId,
+            'mode' => $mode
+        ]);
     } else {
         echo json_encode(['status' => 'error', 'message' => 'Database operation failed: ' . mysqli_error($conn)]);
     }
