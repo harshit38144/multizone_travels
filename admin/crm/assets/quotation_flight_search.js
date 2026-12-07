@@ -10,6 +10,10 @@
     var qfsSearchBusy = false;
     var qfsActiveXhrs = [];
     var qfsLastSearchOpts = null;
+    /** Reopen Search Flight when results/loading modal closes (cancel / fail handoff). */
+    var qfsRestoreSearchOnFlightsClose = false;
+    /** Ignore stale async modal handoff callbacks. */
+    var qfsModalHandoffSeq = 0;
     var QFS_PAGE_SIZE = 12;
     var qfsResultsState = {
         tType: 'ONEWAY',
@@ -1572,7 +1576,123 @@
         return from + ' - ' + to + ' | ' + dateLabel;
     }
 
-    function qfsShowResultsLoading(opts) {
+    function qfsModalIsShown($modal) {
+        return !!(
+            $modal &&
+            $modal.length &&
+            ($modal.hasClass('show') || $modal.hasClass('in'))
+        );
+    }
+
+    function qfsCleanupModalLifecycle() {
+        var $open = $('.modal.show, .modal.in').filter(':visible');
+        var $backs = $('.modal-backdrop');
+        if ($open.length) {
+            if ($backs.length > 1) {
+                $backs.slice(0, -1).remove();
+            }
+            $('body').addClass('modal-open');
+        } else {
+            $('body').removeClass('modal-open').css('padding-right', '');
+            $('.modal-backdrop').remove();
+        }
+    }
+
+    /**
+     * Fully hide one modal, then show another.
+     * Prevents overlapping Search Flight + Loading/Results modals and duplicate backdrops.
+     */
+    function qfsHandoffModal($from, $to, done) {
+        $from = ($from && $from.length) ? $from : $();
+        $to = ($to && $to.length) ? $to : $();
+        var seq = ++qfsModalHandoffSeq;
+        var finished = false;
+
+        function finish() {
+            if (finished || seq !== qfsModalHandoffSeq) {
+                return;
+            }
+            finished = true;
+            qfsCleanupModalLifecycle();
+            if (typeof done === 'function') {
+                done();
+            }
+        }
+
+        function showTo() {
+            if (seq !== qfsModalHandoffSeq) {
+                return;
+            }
+            if (!$to.length) {
+                finish();
+                return;
+            }
+            if (qfsModalIsShown($to)) {
+                finish();
+                return;
+            }
+            $to.off('shown.bs.modal.qfsHandoff');
+            $to.one('shown.bs.modal.qfsHandoff', function () {
+                finish();
+            });
+            $to.modal('show');
+            // Safety: Bootstrap may skip shown if animation is interrupted.
+            window.setTimeout(function () {
+                if (seq !== qfsModalHandoffSeq) {
+                    return;
+                }
+                if (qfsModalIsShown($to)) {
+                    $to.off('shown.bs.modal.qfsHandoff');
+                    finish();
+                }
+            }, 450);
+        }
+
+        // Drop any prior queued handoff listeners on these modals.
+        $from.off('hidden.bs.modal.qfsHandoff');
+        $to.off('shown.bs.modal.qfsHandoff');
+
+        if (qfsModalIsShown($from)) {
+            $from.one('hidden.bs.modal.qfsHandoff', function () {
+                // Ensure the outgoing modal is fully out of the flow before opening next.
+                $from.removeClass('show in').css('display', 'none').attr('aria-hidden', 'true');
+                // Keep a single backdrop during the swap so the page does not flash.
+                if (!$('.modal-backdrop').length) {
+                    $('<div class="modal-backdrop fade show"></div>').appendTo(document.body);
+                }
+                $('body').addClass('modal-open');
+                showTo();
+            });
+            $from.modal('hide');
+            return;
+        }
+
+        showTo();
+    }
+
+    function qfsClearSearchFormError() {
+        $('#qfsSearchModal .qfs-search-form-error').remove();
+    }
+
+    function qfsSetSearchFormError(message) {
+        qfsClearSearchFormError();
+        message = $.trim(String(message || ''));
+        if (!message) {
+            return;
+        }
+        var $body = $('#qfsSearchModal .qfs-search-body');
+        if (!$body.length) {
+            return;
+        }
+        $body.prepend(
+            '<div class="alert alert-danger alert-dismissible fade show qfs-search-form-error mb-3" role="alert">' +
+            '<strong>Search failed.</strong> ' + qfsEscHtml(message) +
+            '<button type="button" class="close" data-dismiss="alert" aria-label="Close">' +
+            '<span aria-hidden="true">&times;</span></button></div>'
+        );
+    }
+
+    function qfsFillLoadingMarkup(opts) {
         opts = opts || {};
         var title = qfsRouteTitle(opts);
         $('#qfsFlightsModal .modal-dialog').css('max-width', opts.tType === 'ROUNDTRIP' ? '1200px' : '900px');
@@ -1588,7 +1708,35 @@
             '</div></div>'
         );
         qfsSetSearchProgress(4, 'Connecting to flight search...');
-        $('#qfsFlightsModal').modal('show');
+    }
+
+    /**
+     * Hide Search Flight first, then show loading popup.
+     * @param {Object} opts
+     * @param {Function} [onReady] called after loading modal is visible
+     */
+    function qfsShowResultsLoading(opts, onReady) {
+        opts = opts || {};
+        var $search = $('#qfsSearchModal');
+        var $flights = $('#qfsFlightsModal');
+        qfsFillLoadingMarkup(opts);
+        qfsClearSearchFormError();
+        qfsRestoreSearchOnFlightsClose = true;
+
+        if (qfsModalIsShown($flights) && !qfsModalIsShown($search)) {
+            qfsCleanupModalLifecycle();
+            if (typeof onReady === 'function') {
+                onReady();
+            }
+            return;
+        }
+
+        qfsHandoffModal($search, $flights, function () {
+            qfsCleanupModalLifecycle();
+            if (typeof onReady === 'function') {
+                onReady();
+            }
+        });
     }
 
     function qfsSetSearchProgress(pct, label) {
@@ -1605,21 +1753,18 @@
 
     function qfsShowSearchError(opts, message) {
         opts = opts || {};
-        $('#qfsFlightsModal .modal-dialog').css('max-width', '900px');
-        $('#qfsFlightsModalTitle').text(qfsRouteTitle(opts) || 'Flight Search Results');
-        $('#qfsFlightsModalBody').html(
-            '<div class="qfs-search-status qfs-search-error" role="alert">' +
-            '<div class="qfs-search-status-icon"><i class="fas fa-exclamation-triangle"></i></div>' +
-            '<h5>Search Failed</h5>' +
-            '<p>' + qfsEscHtml(message || 'Could not connect to flight search. Please try again.') + '</p>' +
-            '<button type="button" class="btn btn-primary btn-sm" id="qfsSearchRetryBtn"><i class="fas fa-redo mr-1"></i>Retry</button>' +
-            '</div>'
-        );
-        $('#qfsFlightsModal').modal('show');
+        // Fail → return to Search Flight (form values remain in inputs).
+        qfsRestoreSearchOnFlightsClose = false;
+        qfsHandoffModal($('#qfsFlightsModal'), $('#qfsSearchModal'), function () {
+            qfsSetSearchFormError(message || 'Could not connect to flight search. Please try again.');
+            qfsCleanupModalLifecycle();
+        });
     }
 
     function qfsShowSearchEmpty(opts) {
         opts = opts || {};
+        // Completed search with no rows — keep results modal; do not reopen Search Flight.
+        qfsRestoreSearchOnFlightsClose = false;
         $('#qfsFlightsModal .modal-dialog').css('max-width', '900px');
         $('#qfsFlightsModalTitle').text(qfsRouteTitle(opts) || 'Flight Search Results');
         $('#qfsFlightsModalBody').html(
@@ -1630,7 +1775,10 @@
             '<button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Close</button>' +
             '</div>'
         );
-        $('#qfsFlightsModal').modal('show');
+        if (!qfsModalIsShown($('#qfsFlightsModal'))) {
+            $('#qfsFlightsModal').modal('show');
+        }
+        qfsCleanupModalLifecycle();
     }
 
     function qfsExtractSearchError(err) {
@@ -2034,6 +2182,8 @@
 
         $('#qSearchFlight').on('click', function () {
             prefillQfsSearchFromQuotation();
+            qfsClearSearchFormError();
+            qfsRestoreSearchOnFlightsClose = false;
             $('#qfsSearchModal').modal('show');
         });
 
@@ -2163,12 +2313,13 @@
 
             qfsAbortActiveSearches();
             qfsSetSearchBusy(true);
-            qfsShowResultsLoading(opts);
 
             function finishSuccess(parsed) {
                 qfsActiveXhrs = [];
                 qfsSetSearchProgress(100, 'Search complete');
                 qfsSetSearchBusy(false);
+                // Keep results modal only — do not reopen Search Flight.
+                qfsRestoreSearchOnFlightsClose = false;
                 var flights = (parsed && parsed.flights) || [];
                 var rFlights = (parsed && parsed.rFlights) || [];
                 if (!flights.length && !(opts.tType === 'ROUNDTRIP' && rFlights.length)) {
@@ -2194,59 +2345,69 @@
                     infants: opts.infants,
                     nonStopOnly: opts.nonStopOnly
                 });
+                qfsCleanupModalLifecycle();
             }
 
             function finishError(err) {
                 qfsActiveXhrs = [];
                 qfsSetSearchBusy(false);
                 if (err && err.statusText === 'abort') {
+                    // Cancel restore is handled by #qfsFlightsModal hidden handler.
                     return;
                 }
                 qfsShowSearchError(opts, qfsExtractSearchError(err));
             }
 
-            if (useDualIntlRoundTrip) {
-                var progressParts = [0.08, 0.08];
-                function syncDualProgress(label) {
-                    var avg = (progressParts[0] + progressParts[1]) / 2;
-                    qfsSetSearchProgress(avg * 100, label || 'Searching both journeys...');
+            function startSearchRequests() {
+                if (!qfsSearchBusy) {
+                    return;
                 }
-                var onwardReq = qfsAjaxViaSearch(
-                    qfsBuildViaSearchPayload([sectorInfos[0]], false, opts.adults, opts.children, opts.infants),
+                if (useDualIntlRoundTrip) {
+                    var progressParts = [0.08, 0.08];
+                    function syncDualProgress(label) {
+                        var avg = (progressParts[0] + progressParts[1]) / 2;
+                        qfsSetSearchProgress(avg * 100, label || 'Searching both journeys...');
+                    }
+                    var onwardReq = qfsAjaxViaSearch(
+                        qfsBuildViaSearchPayload([sectorInfos[0]], false, opts.adults, opts.children, opts.infants),
+                        function (part, label) {
+                            progressParts[0] = part;
+                            syncDualProgress(label || 'Searching onward flights...');
+                        }
+                    );
+                    var returnReq = qfsAjaxViaSearch(
+                        qfsBuildViaSearchPayload([sectorInfos[1]], false, opts.adults, opts.children, opts.infants),
+                        function (part, label) {
+                            progressParts[1] = part;
+                            syncDualProgress(label || 'Searching return flights...');
+                        }
+                    );
+                    qfsActiveXhrs = [onwardReq, returnReq];
+                    $.when(onwardReq, returnReq).done(function (onwardRes, returnRes) {
+                        var onwardParsed = qfsParseViaSearchResponse(onwardRes[0]);
+                        var returnParsed = qfsParseViaSearchResponse(returnRes[0]);
+                        finishSuccess({
+                            flights: onwardParsed.flights,
+                            rFlights: returnParsed.flights
+                        });
+                    }).fail(finishError);
+                    return;
+                }
+
+                var singleReq = qfsAjaxViaSearch(
+                    qfsBuildViaSearchPayload(sectorInfos, isDomesticSearch, opts.adults, opts.children, opts.infants),
                     function (part, label) {
-                        progressParts[0] = part;
-                        syncDualProgress(label || 'Searching onward flights...');
+                        qfsSetSearchProgress(part * 100, label);
                     }
                 );
-                var returnReq = qfsAjaxViaSearch(
-                    qfsBuildViaSearchPayload([sectorInfos[1]], false, opts.adults, opts.children, opts.infants),
-                    function (part, label) {
-                        progressParts[1] = part;
-                        syncDualProgress(label || 'Searching return flights...');
-                    }
-                );
-                qfsActiveXhrs = [onwardReq, returnReq];
-                $.when(onwardReq, returnReq).done(function (onwardRes, returnRes) {
-                    var onwardParsed = qfsParseViaSearchResponse(onwardRes[0]);
-                    var returnParsed = qfsParseViaSearchResponse(returnRes[0]);
-                    finishSuccess({
-                        flights: onwardParsed.flights,
-                        rFlights: returnParsed.flights
-                    });
+                qfsActiveXhrs = [singleReq];
+                singleReq.done(function (res) {
+                    finishSuccess(qfsParseViaSearchResponse(res));
                 }).fail(finishError);
-                return;
             }
 
-            var singleReq = qfsAjaxViaSearch(
-                qfsBuildViaSearchPayload(sectorInfos, isDomesticSearch, opts.adults, opts.children, opts.infants),
-                function (part, label) {
-                    qfsSetSearchProgress(part * 100, label);
-                }
-            );
-            qfsActiveXhrs = [singleReq];
-            singleReq.done(function (res) {
-                finishSuccess(qfsParseViaSearchResponse(res));
-            }).fail(finishError);
+            // Validate → hide Search Flight → show loading → then fetch.
+            qfsShowResultsLoading(opts, startSearchRequests);
         }
 
         $('#qfsSearchFlightsBtn').on('click', function (e) {
@@ -2281,7 +2442,24 @@
             if (qfsSearchBusy) {
                 qfsAbortActiveSearches();
                 qfsSetSearchBusy(false);
+                // Closing loading popup mid-search = cancel → restore Search Flight.
+                qfsRestoreSearchOnFlightsClose = true;
             }
+            if (qfsRestoreSearchOnFlightsClose) {
+                qfsRestoreSearchOnFlightsClose = false;
+                window.setTimeout(function () {
+                    if (!qfsModalIsShown($('#qfsSearchModal'))) {
+                        $('#qfsSearchModal').modal('show');
+                    }
+                    qfsCleanupModalLifecycle();
+                }, 20);
+                return;
+            }
+            qfsCleanupModalLifecycle();
+        });
+
+        $('#qfsSearchModal, #qfsFlightsModal').on('shown.bs.modal', function () {
+            qfsCleanupModalLifecycle();
         });
 
         $(document).on('click', '#qfsFlightsModal .qfs-select-flight-card', function () {
@@ -2303,11 +2481,13 @@
 
                 if (qfsSelectedOnward && qfsSelectedReturn) {
                     addFlightRowsToQuotation([qfsSelectedOnward, qfsSelectedReturn], [qfsSearchContext.date, qfsSearchContext.returnDate]);
+                    qfsRestoreSearchOnFlightsClose = false;
                     $('#qfsFlightsModal').modal('hide');
                     $('#qfsSearchModal').modal('hide');
                 }
             } else {
                 addFlightRowsToQuotation([f], [qfsSearchContext.date]);
+                qfsRestoreSearchOnFlightsClose = false;
                 $('#qfsFlightsModal').modal('hide');
                 $('#qfsSearchModal').modal('hide');
             }

@@ -546,21 +546,47 @@
         return segmentCount > 1 ? 'Connecting Flight' : 'Direct Flight';
     }
 
+    function ensureFlightJourneyToolbar($card) {
+        if (!$card || !$card.length) {
+            return $();
+        }
+        var $toolbar = $card.children('.q-flight-journey-toolbar').first();
+        if ($toolbar.length) {
+            return $toolbar;
+        }
+        $toolbar = $(
+            '<div class="q-flight-journey-toolbar">' +
+            '<button type="button" class="q-flight-drag-handle" title="Drag to reorder flight" aria-label="Drag to reorder flight">' +
+            '<i class="fas fa-grip-vertical" aria-hidden="true"></i>' +
+            '</button>' +
+            '<div class="q-flight-journey-kind" role="status"></div>' +
+            '</div>'
+        );
+        var $typeWrap = $card.children('.q-flight-journey-type-wrap').first();
+        if ($typeWrap.length) {
+            $typeWrap.after($toolbar);
+        } else {
+            $card.prepend($toolbar);
+        }
+        // Adopt any legacy badge that sat directly on the card.
+        var $legacyBadge = $card.children('.q-flight-journey-kind').first();
+        if ($legacyBadge.length) {
+            $toolbar.find('.q-flight-journey-kind').replaceWith($legacyBadge);
+        }
+        return $toolbar;
+    }
+
     function updateFlightJourneyKindLabels() {
         $('#qFlightRows > .q-flight-journey-card').each(function () {
             var $card = $(this);
             var count = $card.find('.q-flight-row').length;
             var isConnecting = count > 1;
             var kind = flightJourneyKindLabel(count);
-            var $badge = $card.children('.q-flight-journey-kind').first();
+            var $toolbar = ensureFlightJourneyToolbar($card);
+            var $badge = $toolbar.find('.q-flight-journey-kind').first();
             if (!$badge.length) {
                 $badge = $('<div class="q-flight-journey-kind" role="status"></div>');
-                var $typeWrap = $card.children('.q-flight-journey-type-wrap').first();
-                if ($typeWrap.length) {
-                    $typeWrap.after($badge);
-                } else {
-                    $card.prepend($badge);
-                }
+                $toolbar.append($badge);
             }
             $badge
                 .toggleClass('is-connecting', isConnecting)
@@ -570,6 +596,181 @@
                     '<span>' + kind + '</span>'
                 );
         });
+        syncFlightJourneySortableState();
+    }
+
+    function syncFlightJourneySortableState() {
+        var $list = $('#qFlightRows');
+        if (!$list.length) {
+            return;
+        }
+        var count = $list.children('.q-flight-journey-card').length;
+        var canSort = count >= 2;
+        $list.toggleClass('is-sortable', canSort);
+        $list.find('.q-flight-drag-handle')
+            .prop('disabled', !canSort)
+            .attr('aria-disabled', canSort ? 'false' : 'true')
+            .toggleClass('is-disabled', !canSort);
+        if ($list.data('ui-sortable')) {
+            try {
+                $list.sortable(canSort ? 'enable' : 'disable');
+            } catch (eSortState) { /* ignore */ }
+        }
+    }
+
+    function initFlightJourneySortable() {
+        var $list = $('#qFlightRows');
+        if (!$list.length || typeof $.fn.sortable !== 'function') {
+            return;
+        }
+        if ($list.data('ui-sortable')) {
+            syncFlightJourneySortableState();
+            return;
+        }
+
+        $list.sortable({
+            items: '> .q-flight-journey-card',
+            handle: '.q-flight-drag-handle',
+            axis: 'y',
+            tolerance: 'pointer',
+            distance: 4,
+            opacity: 0.98,
+            cursor: 'grabbing',
+            placeholder: 'q-flight-journey-placeholder',
+            forcePlaceholderSize: true,
+            forceHelperSize: true,
+            scroll: true,
+            scrollSensitivity: 60,
+            scrollSpeed: 12,
+            cancel: 'input, textarea, select, button:not(.q-flight-drag-handle), .select2-container, a',
+            start: function (e, ui) {
+                var $helper = ui.helper && ui.helper.length ? ui.helper : ui.item;
+                var $ph = ui.placeholder;
+                // Width must match the in-flow card / list content box (not getBoundingClientRect
+                // after absolute positioning, which can already be wrong).
+                var $peer = $list.children('.q-flight-journey-card')
+                    .not(ui.item)
+                    .not('.ui-sortable-placeholder')
+                    .first();
+                var lockWidth = $peer.length
+                    ? Math.round($peer.outerWidth())
+                    : Math.round($list.width());
+                var lockHeight = Math.max(72, Math.round(ui.item.outerHeight()));
+                // CRITICAL: ui.originalPosition.left is in the helper's offset-parent space.
+                // Never use $(...).offset().left (document coords) as CSS left — that caused
+                // the left/right horizontal drift relative to the sidebar/content layout.
+                var lockLeft = (ui.originalPosition && typeof ui.originalPosition.left === 'number')
+                    ? ui.originalPosition.left
+                    : 0;
+
+                ui.item.addClass('is-dragging');
+                $list.addClass('is-sorting');
+                ui.item.data('qFlightDragLock', {
+                    width: lockWidth,
+                    height: lockHeight,
+                    left: lockLeft
+                });
+
+                // Constrain sortable's own position model (root fix for vertical-only drag).
+                if (ui.position) {
+                    ui.position.left = lockLeft;
+                }
+
+                $helper.css({
+                    width: lockWidth,
+                    maxWidth: lockWidth,
+                    minWidth: lockWidth,
+                    left: lockLeft,
+                    marginLeft: 0,
+                    marginRight: 0,
+                    boxSizing: 'border-box'
+                });
+
+                if ($ph && $ph.length) {
+                    $ph.css({
+                        width: '100%',
+                        maxWidth: '100%',
+                        height: lockHeight,
+                        minHeight: lockHeight,
+                        margin: 0,
+                        boxSizing: 'border-box'
+                    });
+                }
+
+                try {
+                    if ($.fn.select2) {
+                        ui.item.find('select.f-supplier').each(function () {
+                            var $sel = $(this);
+                            if ($sel.data('select2')) {
+                                $sel.select2('close');
+                            }
+                        });
+                    }
+                } catch (eClose) { /* ignore */ }
+            },
+            sort: function (e, ui) {
+                var lock = ui.item.data('qFlightDragLock');
+                var $helper = ui.helper && ui.helper.length ? ui.helper : ui.item;
+                if (!lock || !$helper.length) {
+                    return;
+                }
+                // Keep horizontal position frozen in offset-parent coordinates.
+                // Mutating ui.position is what jQuery UI uses for the helper placement.
+                if (ui.position) {
+                    ui.position.left = lock.left;
+                }
+                $helper.css({
+                    left: lock.left,
+                    width: lock.width,
+                    maxWidth: lock.width,
+                    minWidth: lock.width
+                });
+            },
+            stop: function (e, ui) {
+                var $item = ui.item;
+                $item.removeClass('is-dragging').removeData('qFlightDragLock');
+                $list.removeClass('is-sorting');
+                $item.css({
+                    width: '',
+                    maxWidth: '',
+                    minWidth: '',
+                    height: '',
+                    left: '',
+                    top: '',
+                    position: '',
+                    margin: '',
+                    marginLeft: '',
+                    marginRight: '',
+                    boxSizing: ''
+                });
+            },
+            update: function () {
+                // DOM order drives collectFlights → preview, pricing, PDF, and DB save.
+                refreshFlightJourneyTypes();
+                refreshFlightLayovers();
+                try {
+                    if (typeof recalcCosts === 'function') {
+                        recalcCosts();
+                    }
+                } catch (eCost) { /* ignore */ }
+                try {
+                    if (typeof scheduleSyncReturnAirfareInclusion === 'function') {
+                        scheduleSyncReturnAirfareInclusion();
+                    }
+                } catch (eInc) { /* ignore */ }
+                try {
+                    if (typeof refreshOpenQuotationPreview === 'function') {
+                        refreshOpenQuotationPreview();
+                    }
+                } catch (ePrev) { /* ignore */ }
+                try {
+                    if (typeof saveFormDraftToStorage === 'function') {
+                        saveFormDraftToStorage();
+                    }
+                } catch (eDraft) { /* ignore */ }
+            }
+        });
+        syncFlightJourneySortableState();
     }
 
     function refreshFlightJourneyTypes() {
@@ -2806,6 +3007,170 @@
         $row.find('.h-nights').val(String(nights));
     }
 
+    /** Guard against recursive cross-option hotel field sync. */
+    var qHotelSharedFieldSyncing = false;
+    var qHotelSharedPersistTimer = null;
+
+    function getHotelRowIndexInOption($row) {
+        if (!$row || !$row.length) {
+            return -1;
+        }
+        var $rows = $row.closest('.q-hotel-rows').children('.q-hotel-row');
+        return $rows.index($row);
+    }
+
+    function readHotelSharedStayFields($row) {
+        if (!$row || !$row.length) {
+            return null;
+        }
+        return {
+            city: String($row.find('.h-city').val() || ''),
+            city_id: String($row.find('.h-city-id').val() || ''),
+            country: String($row.find('.h-country').val() || ''),
+            nights: String($row.find('.h-nights').val() || ''),
+            checkin: normalizeLegacyDateInput($row.find('.h-checkin').val() || ''),
+            checkout: normalizeLegacyDateInput($row.find('.h-checkout').val() || '')
+        };
+    }
+
+    function hotelSharedStayShouldApply(only, key) {
+        if (!only || !only.length) {
+            return true;
+        }
+        return only.indexOf(key) >= 0;
+    }
+
+    /**
+     * Apply shared stay fields to a row without firing change handlers
+     * (avoids recursive sync + duplicate autosaves).
+     * @param {JQuery} $row
+     * @param {Object} fields
+     * @param {string[]} [only] optional subset: city, city_id, country, nights, checkin, checkout
+     */
+    function applyHotelSharedStayFieldsSilent($row, fields, only) {
+        if (!$row || !$row.length || !fields) {
+            return false;
+        }
+        var changed = false;
+        var city = String(fields.city || '');
+        var cityId = String(fields.city_id || '');
+        var country = String(fields.country || '');
+        var nights = String(fields.nights || '');
+        var checkin = normalizeLegacyDateInput(fields.checkin || '');
+        var checkout = normalizeLegacyDateInput(fields.checkout || '');
+
+        if (hotelSharedStayShouldApply(only, 'city') && String($row.find('.h-city').val() || '') !== city) {
+            // Direct value write — do not trigger input/change (keeps focus on source).
+            $row.find('.h-city')[0].value = city;
+            changed = true;
+        }
+        if (hotelSharedStayShouldApply(only, 'city_id') && String($row.find('.h-city-id').val() || '') !== cityId) {
+            $row.find('.h-city-id').val(cityId);
+            changed = true;
+        }
+        if (hotelSharedStayShouldApply(only, 'country') && $row.find('.h-country').length
+            && String($row.find('.h-country').val() || '') !== country) {
+            $row.find('.h-country').val(country);
+            changed = true;
+        }
+        if (hotelSharedStayShouldApply(only, 'nights') && String($row.find('.h-nights').val() || '') !== nights) {
+            var $nights = $row.find('.h-nights');
+            if ($nights.length) {
+                $nights[0].value = nights;
+            }
+            changed = true;
+        }
+        if (hotelSharedStayShouldApply(only, 'checkin')) {
+            var curIn = normalizeLegacyDateInput($row.find('.h-checkin').val() || '');
+            if (curIn !== checkin) {
+                setDateInputValue($row.find('.h-checkin'), checkin);
+                changed = true;
+            }
+        }
+        if (hotelSharedStayShouldApply(only, 'checkout')) {
+            var curOut = normalizeLegacyDateInput($row.find('.h-checkout').val() || '');
+            if (curOut !== checkout) {
+                setDateInputValue($row.find('.h-checkout'), checkout);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * Debounced draft/itinerary persist — never blocks visible field sync.
+     */
+    function scheduleHotelSharedStayPersist(opts) {
+        opts = opts || {};
+        var delay = opts.delay != null ? opts.delay : 450;
+        if (qHotelSharedPersistTimer) {
+            clearTimeout(qHotelSharedPersistTimer);
+        }
+        qHotelSharedPersistTimer = setTimeout(function () {
+            qHotelSharedPersistTimer = null;
+            try {
+                if (typeof saveFormDraftToStorage === 'function') {
+                    saveFormDraftToStorage();
+                }
+            } catch (eSave) { /* ignore */ }
+            if (opts.itinerary !== false) {
+                try {
+                    if (typeof scheduleItineraryMetaFromHotels === 'function') {
+                        scheduleItineraryMetaFromHotels();
+                    }
+                } catch (eMeta) { /* ignore */ }
+            }
+        }, Math.max(0, delay));
+    }
+
+    /**
+     * Bidirectional sync of City / Nights / Check-in / Check-out across options
+     * for the same hotel row index. Lightweight DOM updates only.
+     * @param {JQuery} $sourceRow
+     * @param {Object} [opts]
+     * @param {string[]} [opts.only]
+     */
+    function syncHotelSharedStayFieldsAcrossOptions($sourceRow, opts) {
+        if (qHotelSharedFieldSyncing || !$sourceRow || !$sourceRow.length) {
+            return false;
+        }
+        opts = opts || {};
+        var only = Array.isArray(opts.only) ? opts.only : null;
+        var rowIndex = getHotelRowIndexInOption($sourceRow);
+        if (rowIndex < 0) {
+            return false;
+        }
+        var $sourcePanel = $sourceRow.closest('.q-hotel-category');
+        if (!$sourcePanel.length) {
+            return false;
+        }
+        var fields = readHotelSharedStayFields($sourceRow);
+        if (!fields) {
+            return false;
+        }
+
+        var anyChanged = false;
+        qHotelSharedFieldSyncing = true;
+        try {
+            getHotelCategoryPanels().each(function () {
+                var $panel = $(this);
+                if ($panel[0] === $sourcePanel[0]) {
+                    return;
+                }
+                var $target = $panel.find('.q-hotel-rows > .q-hotel-row').eq(rowIndex);
+                if (!$target.length) {
+                    return;
+                }
+                if (applyHotelSharedStayFieldsSilent($target, fields, only)) {
+                    anyChanged = true;
+                }
+            });
+        } finally {
+            qHotelSharedFieldSyncing = false;
+        }
+        return anyChanged;
+    }
+
     function getQuotationTravelDate() {
         return normalizeLegacyDateInput($('#q_tentative_date').val() || '');
     }
@@ -3172,23 +3537,25 @@
     }
 
     /**
-     * Shared accommodation fields copied into a new option.
-     * Hotel / room type / rate / supplier stay empty for independent entry.
+     * Shared stay fields copied into a new option (City / Nights / Check-in / Check-out).
+     * Hotel name, stars, room type, rooms, meal, rate, and supplier stay independent.
      */
     function cloneSharedHotelFieldsFromPrimary(sourceHotels) {
         return (Array.isArray(sourceHotels) ? sourceHotels : []).map(function (h) {
             h = h || {};
+            var checkin = h.checkin || h.check_in || '';
+            var checkout = h.checkout || h.check_out || '';
             return {
                 city: h.city || '',
                 city_id: h.city_id || '',
                 country: h.country || '',
-                rooms: (h.rooms != null && h.rooms !== '') ? h.rooms : '0',
-                meal_plan: h.meal_plan || '',
                 nights: (h.nights != null && h.nights !== '') ? h.nights : '0',
-                checkin: h.checkin || h.check_in || '',
-                checkout: h.checkout || h.check_out || '',
-                check_in: h.checkin || h.check_in || '',
-                check_out: h.checkout || h.check_out || '',
+                checkin: checkin,
+                checkout: checkout,
+                check_in: checkin,
+                check_out: checkout,
+                rooms: '1',
+                meal_plan: '',
                 name: '',
                 hotel_id: '',
                 room_type: '',
@@ -3707,7 +4074,14 @@
         if ($.trim($row.find('.h-name').val())) {
             showHotelNameSuggestions($row);
         }
-        if (typeof saveFormDraftToStorage === 'function') {
+        if (typeof syncHotelSharedStayFieldsAcrossOptions === 'function') {
+            syncHotelSharedStayFieldsAcrossOptions($row, {
+                only: ['city', 'city_id', 'country']
+            });
+        }
+        if (typeof scheduleHotelSharedStayPersist === 'function') {
+            scheduleHotelSharedStayPersist({ delay: 0 });
+        } else if (typeof saveFormDraftToStorage === 'function') {
             saveFormDraftToStorage();
         }
     }
@@ -17952,6 +18326,7 @@
         initAISuggestItinerary();
         initPreviewInlineEditing();
         initQuotationDatePickers();
+        initFlightJourneySortable();
 
         function addFlightSegment(data, opts) {
             opts = opts || {};
@@ -18560,9 +18935,12 @@
                 cur = 0;
             }
             var next = Math.max(min, cur + step);
-            $input.val(String(next)).trigger('change').trigger('input');
+            $input.val(String(next)).trigger('change');
             if ($input.hasClass('h-nights')) {
+                // change handler already recalculates checkout and syncs across options.
                 syncHotelCheckoutFromNights($input.closest('.q-hotel-row'));
+            } else {
+                $input.trigger('input');
             }
             renderPricingSheets();
             saveFormDraftToStorage();
@@ -18823,18 +19201,31 @@
         var qHotelNameTimer = null;
 
         $(document).on('focus click', '.h-city', function () {
+            if (qHotelSharedFieldSyncing) {
+                return;
+            }
             showHotelCitySuggestions($(this).closest('.q-hotel-row'));
         });
         $(document).on('input', '.h-city', function () {
+            if (qHotelSharedFieldSyncing) {
+                return;
+            }
             var $input = $(this);
             var $row = $input.closest('.q-hotel-row');
+            // Typing clears resolved master ids on the source row.
             $row.find('.h-city-id').val('');
             $row.find('.h-hotel-id').val('');
             $row.find('.h-star-category').val('');
+            // Instant character-by-character mirror (DOM only — no API / autosave here).
+            syncHotelSharedStayFieldsAcrossOptions($row, {
+                only: ['city', 'city_id', 'country']
+            });
+            // Debounce city search API only (does not delay visible sync).
             clearTimeout(qHotelCityTimer);
             qHotelCityTimer = setTimeout(function () {
                 showHotelCitySuggestions($row);
             }, 250);
+            scheduleHotelSharedStayPersist({ delay: 500 });
         });
         $(document).on('mousedown', '.q-hotel-city-pick', function (e) {
             e.preventDefault();
@@ -18851,8 +19242,21 @@
             if ($.trim($row.find('.h-name').val())) {
                 showHotelNameSuggestions($row);
             }
-            saveFormDraftToStorage();
-            scheduleItineraryMetaFromHotels();
+            syncHotelSharedStayFieldsAcrossOptions($row, {
+                only: ['city', 'city_id', 'country']
+            });
+            scheduleHotelSharedStayPersist({ delay: 0 });
+        });
+
+        $(document).on('change', '.h-city', function () {
+            if (qHotelSharedFieldSyncing) {
+                return;
+            }
+            var $row = $(this).closest('.q-hotel-row');
+            syncHotelSharedStayFieldsAcrossOptions($row, {
+                only: ['city', 'city_id', 'country']
+            });
+            scheduleHotelSharedStayPersist({ delay: 150 });
         });
 
         $(document).on('mousedown', '.q-hotel-city-create', function (e) {
@@ -18920,6 +19324,8 @@
             var hotel = (cache.hotels || []).find(function (h) { return parseInt(h.id, 10) === hotelId; });
             if (hotel) {
                 applyHotelMasterToRow($row, hotel, { forceFill: true });
+                // City may have been filled from the hotel master — keep options aligned.
+                syncHotelSharedStayFieldsAcrossOptions($row);
             }
             hideHotelMenus($row);
             recalcCosts();
@@ -18973,13 +19379,26 @@
             scheduleItineraryMetaFromHotels();
         });
 
-        $(document).on('change input', '.h-nights', function () {
+        $(document).on('change input', '.h-nights', function (e) {
+            if (qHotelSharedFieldSyncing) {
+                return;
+            }
             var $row = $(this).closest('.q-hotel-row');
             syncHotelCheckoutFromNights($row);
-            saveFormDraftToStorage();
+            // Immediate mirror of nights + derived checkout.
+            syncHotelSharedStayFieldsAcrossOptions($row, {
+                only: ['nights', 'checkin', 'checkout']
+            });
+            scheduleHotelSharedStayPersist({
+                delay: (e && e.type === 'input') ? 400 : 120,
+                itinerary: false
+            });
         });
 
         $(document).on('change', '.h-checkin', function () {
+            if (qHotelSharedFieldSyncing) {
+                return;
+            }
             var $row = $(this).closest('.q-hotel-row');
             var nights = parseInt($row.find('.h-nights').val(), 10);
             if (!isNaN(nights) && nights > 0) {
@@ -18987,13 +19406,22 @@
             } else {
                 syncHotelNightsFromDates($row);
             }
-            saveFormDraftToStorage();
+            syncHotelSharedStayFieldsAcrossOptions($row, {
+                only: ['nights', 'checkin', 'checkout']
+            });
+            scheduleHotelSharedStayPersist({ delay: 120, itinerary: false });
         });
 
         $(document).on('change', '.h-checkout', function () {
+            if (qHotelSharedFieldSyncing) {
+                return;
+            }
             var $row = $(this).closest('.q-hotel-row');
             syncHotelNightsFromDates($row);
-            saveFormDraftToStorage();
+            syncHotelSharedStayFieldsAcrossOptions($row, {
+                only: ['nights', 'checkin', 'checkout']
+            });
+            scheduleHotelSharedStayPersist({ delay: 120, itinerary: false });
         });
 
         $(document).on('click', function (e) {
@@ -22270,12 +22698,19 @@
             var $btn = $('#qHeaderAiBtn');
             var $modal = $('#qHeaderAiModal');
             var $refresh = $modal.find('.js-q-header-ai-refresh');
-            if (!$btn.length || !$modal.length) {
+            var $headerInput = $('#q_header_text');
+            if (!$btn.length || !$modal.length || !$headerInput.length) {
                 return;
             }
 
             var request = null;
             var lastSuggestions = [];
+            var autoFillRequest = null;
+            var autoFillInFlight = false;
+            var autoFilledForDest = '';
+            // Capture create-mode once so later autosave IDs do not block first-time auto-fill.
+            var allowAutoHeaderAi = !(window.QUOTATION_PREFILL
+                && parseInt(QUOTATION_PREFILL.id, 10) > 0);
 
             function showStatus(html) {
                 $modal.find('.js-q-header-ai-status').html(html);
@@ -22294,14 +22729,40 @@
                 $refresh.find('i').toggleClass('fa-spin', !!isLoading);
             }
 
+            function currentDestination() {
+                return $.trim(String($('#qDestinationInput').val() || $('[name=destination]').val() || ''));
+            }
+
+            function currentHeaderText() {
+                return $.trim(String($headerInput.val() || ''));
+            }
+
+            function applyHeaderSuggestion(text) {
+                text = $.trim(String(text || ''));
+                if (!text) {
+                    return;
+                }
+                $headerInput.val(text).trigger('input').trigger('change');
+                try {
+                    if (typeof refreshOpenQuotationPreview === 'function') {
+                        refreshOpenQuotationPreview();
+                    }
+                } catch (ePreview) { /* ignore */ }
+                try {
+                    if (typeof scheduleQuotationAutosave === 'function') {
+                        scheduleQuotationAutosave(400);
+                    }
+                } catch (eSave) { /* ignore */ }
+            }
+
             function renderSuggestions(items) {
                 lastSuggestions = [];
                 var html = '';
                 (items || []).forEach(function (line) {
                     line = $.trim(String(line || ''));
                     if (!line) {
-                    return;
-                }
+                        return;
+                    }
                     lastSuggestions.push(line);
                     html += '<div class="q-header-ai-item">'
                         + '<div class="q-header-ai-item-text">' + esc(line) + '</div>'
@@ -22311,10 +22772,30 @@
                 $modal.find('.js-q-header-ai-list').html(html);
             }
 
+            function requestHeaderSuggestions(opts) {
+                opts = opts || {};
+                var refresh = !!opts.refresh;
+                var destination = currentDestination();
+                var exclude = Array.isArray(opts.exclude) ? opts.exclude : [];
+                var payload = {
+                    destination: destination,
+                    refresh: refresh ? 1 : 0
+                };
+                if (refresh && exclude.length) {
+                    payload.exclude = exclude;
+                }
+                return $.ajax({
+                    url: absUrl('crm/ajax/ai_suggest_header.php'),
+                    method: 'POST',
+                    dataType: 'json',
+                    data: payload
+                });
+            }
+
             function loadSuggestions(opts) {
                 opts = opts || {};
                 var refresh = !!opts.refresh;
-                var destination = $.trim(String($('#qDestinationInput').val() || ''));
+                var destination = currentDestination();
                 $modal.find('.js-q-header-ai-dest').text(destination ? ('Destination: ' + destination) : '');
 
                 if (!destination) {
@@ -22338,19 +22819,9 @@
                     + (refresh ? 'Loading more suggestions…' : 'Generating suggestions…')
                     + '</div>');
 
-                var payload = {
-                    destination: destination,
-                    refresh: refresh ? 1 : 0
-                };
-                if (refresh && lastSuggestions.length) {
-                    payload.exclude = lastSuggestions;
-                }
-
-                request = $.ajax({
-                    url: absUrl('crm/ajax/ai_suggest_header.php'),
-                    method: 'POST',
-                    dataType: 'json',
-                    data: payload
+                request = requestHeaderSuggestions({
+                    refresh: refresh,
+                    exclude: refresh ? lastSuggestions : []
                 }).done(function (res) {
                     var items = res && Array.isArray(res.suggestions) ? res.suggestions : [];
                     if (!res || !res.success || !items.length) {
@@ -22358,9 +22829,9 @@
                         if (!refresh) {
                             $modal.find('.js-q-header-ai-list').empty();
                             lastSuggestions = [];
-                    }
-                            return;
                         }
+                        return;
+                    }
                     showStatus('');
                     renderSuggestions(items);
                 }).fail(function (xhr, status) {
@@ -22384,12 +22855,76 @@
                 });
             }
 
+            function maybeAutoFillHeader() {
+                if (!allowAutoHeaderAi || autoFillInFlight) {
+                    return;
+                }
+                if (currentHeaderText()) {
+                    return;
+                }
+                var destination = currentDestination();
+                if (!destination) {
+                    return;
+                }
+                if (autoFilledForDest && autoFilledForDest.toLowerCase() === destination.toLowerCase()) {
+                    return;
+                }
+
+                if (autoFillRequest && autoFillRequest.abort) {
+                    var prevAutoFill = autoFillRequest;
+                    autoFillRequest = null;
+                    prevAutoFill.abort();
+                }
+
+                autoFillInFlight = true;
+                setLoading(true);
+                $btn.find('i').addClass('fa-spin');
+
+                var thisAutoFill = requestHeaderSuggestions({ refresh: false });
+                autoFillRequest = thisAutoFill;
+                thisAutoFill.done(function (res) {
+                    if (autoFillRequest !== thisAutoFill) {
+                        return;
+                    }
+                    // Do not overwrite if the user typed while the request was in flight.
+                    if (currentHeaderText()) {
+                        return;
+                    }
+                    var items = res && Array.isArray(res.suggestions) ? res.suggestions : [];
+                    if (!res || !res.success || !items.length) {
+                        return;
+                    }
+                    var pick = $.trim(String(items[0] || ''));
+                    if (!pick) {
+                        return;
+                    }
+                    autoFilledForDest = destination;
+                    applyHeaderSuggestion(pick);
+                }).fail(function (xhr, status) {
+                    if (status === 'abort' || autoFillRequest !== thisAutoFill) {
+                        return;
+                    }
+                    // Silent failure — user can still click AI Suggestion.
+                }).always(function () {
+                    if (autoFillRequest !== thisAutoFill) {
+                        return;
+                    }
+                    autoFillInFlight = false;
+                    autoFillRequest = null;
+                    $btn.find('i').removeClass('fa-spin');
+                    // Keep modal refresh spinner accurate if a manual load is active.
+                    if (!request) {
+                        setLoading(false);
+                    }
+                });
+            }
+
             $modal.on('click', '.js-q-header-ai-use', function () {
                 var text = String($(this).attr('data-header') || '');
                 if (!text) {
                     return;
                 }
-                $('#q_header_text').val(text).trigger('input').trigger('change');
+                applyHeaderSuggestion(text);
                 $modal.modal('hide');
             });
 
@@ -22403,6 +22938,14 @@
                 openModal();
                 loadSuggestions({ refresh: false });
             });
+
+            // Auto-populate on destination selection during new quotation create only.
+            $(document).on('change', '#qDestinationInput, [name=destination]', function () {
+                maybeAutoFillHeader();
+            });
+
+            // After prefill/destination restore; delay so DB autosave baseline is ready.
+            window.setTimeout(maybeAutoFillHeader, 1100);
         })();
 
         // Edit Lead modal (opens the same lead form used on Leads page)

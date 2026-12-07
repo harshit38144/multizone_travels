@@ -5493,6 +5493,95 @@ $qWizardSteps = [
             display: flex;
             flex-direction: column;
             gap: 0.85rem;
+            width: 100%;
+            max-width: 100%;
+            position: relative;
+        }
+
+        .crm-quotation-gen .q-flight-journey-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            align-self: stretch;
+            margin: 0.15rem 0.4rem 0.2rem;
+            min-height: 1.55rem;
+        }
+
+        .crm-quotation-gen .q-flight-drag-handle {
+            flex: 0 0 auto;
+            width: 28px;
+            height: 28px;
+            padding: 0;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            background: #fff;
+            color: #94a3b8;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: grab;
+            line-height: 1;
+            font-size: 0.82rem;
+            transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .crm-quotation-gen .q-flight-drag-handle:hover:not(.is-disabled):not(:disabled) {
+            color: #e11d2e;
+            border-color: #fecaca;
+            background: #fff7f7;
+            box-shadow: 0 1px 2px rgba(225, 29, 46, 0.08);
+        }
+
+        .crm-quotation-gen .q-flight-drag-handle:active:not(.is-disabled):not(:disabled) {
+            cursor: grabbing;
+            color: #be123c;
+            background: #fff1f2;
+        }
+
+        .crm-quotation-gen .q-flight-drag-handle.is-disabled,
+        .crm-quotation-gen .q-flight-drag-handle:disabled {
+            opacity: 0.4;
+            cursor: default;
+            pointer-events: none;
+            box-shadow: none;
+        }
+
+        .crm-quotation-gen .q-flight-journey-card.is-dragging,
+        .crm-quotation-gen .q-flight-journey-card.ui-sortable-helper {
+            z-index: 40;
+            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+            border-color: #fda4af !important;
+            background: #fff !important;
+            transform: none !important;
+            box-sizing: border-box !important;
+        }
+
+        .crm-quotation-gen .q-flight-journey-placeholder {
+            border: 1.5px dashed #fca5a5;
+            border-radius: 10px;
+            background: rgba(254, 226, 226, 0.55);
+            min-height: 72px;
+            width: 100% !important;
+            max-width: 100% !important;
+            align-self: stretch;
+            box-sizing: border-box !important;
+            visibility: visible !important;
+            margin: 0 !important;
+            flex: 0 0 auto;
+        }
+
+        .crm-quotation-gen .q-flight-rows.is-sortable > .q-flight-journey-card {
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
+            transition: box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .crm-quotation-gen .q-flight-rows.is-sorting > .q-flight-journey-card:not(.ui-sortable-helper):not(.is-dragging) {
+            transition: transform 0.18s ease, box-shadow 0.15s ease, border-color 0.15s ease;
         }
 
         /* Direct / Connecting journey containers with alternating light tints */
@@ -5501,7 +5590,7 @@ $qWizardSteps = [
             align-items: center;
             gap: 0.35rem;
             align-self: flex-start;
-            margin: 0.2rem 0.55rem 0.3rem;
+            margin: 0;
             padding: 0.18rem 0.6rem;
             border-radius: 999px;
             border: 1px solid #e2e8f0;
@@ -5628,6 +5717,10 @@ $qWizardSteps = [
         }
 
         .crm-quotation-gen .q-flight-journey-card {
+            position: relative;
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
             background: #f8fafc;
             border: 1px solid #e8eef5;
             border-radius: 10px;
@@ -18294,10 +18387,30 @@ $qWizardSteps = [
         [data-theme="dark"] .crm-quotation-gen .q-flight-btn-outline,
         [data-theme="dark"] .crm-quotation-gen .q-flight-swap,
         [data-theme="dark"] .crm-quotation-gen .q-flight-row-more,
-        [data-theme="dark"] .crm-quotation-gen .q-flight-remove {
+        [data-theme="dark"] .crm-quotation-gen .q-flight-remove,
+        [data-theme="dark"] .crm-quotation-gen .q-flight-drag-handle {
             background: var(--mz-theme-bg-elevated, #2a2e38) !important;
             border-color: var(--q-border) !important;
             color: var(--q-text) !important;
+        }
+
+        [data-theme="dark"] .crm-quotation-gen .q-flight-drag-handle:hover:not(.is-disabled):not(:disabled) {
+            color: #fda4af !important;
+            border-color: rgba(248, 113, 113, 0.45) !important;
+            background: rgba(248, 113, 113, 0.12) !important;
+        }
+
+        [data-theme="dark"] .crm-quotation-gen .q-flight-journey-card.is-dragging,
+        [data-theme="dark"] .crm-quotation-gen .q-flight-journey-card.ui-sortable-helper {
+            background: var(--mz-theme-bg-elevated, #2a2e38) !important;
+            border-color: rgba(248, 113, 113, 0.55) !important;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35) !important;
+            transform: none !important;
+        }
+
+        [data-theme="dark"] .crm-quotation-gen .q-flight-journey-placeholder {
+            border-color: rgba(248, 113, 113, 0.55) !important;
+            background: rgba(248, 113, 113, 0.12) !important;
         }
 
         [data-theme="dark"] .crm-quotation-gen .q-flight-remove {
@@ -20726,8 +20839,8 @@ $qWizardSteps = [
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0/dist/js/select2.min.js"></script>
     <script src="crm/assets/vendor/html2pdf.bundle.min.js?v=1"></script>
     <script src="crm/assets/airport_timezones.js?v=3"></script>
-    <script src="crm/assets/quotation_generator.js?v=437"></script>
-    <script src="crm/assets/quotation_flight_search.js?v=39"></script>
+    <script src="crm/assets/quotation_generator.js?v=443"></script>
+    <script src="crm/assets/quotation_flight_search.js?v=41"></script>
     <script src="crm/assets/quotation_itinerary_images.js?v=9"></script>
     <script src="crm/assets/quotation_supplier_mail.js?v=21"></script>
     <script>
