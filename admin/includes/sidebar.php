@@ -198,7 +198,7 @@ $crmParentPages = array_merge(
 
 
 <!-- SIDEBAR -->
-<aside class="main-sidebar sidebar-dark-primary elevation-4" style="background:#fafbfc;">
+<aside class="main-sidebar sidebar-dark-primary elevation-4 mz-sidebar" style="background:#fafbfc;">
 
   <div class="sidebar">
 

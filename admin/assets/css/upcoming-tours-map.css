@@ -87,9 +87,17 @@
   pointer-events: none;
 }
 
+.mz-map-overlay > div {
+  padding: 1rem 1.15rem 0.95rem;
+  border-radius: 16px;
+  background: rgba(4, 12, 28, 0.55);
+  box-shadow: 0 16px 36px rgba(2, 8, 23, 0.35);
+}
+
 .mz-map-overlay strong {
   display: block;
-  font-size: 1rem;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
   margin-bottom: 0.35rem;
 }
 
@@ -110,7 +118,7 @@
   margin: 0;
   transform-origin: 50% 50%;
   cursor: pointer;
-  filter: drop-shadow(0 0 4px currentColor);
+  filter: drop-shadow(0 0 6px currentColor) drop-shadow(0 6px 10px rgba(2, 8, 23, 0.45));
   will-change: transform;
 }
 

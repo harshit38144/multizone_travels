@@ -125,8 +125,8 @@
 
     route.glow = L.polyline(line, {
       color: color,
-      weight: 9,
-      opacity: 0.28,
+      weight: 10,
+      opacity: 0.34,
       lineCap: 'round',
       interactive: false,
       className: 'mz-route-glow'
@@ -159,7 +159,7 @@
       radius: 4.5, color: color, weight: 2, fillColor: '#04101f', fillOpacity: 1
     }).addTo(map);
     route.dest = L.circleMarker(to, {
-      radius: 6, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1
+      radius: 6.5, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1
     }).addTo(map);
     route.halo = L.circleMarker(to, {
       radius: 11, color: color, weight: 1, fillColor: color, fillOpacity: 0.18, interactive: false
