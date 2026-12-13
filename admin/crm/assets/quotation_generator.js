@@ -119,7 +119,7 @@
         });
     }
 
-    function qCrmToast(message, type) {
+    function qCrmToast(message, type, durationMs) {
         message = String(message || '').trim();
         if (!message) {
             return;
@@ -148,7 +148,7 @@
             window.setTimeout(function () {
                 $t.remove();
             }, 220);
-        }, 3200);
+        }, Math.max(1200, parseInt(durationMs, 10) || 3200));
     }
 
     /**
@@ -3238,6 +3238,249 @@
         });
     }
 
+    function rechainHotelStayDates($panel, chainStart) {
+        if (!$panel || !$panel.length) {
+            return;
+        }
+        var cursor = normalizeLegacyDateInput(chainStart || '') || getQuotationTravelDate();
+        $panel.find('.q-hotel-rows > .q-hotel-row').each(function () {
+            var $row = $(this);
+            var nights = parseInt($row.find('.h-nights').val(), 10);
+            if (isNaN(nights) || nights < 0) {
+                nights = 0;
+            }
+            if (cursor) {
+                setDateInputValue($row.find('.h-checkin'), cursor);
+            }
+            if (cursor && nights > 0) {
+                var checkout = addHotelDays(cursor, nights);
+                if (checkout) {
+                    setDateInputValue($row.find('.h-checkout'), checkout);
+                    cursor = checkout;
+                    return;
+                }
+            }
+            cursor = normalizeLegacyDateInput($row.find('.h-checkout').val() || '') || cursor;
+        });
+    }
+
+    function moveHotelRowToIndex($panel, fromIndex, toIndex) {
+        var $rows = $panel.find('.q-hotel-rows > .q-hotel-row');
+        if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex || fromIndex >= $rows.length || toIndex >= $rows.length) {
+            return;
+        }
+        var $moving = $rows.eq(fromIndex);
+        if (toIndex > fromIndex) {
+            $rows.eq(toIndex).after($moving);
+        } else {
+            $rows.eq(toIndex).before($moving);
+        }
+    }
+
+    function syncHotelRowSortableState($list) {
+        if (!$list || !$list.length) {
+            return;
+        }
+        var count = $list.children('.q-hotel-row').length;
+        var canSort = count >= 2;
+        $list.toggleClass('is-sortable', canSort);
+        $list.find('.q-hotel-drag-handle')
+            .prop('disabled', !canSort)
+            .attr('aria-disabled', canSort ? 'false' : 'true')
+            .toggleClass('is-disabled', !canSort);
+        if ($list.data('ui-sortable')) {
+            try {
+                $list.sortable(canSort ? 'enable' : 'disable');
+            } catch (eHotelSortState) { /* ignore */ }
+        }
+    }
+
+    function refreshHotelRowSortableState() {
+        getHotelCategoryPanels().each(function () {
+            syncHotelRowSortableState($(this).find('.q-hotel-rows'));
+        });
+    }
+
+    function applyHotelReorderAcrossOptions($sourceList, fromIndex, toIndex, chainStart) {
+        if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) {
+            return;
+        }
+        var $sourcePanel = $sourceList.closest('.q-hotel-category');
+        getHotelCategoryPanels().each(function () {
+            var $panel = $(this);
+            if ($sourcePanel.length && $panel[0] === $sourcePanel[0]) {
+                return;
+            }
+            moveHotelRowToIndex($panel, fromIndex, toIndex);
+        });
+        getHotelCategoryPanels().each(function () {
+            rechainHotelStayDates($(this), chainStart);
+        });
+    }
+
+    function persistHotelRowOrder() {
+        try {
+            if (typeof saveFormDraftToStorage === 'function') {
+                saveFormDraftToStorage();
+            }
+        } catch (eHotelDraft) { /* ignore */ }
+        try {
+            if (typeof scheduleQuotationAutosave === 'function') {
+                scheduleQuotationAutosave(400);
+            }
+        } catch (eHotelSave) { /* ignore */ }
+        try {
+            if (typeof scheduleItineraryMetaFromHotels === 'function') {
+                scheduleItineraryMetaFromHotels();
+            }
+        } catch (eHotelMeta) { /* ignore */ }
+        try {
+            if (typeof refreshOpenQuotationPreview === 'function') {
+                refreshOpenQuotationPreview();
+            }
+        } catch (eHotelPrev) { /* ignore */ }
+    }
+
+    function initHotelRowSortable($list) {
+        if (!$list || !$list.length || typeof $.fn.sortable !== 'function') {
+            return;
+        }
+        if ($list.data('ui-sortable')) {
+            syncHotelRowSortableState($list);
+            return;
+        }
+
+        $list.sortable({
+            items: '> .q-hotel-row',
+            handle: '.q-hotel-drag-handle',
+            axis: 'y',
+            containment: 'parent',
+            tolerance: 'pointer',
+            distance: 4,
+            opacity: 0.98,
+            cursor: 'grabbing',
+            placeholder: 'q-hotel-row-placeholder',
+            forcePlaceholderSize: true,
+            forceHelperSize: true,
+            scroll: true,
+            scrollSensitivity: 60,
+            scrollSpeed: 12,
+            cancel: 'input, textarea, select, button:not(.q-hotel-drag-handle), .select2-container, a',
+            start: function (e, ui) {
+                var $helper = ui.helper && ui.helper.length ? ui.helper : ui.item;
+                var $ph = ui.placeholder;
+                var $peer = $list.children('.q-hotel-row')
+                    .not(ui.item)
+                    .not('.ui-sortable-placeholder')
+                    .first();
+                var lockWidth = $peer.length
+                    ? Math.round($peer.outerWidth())
+                    : Math.round($list.width());
+                var lockHeight = Math.max(32, Math.round(ui.item.outerHeight()));
+                var lockLeft = (ui.originalPosition && typeof ui.originalPosition.left === 'number')
+                    ? ui.originalPosition.left
+                    : 0;
+                var $first = $list.children('.q-hotel-row').first();
+                var chainStart = normalizeLegacyDateInput($first.find('.h-checkin').val() || '') || getQuotationTravelDate();
+
+                ui.item.addClass('is-dragging');
+                $list.addClass('is-sorting');
+                $list.data('qHotelDragFrom', $list.children('.q-hotel-row').not('.ui-sortable-placeholder').index(ui.item));
+                $list.data('qHotelChainStart', chainStart);
+                ui.item.data('qHotelDragLock', {
+                    width: lockWidth,
+                    height: lockHeight,
+                    left: lockLeft
+                });
+
+                if (ui.position) {
+                    ui.position.left = lockLeft;
+                }
+
+                $helper.css({
+                    width: lockWidth,
+                    maxWidth: lockWidth,
+                    minWidth: lockWidth,
+                    left: lockLeft,
+                    marginLeft: 0,
+                    marginRight: 0,
+                    boxSizing: 'border-box'
+                });
+
+                if ($ph && $ph.length) {
+                    $ph.css({
+                        width: '100%',
+                        maxWidth: '100%',
+                        height: lockHeight,
+                        minHeight: lockHeight,
+                        margin: 0,
+                        boxSizing: 'border-box'
+                    });
+                }
+
+                try {
+                    if ($.fn.select2) {
+                        ui.item.find('select.h-supplier').each(function () {
+                            var $sel = $(this);
+                            if ($sel.data('select2')) {
+                                $sel.select2('close');
+                            }
+                        });
+                    }
+                } catch (eHotelClose) { /* ignore */ }
+            },
+            sort: function (e, ui) {
+                var lock = ui.item.data('qHotelDragLock');
+                var $helper = ui.helper && ui.helper.length ? ui.helper : ui.item;
+                if (!lock || !$helper.length) {
+                    return;
+                }
+                if (ui.position) {
+                    ui.position.left = lock.left;
+                }
+                $helper.css({
+                    left: lock.left,
+                    width: lock.width,
+                    maxWidth: lock.width,
+                    minWidth: lock.width
+                });
+            },
+            stop: function (e, ui) {
+                var $item = ui.item;
+                $item.removeClass('is-dragging').removeData('qHotelDragLock');
+                $list.removeClass('is-sorting');
+                $item.css({
+                    width: '',
+                    maxWidth: '',
+                    minWidth: '',
+                    height: '',
+                    left: '',
+                    top: '',
+                    position: '',
+                    margin: '',
+                    marginLeft: '',
+                    marginRight: '',
+                    boxSizing: ''
+                });
+            },
+            update: function (e, ui) {
+                var fromIndex = parseInt($list.data('qHotelDragFrom'), 10);
+                var toIndex = $list.children('.q-hotel-row').index(ui.item);
+                applyHotelReorderAcrossOptions($list, fromIndex, toIndex, $list.data('qHotelChainStart') || '');
+                $list.removeData('qHotelDragFrom').removeData('qHotelChainStart');
+                refreshHotelRowSortableState();
+                persistHotelRowOrder();
+            }
+        });
+        syncHotelRowSortableState($list);
+    }
+
+    function initHotelRowsSortable() {
+        getHotelCategoryPanels().each(function () {
+            initHotelRowSortable($(this).find('.q-hotel-rows'));
+        });
+    }
+
     function hotelFieldWrap(opts) {
         opts = opts || {};
         var extraClass = opts.extraClass || '';
@@ -3273,6 +3516,9 @@
             '<input type="hidden" class="h-star-category" value="' + esc(d.star_category) + '">' +
             '<input type="hidden" class="h-country" value="' + esc(d.country) + '">' +
             '<div class="q-hotel-fields">' +
+            '<button type="button" class="q-hotel-drag-handle" title="Drag to reorder hotel" aria-label="Drag to reorder hotel">' +
+            '<i class="fas fa-grip-vertical" aria-hidden="true"></i>' +
+            '</button>' +
             '<div class="q-hotel-accom">' +
             hotelFieldWrap({
                 extraClass: 'q-hotel-field-city',
@@ -3409,6 +3655,7 @@
     function hotelOptionTableHeadHtml() {
         return '' +
             '<div class="q-hotel-table-head">' +
+            '<span class="q-hotel-drag-spacer" aria-hidden="true"></span>' +
             '<div class="q-hotel-head-accom">' +
             '<div class="q-hotel-group-title">' +
             '<i class="fas fa-bed" aria-hidden="true"></i>' +
@@ -3615,6 +3862,7 @@
         scheduleItineraryMetaFromHotels();
         scheduleSyncReturnAirfareInclusion();
         updateCommercialHeaderTotals();
+        initHotelRowsSortable();
     }
 
     function collectHotelsFromPanel($panel) {
@@ -3856,6 +4104,7 @@
         refreshHotelCategoryTabs();
         renderPricingSheets();
         scheduleSyncReturnAirfareInclusion();
+        initHotelRowsSortable();
     }
 
     function ensureHotelCategoriesReady() {
@@ -3906,6 +4155,7 @@
         refreshHotelCategoryTabs();
         renderPricingSheets();
         scheduleItineraryMetaFromHotels();
+        initHotelRowsSortable();
         return $panel;
     }
 
@@ -3963,8 +4213,10 @@
     function hideHotelMenus($row) {
         if ($row && $row.length) {
             $row.find('.q-hotel-menu').hide().empty();
+            $row.removeClass('is-hotel-menu-open');
         } else {
             $('.q-hotel-menu').hide().empty();
+            $('.q-hotel-row').removeClass('is-hotel-menu-open');
         }
     }
 
@@ -4411,6 +4663,8 @@
             );
         }
         $menu.show();
+        $('.q-hotel-row').removeClass('is-hotel-menu-open');
+        $row.addClass('is-hotel-menu-open');
     }
 
     function appendHotelCreateAction($menu, typed) {
@@ -14239,9 +14493,12 @@
             }
             seen[key] = true;
             var mealName = qpHotelMealLegendForm(code);
+            if (key === 'EP') {
+                mealName = 'Room Only';
+            }
             items.push({
                 code: key,
-                name: mealName || key
+                name: mealName ? (key + ' (' + mealName + ')') : key
             });
         });
         if (!items.length) {
@@ -17141,6 +17398,7 @@
         paused: false,
         ready: false,
         lastFingerprint: '',
+        manualFingerprint: '',
         lastSavedAt: 0,
         lastError: '',
         status: 'idle'
@@ -17491,8 +17749,10 @@
         try {
             var baseline = normalizeAutosavePayload(collectPayload());
             qDbAutoSave.lastFingerprint = buildAutosaveFingerprint(baseline);
+            qDbAutoSave.manualFingerprint = qDbAutoSave.lastFingerprint;
         } catch (eBase) {
             qDbAutoSave.lastFingerprint = '';
+            qDbAutoSave.manualFingerprint = '';
         }
         qDbAutoSave.dirty = false;
         qDbAutoSave.pending = false;
@@ -18327,6 +18587,7 @@
         initPreviewInlineEditing();
         initQuotationDatePickers();
         initFlightJourneySortable();
+        initHotelRowsSortable();
 
         function addFlightSegment(data, opts) {
             opts = opts || {};
@@ -18464,6 +18725,7 @@
             initHotelRow($row);
             qInitSupplierSelect2($row.find('.h-supplier'), { placeholder: 'Select' });
             syncHotelCheckoutFromNights($row);
+            initHotelRowsSortable();
             recalcCosts();
             saveFormDraftToStorage();
             scheduleItineraryMetaFromHotels();
@@ -18685,6 +18947,7 @@
             initHotelRow($row);
             qInitSupplierSelect2($row.find('.h-supplier'), { placeholder: 'Select' });
             syncHotelCheckoutFromNights($row);
+            initHotelRowsSortable();
             renderPricingSheets();
             saveFormDraftToStorage();
         });
@@ -19605,6 +19868,7 @@
             }
             recalcCosts();
             if (wasHotelRow) {
+                refreshHotelRowSortableState();
                 scheduleItineraryMetaFromHotels();
                 scheduleSyncReturnAirfareInclusion();
             }
@@ -21531,7 +21795,90 @@
             }, 180000);
         };
 
+        window.qEnsureSavedQuotationPdfFile = function (ids) {
+            ids = ids || qGetQuotationPdfIds();
+            if (!ids.id) {
+                return Promise.reject(new Error('Save the quotation before preparing the PDF.'));
+            }
+            var built = typeof window.qBuildPreviewPrintHtml === 'function' ? window.qBuildPreviewPrintHtml() : null;
+            var filename = (built && built.filename) ? built.filename : (buildQuotationExportFilename({ withExt: true }) || 'Quotation.pdf');
+            var html = built && built.html ? built.html : '';
+            var loadSavedPdf = function (res) {
+                if (res && res.version) {
+                    ids.version = parseInt(res.version, 10) || ids.version;
+                }
+                var url = qQuotationPdfDownloadUrl(ids) + '&_ts=' + Date.now();
+                return fetch(url, { credentials: 'same-origin' }).then(function (response) {
+                    if (!response.ok) {
+                        throw new Error('Could not load the saved quotation PDF.');
+                    }
+                    return response.blob();
+                }).then(function (blob) {
+                    if (!blob || !blob.size) {
+                        throw new Error('The saved quotation PDF was empty.');
+                    }
+                    var fileName = (res && res.file_name) ? String(res.file_name) : filename;
+                    if (!/\.pdf$/i.test(fileName)) {
+                        fileName += '.pdf';
+                    }
+                    return {
+                        blob: blob,
+                        file: new File([blob], fileName, { type: 'application/pdf' }),
+                        filename: fileName,
+                        ids: ids
+                    };
+                });
+            };
+            var previewDirtyNow = false;
+            try {
+                previewDirtyNow = !!previewDirty || !!(qDbAutoSave && qDbAutoSave.dirty);
+            } catch (dirtyErr) {
+                previewDirtyNow = false;
+            }
+            var persistThenLoad = function () {
+                return qPersistQuotationPdf({
+                    ids: ids,
+                    html: html,
+                    filename: filename,
+                    silent: true,
+                    allowClientFallback: true
+                }).then(loadSavedPdf);
+            };
+            return qFetchQuotationPdfStatus(ids).then(function (status) {
+                var fresh = status && status.success && status.exists && status.fresh && !status.invalid_blank;
+                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 40000;
+                if (fresh && !tooSmall && !previewDirtyNow) {
+                    if (status.version) {
+                        ids.version = parseInt(status.version, 10) || ids.version;
+                    }
+                    return loadSavedPdf({
+                        version: ids.version,
+                        file_name: status.file_name || filename
+                    });
+                }
+                return persistThenLoad();
+            }).catch(function () {
+                return persistThenLoad();
+            });
+        };
+
         var qPublishSaveBusy = false;
+        var qQuoteVersionPromptOpen = false;
+        var qSkipPreviewHideConfirm = false;
+        var qQuoteShareState = {
+            open: false,
+            closing: false,
+            waitingMail: false,
+            mailSent: false,
+            bound: false,
+            waBusy: false,
+            leadId: 0,
+            quotationId: 0,
+            version: 1,
+            uid: '',
+            leadsUrl: 'crm/leads.php'
+        };
+        window.qQuoteShareState = qQuoteShareState;
 
         function showSaveFailure(message, previewOnlySave) {
             var failMsg = String(message || 'Could not save. Please try again.');
@@ -21639,6 +21986,9 @@
                         }
                         delete payload.pricing_options;
                         payload.save_mode = 'publish';
+                        if (p.version_action) {
+                            payload.version_action = p.version_action;
+                        }
                         var liveIdFresh = parseInt($('#q_id').val(), 10) || 0;
                         if (liveIdFresh > 0) {
                             payload.id = String(liveIdFresh);
@@ -21686,6 +22036,9 @@
                                     }
                                 }
                                 qDbAutoSave.lastFingerprint = buildAutosaveFingerprint(normalizeAutosavePayload($.extend({}, payload, { id: res.id || payload.id })));
+                                if (saveMode === 'publish') {
+                                    qDbAutoSave.manualFingerprint = qDbAutoSave.lastFingerprint;
+                                }
                                 qDbAutoSave.lastSavedAt = Date.now();
                                 qDbAutoSave.dirty = false;
                                 qDbAutoSave.pending = false;
@@ -21956,6 +22309,595 @@
             return deferred.promise();
         }
 
+        function qQuoteShareDigits(phone) {
+            var digits = String(phone || '').replace(/\D+/g, '');
+            if (digits.indexOf('00') === 0) {
+                digits = digits.slice(2);
+            }
+            if (digits.length === 11 && digits.charAt(0) === '0') {
+                digits = digits.slice(1);
+            }
+            if (digits.length === 10) {
+                digits = '91' + digits;
+            }
+            return digits;
+        }
+
+        function qQuoteShareGuestEmail() {
+            return String($('input[name="email"]').val() || '').trim();
+        }
+
+        function qQuoteShareGuestMobile() {
+            return String($('input[name="mobile_no"]').val() || '').trim();
+        }
+
+        function qQuoteShareGuestName() {
+            return String($('input[name="guest_name"]').val() || '').trim() || 'Guest';
+        }
+
+        function qQuoteShareGreetingName() {
+            var name = qQuoteShareGuestName();
+            var titleMatch = name.match(/^(mr|mrs|ms|miss|mstr|master|dr|prof)\.?\s+/i);
+            if (!titleMatch) {
+                return name;
+            }
+            var titleKey = titleMatch[1].toLowerCase();
+            var titleMap = {
+                mr: 'Mr.',
+                mrs: 'Mrs.',
+                ms: 'Ms.',
+                miss: 'Miss',
+                mstr: 'Mstr.',
+                master: 'Master',
+                dr: 'Dr.',
+                prof: 'Prof.'
+            };
+            return (titleMap[titleKey] || titleMatch[1]) + ' ' + name.slice(titleMatch[0].length).trim();
+        }
+
+        function qQuoteShareDestination() {
+            var dest = String($('input[name="destination"]').val() || '').trim();
+            if (dest && dest === dest.toUpperCase() && /[A-Z]/.test(dest)) {
+                dest = dest.toLowerCase().replace(/\b([a-z])/g, function (ch) {
+                    return ch.toUpperCase();
+                });
+            }
+            return dest;
+        }
+
+        function qQuoteSharePad2(value) {
+            var n = parseInt(value, 10);
+            if (isNaN(n) || n < 0) {
+                n = 0;
+            }
+            return n < 10 ? ('0' + String(n)) : String(n);
+        }
+
+        function qQuoteShareDurationLabel() {
+            var nights = parseInt($('#q_nights').val() || $('input[name="no_of_nights"]').val(), 10);
+            if (isNaN(nights) || nights < 0) {
+                nights = 0;
+            }
+            return qQuoteSharePad2(nights) + ' Nights / ' + qQuoteSharePad2(nights + 1) + ' Days';
+        }
+
+        function qQuoteShareMailSubject() {
+            var dest = qQuoteShareDestination();
+            var parts = ['Quotation'];
+            if (dest) {
+                parts.push(dest);
+            }
+            parts.push(qQuoteShareDurationLabel());
+            return parts.join(' - ');
+        }
+
+        function qQuoteShareCompanyName() {
+            var meta = (typeof Q_PREVIEW_META === 'object' && Q_PREVIEW_META) ? Q_PREVIEW_META : {};
+            return String(meta.company_name || 'Multi Zone Travels').trim() || 'Multi Zone Travels';
+        }
+
+        function qQuoteShareLocalPhone(phone) {
+            var digits = String(phone || '').replace(/\D+/g, '');
+            if (digits.indexOf('91') === 0 && digits.length === 12) {
+                digits = digits.slice(2);
+            }
+            return digits;
+        }
+
+        function qQuoteShareCompanyPhones() {
+            var meta = (typeof Q_PREVIEW_META === 'object' && Q_PREVIEW_META) ? Q_PREVIEW_META : {};
+            var phones = [];
+            var seen = {};
+            var pushPhone = function (raw) {
+                var matches = String(raw || '').match(/\+?\d[\d\s-]{8,}\d/g) || [];
+                if (!matches.length && String(raw || '').replace(/\D+/g, '').length >= 10) {
+                    matches = [String(raw)];
+                }
+                matches.forEach(function (item) {
+                    var local = qQuoteShareLocalPhone(item);
+                    if (local.length < 10 || seen[local]) {
+                        return;
+                    }
+                    seen[local] = true;
+                    phones.push(local);
+                });
+            };
+            pushPhone(meta.footer_phone);
+            pushPhone(meta.phone_alt);
+            pushPhone(meta.phone);
+            pushPhone(meta.whatsapp_phone);
+            if (!phones.length) {
+                phones = ['9709100140', '9709400140'];
+            }
+            return phones;
+        }
+
+        function qQuoteShareSetStatus(message, isError) {
+            var $status = $('#qQuoteShareStatus');
+            message = String(message || '').trim();
+            if (!message) {
+                $status.addClass('d-none').removeClass('is-error').text('');
+                return;
+            }
+            $status.removeClass('d-none').toggleClass('is-error', !!isError).text(message);
+        }
+
+        function qQuoteShareShowMainActions() {
+            $('#qQuoteShareWaBtn, #qQuoteShareMailBtn, #qQuoteShareCloseBtn').removeClass('d-none');
+            $('#qQuoteShareMessage').removeClass('d-none');
+        }
+
+        function qQuoteShareBuildShareMessage(channel) {
+            var name = qQuoteShareGreetingName();
+            var dest = qQuoteShareDestination() || 'tour';
+            var forEmail = channel === 'email';
+            var lines = [
+                'Dear ' + name + ','
+            ];
+            if (forEmail) {
+                lines.push('');
+            }
+            lines.push(
+                'Greetings of the day!',
+                '',
+                'We\'re delighted to share your ' + dest + ' Tour Quotation \u2013 ' + qQuoteShareDurationLabel() + ', thoughtfully curated for a memorable holiday.',
+                '',
+                forEmail
+                    ? 'Kindly review the attached quotation and let us know if you have any queries or require modifications.'
+                    : 'Kindly review the quotation and let us know if you have any queries or require modifications.',
+                '',
+                'We look forward to planning your perfect getaway!',
+                '',
+                'Warm Regards,',
+                qQuoteShareCompanyName()
+            );
+            if (!forEmail) {
+                lines.push(String.fromCodePoint(0x1F4DE) + ' ' + qQuoteShareCompanyPhones().join(' | '));
+            }
+            return lines.join('\n');
+        }
+
+        function qQuoteShareBuildWhatsAppMessage() {
+            return qQuoteShareBuildShareMessage('whatsapp');
+        }
+
+        function qQuoteShareWellFormedText(value) {
+            var text = String(value || '');
+            var out = '';
+            var i;
+            var code;
+            var next;
+            for (i = 0; i < text.length; i++) {
+                code = text.charCodeAt(i);
+                if (code >= 0xD800 && code <= 0xDBFF) {
+                    next = text.charCodeAt(i + 1);
+                    if (next >= 0xDC00 && next <= 0xDFFF) {
+                        out += text.charAt(i) + text.charAt(i + 1);
+                        i++;
+                    }
+                    continue;
+                }
+                if (code >= 0xDC00 && code <= 0xDFFF) {
+                    continue;
+                }
+                if (code === 0xFFFD) {
+                    continue;
+                }
+                out += text.charAt(i);
+            }
+            return out;
+        }
+
+        function qQuoteShareOpenWhatsApp(phone, message) {
+            var text = qQuoteShareWellFormedText(message);
+            var phoneEmoji = String.fromCodePoint(0x1F4DE);
+            if (text.indexOf(phoneEmoji) === -1) {
+                text = text.replace(/\uFFFD/g, phoneEmoji);
+            }
+            if (text.indexOf(phoneEmoji) === -1 || text.indexOf('\uFFFD') !== -1) {
+                qQuoteShareSetStatus('The WhatsApp message could not keep the phone emoji. Please try again.', true);
+                return;
+            }
+            var encoded = encodeURIComponent(text);
+            if (encoded.indexOf('%F0%9F%93%9E') === -1 || encoded.indexOf('%EF%BF%BD') !== -1) {
+                qQuoteShareSetStatus('The WhatsApp message could not be encoded correctly. Please try again.', true);
+                return;
+            }
+            // wa.me rewrites 4-byte emoji to U+FFFD during its redirect. The CRM
+            // send-link flow already opens api.whatsapp.com/send, which keeps them.
+            window.open('https://api.whatsapp.com/send?phone=' + encodeURIComponent(phone) + '&text=' + encoded, '_blank', 'noopener');
+        }
+
+        function qQuoteSharePrepareSavedPdf(ids) {
+            ids = ids || {};
+            var persistLatest = function () {
+                var built = typeof window.qBuildPreviewPrintHtml === 'function' ? window.qBuildPreviewPrintHtml() : null;
+                var filename = (built && built.filename)
+                    ? built.filename
+                    : ((typeof buildQuotationExportFilename === 'function')
+                        ? buildQuotationExportFilename({ withExt: true })
+                        : 'Quotation.pdf');
+                return qPersistQuotationPdf({
+                    ids: ids,
+                    html: built && built.html ? built.html : '',
+                    filename: filename,
+                    silent: false,
+                    allowClientFallback: true
+                }).then(function (res) {
+                    if (!res || res.success === false) {
+                        throw new Error((res && res.message) || 'Could not prepare the saved quotation PDF.');
+                    }
+                    if (res.version) {
+                        ids.version = parseInt(res.version, 10) || ids.version;
+                    }
+                    return { ids: ids, reused: false };
+                });
+            };
+            return qFetchQuotationPdfStatus(ids).then(function (status) {
+                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 40000;
+                if (status && status.success && status.exists && status.fresh && !status.invalid_blank && !tooSmall) {
+                    if (status.version) {
+                        ids.version = parseInt(status.version, 10) || ids.version;
+                    }
+                    return { ids: ids, reused: true };
+                }
+                return persistLatest();
+            }, persistLatest);
+        }
+
+        function qQuoteShareContinueAfterSave() {
+            var leadsUrl = qQuoteShareState.leadsUrl || 'crm/leads.php';
+            var savedLeadId = parseInt(qQuoteShareState.leadId, 10) || 0;
+            try {
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({
+                        type: 'mz-tabs-open',
+                        path: leadsUrl,
+                        title: 'Leads'
+                    }, '*');
+                    if (savedLeadId > 0) {
+                        window.setTimeout(function () {
+                            try {
+                                window.parent.postMessage({ type: 'mz-leads-refresh-row', lead_id: savedLeadId }, '*');
+                            } catch (eDelayed) { /* ignore */ }
+                        }, 350);
+                    }
+                    return;
+                }
+            } catch (eTab) { /* fall through */ }
+            window.location.href = absUrl(leadsUrl);
+        }
+
+        function qQuoteShareCleanupBackdrops() {
+            if ($('.modal.show').length) {
+                return;
+            }
+            $('.modal-backdrop').remove();
+            $('body').removeClass('modal-open').css({ paddingRight: '', overflow: '' });
+        }
+
+        function bindQuoteShareModal() {
+            if (qQuoteShareState.bound) {
+                return;
+            }
+            qQuoteShareState.bound = true;
+            var $m = $('#qQuoteShareModal');
+            if ($m.length && !$m.parent().is('body')) {
+                $m.appendTo('body');
+            }
+            $m.on('show.bs.modal', function () {
+                if (!$(this).parent().is('body')) {
+                    $(this).appendTo('body');
+                }
+            }).on('shown.bs.modal', function () {
+                var $backs = $('.modal-backdrop');
+                if ($backs.length > 1) {
+                    $backs.slice(0, -1).remove();
+                }
+                if ($backs.length) {
+                    $('.modal-backdrop').last().css('z-index', 1115);
+                }
+            }).on('hidden.bs.modal', function () {
+                qQuoteShareState.open = false;
+                qQuoteShareCleanupBackdrops();
+                if (qQuoteShareState.waitingMail) {
+                    return;
+                }
+                qQuoteShareState.closing = false;
+                qQuoteShareContinueAfterSave();
+            });
+
+            $('#qQuoteShareCloseBtn').on('click', function () {
+                qQuoteShareState.closing = true;
+                qQuoteShareState.waitingMail = false;
+                $('#qQuoteShareModal').modal('hide');
+            });
+
+            $('#qQuoteShareWaBtn').on('click', function () {
+                if (qQuoteShareState.waBusy) {
+                    return;
+                }
+                var phone = qQuoteShareDigits(qQuoteShareGuestMobile());
+                if (!phone) {
+                    qQuoteShareSetStatus('Customer mobile number is missing on this quotation.', true);
+                    return;
+                }
+                var message = qQuoteShareBuildWhatsAppMessage();
+                var $btn = $('#qQuoteShareWaBtn').prop('disabled', true);
+                qQuoteShareState.waBusy = true;
+                qQuoteShareOpenWhatsApp(phone, message);
+                qQuoteShareSetStatus('WhatsApp opened. Preparing the saved quotation PDF…');
+                var ids = {
+                    id: qQuoteShareState.quotationId || (parseInt($('#q_id').val(), 10) || 0),
+                    version: qQuoteShareState.version || 1
+                };
+                qQuoteSharePrepareSavedPdf(ids).then(function (pdf) {
+                    qTriggerServerPdfDownload((pdf && pdf.ids) || ids);
+                    qQuoteShareSetStatus('Quotation PDF downloaded. Attach it in WhatsApp before sending.');
+                }).catch(function (err) {
+                    qQuoteShareSetStatus((err && err.message ? err.message : 'Could not download the quotation PDF.') + ' WhatsApp is already open with the quotation message.', true);
+                }).then(function () {
+                    qQuoteShareState.waBusy = false;
+                    $btn.prop('disabled', false);
+                });
+            });
+
+            $('#qQuoteShareMailBtn').on('click', function () {
+                if (!window.QSupplierMail || typeof window.QSupplierMail.open !== 'function') {
+                    qQuoteShareSetStatus('Send Mail is not available on this page.', true);
+                    return;
+                }
+                var $btn = $('#qQuoteShareMailBtn').prop('disabled', true);
+                qQuoteShareSetStatus('Preparing quotation PDF for email…');
+                var ids = {
+                    id: qQuoteShareState.quotationId,
+                    version: qQuoteShareState.version
+                };
+                window.qEnsureSavedQuotationPdfFile(ids).then(function (pdf) {
+                    var email = qQuoteShareGuestEmail();
+                    var name = qQuoteShareGuestName();
+                    var subject = qQuoteShareMailSubject();
+                    var bodyText = qQuoteShareBuildShareMessage('email');
+                    qQuoteShareState.waitingMail = true;
+                    qQuoteShareState.mailSent = false;
+                    $('#qQuoteShareModal').one('hidden.bs.modal.qShareMail', function () {
+                        window.QSupplierMail.open({
+                            skipTemplate: true,
+                            recipientType: 'customer',
+                            inlineSend: true,
+                            subject: subject,
+                            bodyText: bodyText,
+                            recipients: email ? [{ name: name, email: email }] : [],
+                            customer: { name: name, email: email },
+                            attachmentFile: pdf.file
+                        });
+                        if (!email) {
+                            window.setTimeout(function () {
+                                $('#qSupplierMailCustomEmail').trigger('focus');
+                            }, 250);
+                        }
+                    });
+                    $('#qQuoteShareModal').modal('hide');
+                }).catch(function (err) {
+                    qQuoteShareSetStatus((err && err.message) ? err.message : 'Could not prepare the quotation PDF.', true);
+                }).then(function () {
+                    $btn.prop('disabled', false);
+                });
+            });
+
+            $('#qSupplierMailModal').on('hidden.bs.modal.qShareReturn', function () {
+                if (qQuoteShareState.mailSent) {
+                    qQuoteShareState.mailSent = false;
+                    qQuoteShareState.waitingMail = false;
+                    qQuoteShareCleanupBackdrops();
+                    return;
+                }
+                if (!qQuoteShareState.waitingMail || qQuoteShareState.closing) {
+                    return;
+                }
+                qQuoteShareState.waitingMail = false;
+                window.setTimeout(function () {
+                    qQuoteShareShowMainActions();
+                    qQuoteShareSetStatus('');
+                    $('#qQuoteShareModal').modal('show');
+                }, 180);
+            });
+        }
+
+        function qQuotationIsPublished() {
+            var status = String($('#quotationForm').attr('data-quotation-status') || '').toLowerCase();
+            if (!status && window.QUOTATION_PREFILL && typeof QUOTATION_PREFILL === 'object') {
+                status = String(QUOTATION_PREFILL.status || '').toLowerCase();
+            }
+            return status === 'published';
+        }
+
+        function qQuotationHasManualChanges(payload) {
+            if (previewDirty) {
+                return true;
+            }
+            if (qDbAutoSave && qDbAutoSave.dirty) {
+                return true;
+            }
+            try {
+                var fingerprint = buildAutosaveFingerprint(normalizeAutosavePayload(payload || collectPayload()));
+                if (qDbAutoSave.manualFingerprint && fingerprint && fingerprint !== qDbAutoSave.manualFingerprint) {
+                    return true;
+                }
+            } catch (eFp) {
+                return true;
+            }
+            return false;
+        }
+
+        function qCurrentSavedShareResponse() {
+            var version = 1;
+            if (window.QUOTATION_PREFILL && typeof QUOTATION_PREFILL === 'object') {
+                version = parseInt(QUOTATION_PREFILL.view_version || QUOTATION_PREFILL.version || 1, 10) || 1;
+            }
+            return {
+                id: parseInt($('#q_id').val(), 10) || 0,
+                quotation_uid: String((window.QUOTATION_PREFILL && QUOTATION_PREFILL.quotation_uid) || (typeof Q_PREVIEW_META === 'object' && Q_PREVIEW_META && Q_PREVIEW_META.quotation_uid) || ''),
+                version: version,
+                lead_id: parseInt($('#q_lead_id').val(), 10) || 0
+            };
+        }
+
+        function qRefreshQuotationVersionDropdown(savedVersion, createdNew) {
+            savedVersion = parseInt(savedVersion, 10) || 0;
+            if (savedVersion <= 0) {
+                return;
+            }
+            if (window.QUOTATION_PREFILL && typeof QUOTATION_PREFILL === 'object') {
+                QUOTATION_PREFILL.version = savedVersion;
+                QUOTATION_PREFILL.view_version = savedVersion;
+            }
+            var $sel = $('#qVersionSelect');
+            if (!$sel.length || !createdNew) {
+                return;
+            }
+            var latestLabel = String($sel.find('option:selected').text() || $sel.find('option').first().text() || '');
+            var latestMatch = latestLabel.match(/Version\s+(\d+)/i);
+            var displayedLatest = latestMatch ? (parseInt(latestMatch[1], 10) || 0) : 0;
+            if (displayedLatest > 0 && savedVersion <= displayedLatest) {
+                return;
+            }
+            var quotationId = parseInt($('#q_id').val(), 10) || 0;
+            var previousVersion = savedVersion - 1;
+            $sel.find('option').each(function () {
+                var $opt = $(this);
+                $opt.text(String($opt.text() || '').replace(/\s*\(Latest\)\s*$/i, ''));
+                $opt.prop('selected', false);
+            });
+            if (previousVersion > 0 && quotationId > 0) {
+                var $previous = $sel.find('option').filter(function () {
+                    return String($(this).text() || '').indexOf('Version ' + previousVersion) === 0;
+                }).first();
+                if ($previous.length) {
+                    $previous.attr('value', 'crm/quotation_generator.php?id=' + encodeURIComponent(String(quotationId)) + '&version=' + encodeURIComponent(String(previousVersion)));
+                }
+            }
+            var latestHref = quotationId > 0
+                ? ('crm/quotation_generator.php?id=' + encodeURIComponent(String(quotationId)))
+                : '';
+            $sel.prepend(
+                $('<option></option>')
+                    .attr('value', latestHref)
+                    .prop('selected', true)
+                    .text('Version ' + savedVersion + ' (Latest)')
+            );
+        }
+
+        function qHidePreviewForShareFlow(done) {
+            done = typeof done === 'function' ? done : function () {};
+            if (!$('#qPreviewModal').hasClass('show')) {
+                done();
+                return;
+            }
+            qSkipPreviewHideConfirm = true;
+            $('#qPreviewModal').one('hidden.bs.modal.qShareFlow', function () {
+                qSkipPreviewHideConfirm = false;
+                done();
+            }).modal('hide');
+        }
+
+        function qAskQuotationVersionChoice() {
+            return new Promise(function (resolve) {
+                var $m = $('#qQuoteVersionModal');
+                if (!$m.length) {
+                    resolve('new');
+                    return;
+                }
+                if (qQuoteVersionPromptOpen) {
+                    resolve('');
+                    return;
+                }
+                qQuoteVersionPromptOpen = true;
+                var settled = false;
+                var choice = '';
+                var finish = function () {
+                    if (settled) {
+                        return;
+                    }
+                    settled = true;
+                    qQuoteVersionPromptOpen = false;
+                    $('#qQuoteVersionNewBtn').off('click.qVersionChoice');
+                    $('#qQuoteVersionCurrentBtn').off('click.qVersionChoice');
+                    $m.off('hidden.bs.modal.qVersionChoice');
+                    resolve(choice || '');
+                };
+                if (!$m.parent().is('body')) {
+                    $m.appendTo('body');
+                }
+                $('#qQuoteVersionNewBtn').off('click.qVersionChoice').on('click.qVersionChoice', function () {
+                    choice = 'new';
+                    $m.modal('hide');
+                });
+                $('#qQuoteVersionCurrentBtn').off('click.qVersionChoice').on('click.qVersionChoice', function () {
+                    choice = 'current';
+                    $m.modal('hide');
+                });
+                $m.off('hidden.bs.modal.qVersionChoice').on('hidden.bs.modal.qVersionChoice', finish);
+                $m.off('shown.bs.modal.qVersionChoice').on('shown.bs.modal.qVersionChoice', function () {
+                    var $backs = $('.modal-backdrop');
+                    if ($backs.length > 1) {
+                        $backs.slice(0, -1).remove();
+                    }
+                    if ($backs.length) {
+                        $('.modal-backdrop').last().css('z-index', 1105);
+                    }
+                });
+                qHidePreviewForShareFlow(function () {
+                    $m.modal('show');
+                });
+            });
+        }
+
+        function qShowFirstVersionSharePopup(res, leadsUrl, savedLeadId) {
+            if (qQuoteShareState.open) {
+                return;
+            }
+            bindQuoteShareModal();
+            qQuoteShareState.open = true;
+            qQuoteShareState.closing = false;
+            qQuoteShareState.waitingMail = false;
+            qQuoteShareState.mailSent = false;
+            qQuoteShareState.waBusy = false;
+            qQuoteShareState.leadId = savedLeadId || 0;
+            qQuoteShareState.quotationId = parseInt(res.id, 10) || 0;
+            qQuoteShareState.version = parseInt(res.version, 10) || 1;
+            qQuoteShareState.uid = String(res.quotation_uid || '');
+            qQuoteShareState.leadsUrl = leadsUrl || 'crm/leads.php';
+            $('#qQuoteShareRef').text(qQuoteShareState.uid ? ('REF: ' + qQuoteShareState.uid) : 'REF: —');
+            $('#qQuoteShareVersion').text('Version ' + String(qQuoteShareState.version));
+            qQuoteShareShowMainActions();
+            qQuoteShareSetStatus('');
+            var showShare = function () {
+                $('#qQuoteShareModal').modal('show');
+            };
+            qHidePreviewForShareFlow(showShare);
+        }
+
         function saveQuotation($btnOverride, options) {
             options = options || {};
             var previewOnlySave = !!options.previewOnly || isPreviewOnlyMode();
@@ -22002,6 +22944,41 @@
             }
 
             function runPublishSave(payload, flightRecheckResult) {
+                var fromManualPreviewSave = !previewOnlySave && $btn.length && $btn.is('#qSaveBtn');
+                if (fromManualPreviewSave && !options.versionResolved) {
+                    if (!qQuotationIsPublished()) {
+                        options.versionResolved = true;
+                        options.versionChoice = 'new';
+                    } else if (!qQuotationHasManualChanges(payload)) {
+                        options.versionResolved = true;
+                        options.skipPublishSave = true;
+                    } else {
+                        qAskQuotationVersionChoice().then(function (choice) {
+                            if (choice !== 'new' && choice !== 'current') {
+                                return;
+                            }
+                            options.versionResolved = true;
+                            options.versionChoice = choice;
+                            try {
+                                payload = collectPayload();
+                            } catch (eCollect) { /* keep previous payload */ }
+                            runPublishSave(payload, flightRecheckResult);
+                        });
+                        return;
+                    }
+                }
+                if (options.skipPublishSave) {
+                    var currentRes = qCurrentSavedShareResponse();
+                    var currentLeadId = parseInt(currentRes.lead_id, 10) || 0;
+                    var currentLeadsUrl = 'crm/leads.php';
+                    if (currentLeadId > 0) {
+                        currentLeadsUrl += '?highlight=' + encodeURIComponent(String(currentLeadId));
+                    }
+                    qShowFirstVersionSharePopup(currentRes, currentLeadsUrl, currentLeadId);
+                    return;
+                }
+                payload = payload || {};
+                payload.version_action = options.versionChoice === 'current' ? 'current' : 'new';
                 qPublishSaveBusy = true;
                 if ($btn.length) {
                     $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i>Saving...');
@@ -22077,6 +23054,15 @@
                             window.parent.postMessage({ type: 'mz-leads-refresh-row', lead_id: savedLeadId }, '*');
                         }
                     } catch (eRefresh) { /* ignore */ }
+                    var savedVersion = parseInt(res.version, 10) || 0;
+                    var fromPreviewSave = !!($btn.length && $btn.is('#qSaveBtn'));
+                    if (fromPreviewSave) {
+                        qRefreshQuotationVersionDropdown(savedVersion, options.versionChoice !== 'current');
+                        if (!qQuoteShareState.open) {
+                            qShowFirstVersionSharePopup(res, leadsUrl, savedLeadId);
+                        }
+                        return;
+                    }
                     qCrmAlert({
                         title: 'Quotation saved',
                         message: successMsg,
@@ -22257,7 +23243,7 @@
             }, 80);
         });
         $('#qPreviewModal').on('hide.bs.modal', function (e) {
-            if (!previewDirty) return;
+            if (qSkipPreviewHideConfirm || !previewDirty) return;
             if (!window.confirm('You have unsaved preview edits. Close without saving?')) {
                 e.preventDefault();
             }

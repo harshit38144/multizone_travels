@@ -696,7 +696,8 @@ foreach ($destinationLookup as $destId => $destName) {
     <title>Leads</title>
     <?php include __DIR__ . '/../includes/header-links.php'; ?>
     <link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min.css">
-    <link rel="stylesheet" href="crm/assets/quotation_supplier_mail.css?v=3">
+    <link rel="stylesheet" href="crm/assets/quotation_supplier_mail.css?v=5">
+    <link rel="stylesheet" href="crm/assets/quotation_share.css?v=1">
     <style>
         .swal2-popup.leads-swal-popup {
             width: 22rem !important;
@@ -1016,6 +1017,37 @@ foreach ($destinationLookup as $destId => $destName) {
             background: #c81a28;
             border-color: #c81a28;
             color: #fff;
+        }
+
+        .crm-leads-ui .page-title-actions .leads-confirmed-tours-btn {
+            background: #15803d;
+            border: 1px solid #15803d;
+            color: #fff;
+            box-shadow: 0 1px 2px rgba(21, 128, 61, 0.18);
+        }
+
+        .crm-leads-ui .page-title-actions .leads-confirmed-tours-btn:hover,
+        .crm-leads-ui .page-title-actions .leads-confirmed-tours-btn:focus {
+            background: #166534;
+            border-color: #166534;
+            color: #fff;
+        }
+
+        .crm-leads-ui .page-title-actions .leads-confirmed-tours-btn i {
+            margin-right: 0.35rem;
+        }
+
+        @media (max-width: 575.98px) {
+            .crm-leads-ui .page-title-actions {
+                width: 100%;
+                justify-content: flex-start;
+            }
+
+            .crm-leads-ui .page-title-actions .leads-confirmed-tours-btn {
+                flex: 0 1 auto;
+                max-width: 100%;
+                padding: 0 0.7rem;
+            }
         }
 
         .crm-leads-ui .breadcrumbs {
@@ -2823,15 +2855,17 @@ foreach ($destinationLookup as $destId => $destName) {
         }
 
         .crm-leads-ui .action-btns .btn-whatsapp {
-            background: #e8f8ef;
-            border-color: #b7ebc9;
-            color: #128c7e !important;
+            background: #f3fbfa;
+            border-color: #d5eeea;
+            color: #1a9b93 !important;
+            transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
         }
-        .crm-leads-ui .action-btns .btn-whatsapp:hover {
-            background: #d1f0de;
-            color: #075e54 !important;
-            border-color: #9ad9b3;
-            box-shadow: 0 1px 3px rgba(18, 140, 126, 0.2);
+        .crm-leads-ui .action-btns .btn-whatsapp:hover,
+        .crm-leads-ui .action-btns .btn-whatsapp:focus {
+            background: #e7f6f4;
+            color: #0f7f78 !important;
+            border-color: #bfe3de;
+            box-shadow: 0 1px 4px rgba(26, 155, 147, 0.14);
         }
         .crm-leads-ui .action-btns .btn-edit {
             background: #eef2ff;
@@ -2844,8 +2878,10 @@ foreach ($destinationLookup as $destId => $destName) {
             border-color: #a5b4fc;
             box-shadow: 0 1px 3px rgba(67, 56, 202, 0.18);
         }
-        .crm-leads-ui .action-btns .btn-whatsapp .fab {
-            font-size: 1rem;
+        .crm-leads-ui .action-btns .btn-whatsapp i {
+            font-size: 0.86rem;
+            line-height: 1;
+            font-weight: 400;
         }
 
         /* WhatsApp Web-style chat popup */
@@ -3212,7 +3248,7 @@ foreach ($destinationLookup as $destId => $destName) {
         .crm-leads-ui .lead-actions-menu,
         body > .lead-actions-menu.lead-actions-menu-portal {
             min-width: 10.5rem;
-            padding: 0.35rem 0;
+            padding: 0.28rem 0;
             border: 1px solid #e2e8f0;
             border-radius: 0.35rem;
             background: #fff;
@@ -3255,7 +3291,7 @@ foreach ($destinationLookup as $destId => $destName) {
         body > .lead-actions-menu .dropdown-item {
             display: flex;
             align-items: center;
-            padding: 0.45rem 0.85rem;
+            padding: 0.42rem 0.85rem;
             font-size: calc(0.8125rem + 1px);
             font-weight: 500;
             color: #334155;
@@ -3270,6 +3306,11 @@ foreach ($destinationLookup as $destId => $destName) {
         body > .lead-actions-menu .dropdown-item i {
             width: 1.1rem;
             text-align: center;
+        }
+
+        .crm-leads-ui .lead-actions-menu .dropdown-divider,
+        body > .lead-actions-menu .dropdown-divider {
+            margin: 0.28rem 0;
         }
 
         .crm-leads-ui .lead-actions-menu .dropdown-item:hover,
@@ -5485,6 +5526,9 @@ foreach ($destinationLookup as $destId => $destName) {
                             <!-- <button type="button" class="btn btn-outline-leads" id="btnImportLeads" title="Import leads from spreadsheet">
                                 <i class="fas fa-file-import mr-1"></i> Import Leads
                             </button> -->
+                            <button type="button" class="btn leads-confirmed-tours-btn" id="btnOpenConfirmedTours" title="Confirmed Tours">
+                                <i class="fas fa-check-circle" aria-hidden="true"></i> Confirmed Tours
+                            </button>
                             <button type="button" class="btn btn-danger leads-create-btn" id="btnOpenLeadFormCreate">
                                 <i class="fas fa-plus mr-1"></i> Create Lead
                             </button>
@@ -6430,6 +6474,7 @@ foreach ($destinationLookup as $destId => $destName) {
         </div>
 
         <?php include __DIR__ . '/includes/quotation_supplier_mail_modal.php'; ?>
+        <?php include __DIR__ . '/includes/quotation_share_modal.php'; ?>
 
         <div class="modal fade" id="leadQuotationPreviewModal" tabindex="-1" role="dialog"
             aria-labelledby="leadQuotationPreviewModalLabel" aria-hidden="true" data-backdrop="static">
@@ -6691,6 +6736,34 @@ foreach ($destinationLookup as $destId => $destName) {
         }
         openLeadFormModal(lead);
     }
+
+    function openConfirmedToursTab() {
+        var path = 'crm/bookings.php';
+        var title = 'All Bookings';
+        try {
+            if (window.parent && window.parent !== window && window.parent.MZTabWorkspace
+                && typeof window.parent.MZTabWorkspace.open === 'function') {
+                window.parent.MZTabWorkspace.open(path, title, { pushHistory: true });
+                return;
+            }
+        } catch (err) { /* ignore */ }
+        try {
+            if (window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'mz-tabs-open', path: path, title: title }, '*');
+                return;
+            }
+        } catch (errMsg) { /* ignore */ }
+        if (window.MZTabWorkspace && typeof window.MZTabWorkspace.open === 'function') {
+            window.MZTabWorkspace.open(path, title, { pushHistory: true });
+            return;
+        }
+        window.location.href = path;
+    }
+
+    $('#btnOpenConfirmedTours').on('click', function (e) {
+        e.preventDefault();
+        openConfirmedToursTab();
+    });
 
     $('#btnOpenLeadFormCreate').on('click', function () {
         openLeadFormModal();
@@ -10325,7 +10398,8 @@ foreach ($destinationLookup as $destId => $destName) {
 })();
 </script>
 <script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
-<script src="crm/assets/quotation_supplier_mail.js?v=20"></script>
+<script src="crm/assets/quotation_supplier_mail.js?v=26"></script>
+<script src="crm/assets/quotation_share.js?v=1"></script>
 <script>
 (function () {
     // Keep Confirm Tour / Book popups on body so Bootstrap shows them above AdminLTE chrome.

@@ -7,6 +7,12 @@
     var editorReady = false;
     var supplierList = [];
     var selectedSuppliers = [];
+    var recipientType = 'supplier';
+    var supplierRecipientBucket = [];
+    var customerRecipientBucket = [];
+    var customerList = [];
+    var currentMailCustomer = null;
+    var customerSearchTimer = null;
     var isSending = false;
     var skipComposeReset = false;
     var statusRecipients = [];
@@ -347,7 +353,7 @@
 
         supplierList.forEach(function (supplier) {
             var email = String(supplier.email || '').trim();
-            if (!email) {
+            if (!email && recipientType !== 'customer') {
                 return;
             }
             var key = supplierKey(supplier);
@@ -387,7 +393,9 @@
         var catalogItems = items.filter(function (item) { return !item.isCustom; });
 
         if (!catalogItems.length && !items.length) {
-            $empty.removeClass('d-none');
+            $empty.removeClass('d-none').text(recipientType === 'customer'
+                ? 'No customers with email found. Search or type an email address.'
+                : 'No suppliers with email found for this destination.');
         } else {
             $empty.addClass('d-none');
         }
@@ -537,7 +545,150 @@
         }
     }
 
+    function updateRecipientTypeUi() {
+        var isCustomer = recipientType === 'customer';
+        $('#qMailRecipientToggle .q-mail-recipient-type').removeClass('is-active');
+        $('#qMailRecipientToggle .q-mail-recipient-type[data-recipient-type="' + recipientType + '"]').addClass('is-active');
+        $('#qSupplierMailCreateBtnText').text(isCustomer ? 'Create New Customer' : 'Create New Supplier');
+        $('#qSupplierMailCustomerSearchWrap').toggleClass('d-none', !isCustomer);
+        $('#qSupplierMailCustomEmail').attr('placeholder', isCustomer ? 'Type customer email address' : 'Type email address');
+        if (!selectedSuppliers.length) {
+            $('#qSupplierMailToTriggerText').text(isCustomer ? 'Select customer' : 'Select recipients');
+        }
+    }
+
+    function rememberActiveRecipients() {
+        if (recipientType === 'customer') {
+            customerRecipientBucket = selectedSuppliers.slice();
+        } else {
+            supplierRecipientBucket = selectedSuppliers.slice();
+        }
+    }
+
+    function setRecipientType(nextType, options) {
+        options = options || {};
+        nextType = nextType === 'customer' ? 'customer' : 'supplier';
+        if (!options.force) {
+            rememberActiveRecipients();
+        }
+        recipientType = nextType;
+        selectedSuppliers = (recipientType === 'customer' ? customerRecipientBucket : supplierRecipientBucket).slice();
+        updateRecipientTypeUi();
+        renderRecipientBadges();
+        renderSupplierMenu();
+        if (recipientType === 'customer') {
+            loadCustomersForMail(String($('#qSupplierMailCustomerSearch').val() || ''));
+        } else if (!options.skipSupplierLoad) {
+            loadSuppliersForDestination(currentDestination(), { preserveSelection: true });
+        }
+    }
+
+    function customerFromLead(row) {
+        row = row || {};
+        return {
+            id: String(row.lead_id || row.id || ''),
+            name: String(row.guest_name || row.customer_name || row.name || '').trim(),
+            email: String(row.email || row.customer_email || '').trim(),
+            mobile: String(row.mobile_no || row.customer_phone || '').trim()
+        };
+    }
+
+    function renderCustomerMenu() {
+        supplierList = customerList.slice();
+        renderSupplierMenu();
+    }
+
+    function loadCustomersForMail(query) {
+        query = String(query || '').trim();
+        var seed = [];
+        if (currentMailCustomer && (currentMailCustomer.email || currentMailCustomer.name)) {
+            seed.push(currentMailCustomer);
+        }
+        customerRecipientBucket.forEach(function (item) {
+            seed.push(item);
+        });
+        selectedSuppliers.forEach(function (item) {
+            seed.push(item);
+        });
+
+        var applySeed = function (rows) {
+            var seen = {};
+            customerList = [];
+            (rows || []).concat(seed).forEach(function (row) {
+                var customer = customerFromLead(row);
+                var key = (customer.email || customer.id || customer.name).toLowerCase();
+                if (!key || seen[key]) {
+                    return;
+                }
+                seen[key] = true;
+                customerList.push(customer);
+            });
+            renderCustomerMenu();
+        };
+
+        if (query.length < 2) {
+            applySeed([]);
+            return;
+        }
+
+        $('#qSupplierMailToMenuList').html(
+            '<div class="text-muted small px-3 py-2"><i class="fas fa-spinner fa-spin mr-1"></i>Searching customers…</div>'
+        );
+        $.ajax({
+            url: 'crm/ajax/search_leads_for_quotation.php',
+            type: 'GET',
+            dataType: 'json',
+            data: { q: query, limit: 10 },
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        }).done(function (res) {
+            applySeed(res && Array.isArray(res.data) ? res.data : []);
+        }).fail(function () {
+            applySeed([]);
+        });
+    }
+
+    function openCreateCustomerModal() {
+        var name = currentMailCustomer && currentMailCustomer.name
+            ? currentMailCustomer.name
+            : String($('input[name="guest_name"]').val() || '').trim();
+        var email = currentMailCustomer && currentMailCustomer.email ? currentMailCustomer.email : '';
+        $('#qCustomerCreateForm')[0].reset();
+        $('#qCcName').val(name);
+        $('#qCcEmail').val(email);
+        $('#qCustomerCreateModal').modal('show');
+    }
+
+    function saveNewCustomerRecipient() {
+        var name = String($('#qCcName').val() || '').trim();
+        var email = String($('#qCcEmail').val() || '').trim();
+        if (!name) {
+            alert('Customer name is required.');
+            return;
+        }
+        if (!isValidEmail(email)) {
+            alert('Please enter a valid customer email address.');
+            return;
+        }
+        var customer = {
+            id: '',
+            name: name,
+            email: email,
+            mobile: String($('#qCcMobile').val() || '').trim()
+        };
+        currentMailCustomer = customer;
+        customerList.unshift(customer);
+        addSelectedSupplier(customer);
+        $('#qCustomerCreateModal').modal('hide');
+        if ($('#qSupplierMailModal').hasClass('show')) {
+            $('body').addClass('modal-open');
+        }
+    }
+
     function loadSuppliersForDestination(destinationText, options) {
+        if (recipientType === 'customer') {
+            loadCustomersForMail(String($('#qSupplierMailCustomerSearch').val() || ''));
+            return;
+        }
         destinationText = String(destinationText || '').trim();
         $('#qSupplierMailSupplierEmpty').addClass('d-none');
         $('#qSupplierMailToMenuList').html(
@@ -948,11 +1099,124 @@
         next();
     }
 
+    function setInlineSendError(message) {
+        var $error = $('#qSupplierMailSendError');
+        message = String(message || '').trim();
+        if (!message) {
+            $error.addClass('d-none').text('');
+            return;
+        }
+        $error.removeClass('d-none').text(message);
+    }
+
+    function restoreInlineSendButton() {
+        isSending = false;
+        pendingSendPayload = null;
+        $('#qSupplierMailSendBtn').prop('disabled', false).text('Send');
+    }
+
+    function cleanupClosedMailModal() {
+        if ($('.modal.show').length) {
+            $('body').addClass('modal-open');
+            return;
+        }
+        $('.modal-backdrop').remove();
+        $('body').removeClass('modal-open').css({ paddingRight: '', overflow: '' });
+    }
+
+    function sendInlineSequentially(recipients) {
+        var index = 0;
+        var failedMessage = '';
+
+        function finishInlineSend() {
+            if (failedMessage) {
+                restoreInlineSendButton();
+                setInlineSendError(failedMessage);
+                return;
+            }
+            isSending = false;
+            pendingSendPayload = null;
+            if (window.qQuoteShareState) {
+                window.qQuoteShareState.mailSent = true;
+                window.qQuoteShareState.waitingMail = false;
+            }
+            $('#qSupplierMailModal').one('hidden.bs.modal.inlineSend', function () {
+                cleanupClosedMailModal();
+                if (typeof window.qCrmToast === 'function') {
+                    window.qCrmToast('Quotation sent successfully via email!', 'success', 3000);
+                }
+            });
+            $('#qSupplierMailModal').modal('hide');
+        }
+
+        function next() {
+            if (index >= recipients.length) {
+                finishInlineSend();
+                return;
+            }
+            var recipient = recipients[index];
+            index += 1;
+            sendOneEmail(recipient.email)
+                .done(function (res) {
+                    if (!(res && res.success) && !failedMessage) {
+                        failedMessage = (res && res.message) || 'Could not send the quotation email.';
+                    }
+                    next();
+                })
+                .fail(function (xhr) {
+                    if (!failedMessage) {
+                        failedMessage = (xhr.responseJSON && xhr.responseJSON.message)
+                            ? xhr.responseJSON.message
+                            : 'Could not send the quotation email. Please try again.';
+                    }
+                    next();
+                });
+        }
+
+        next();
+    }
+
+    function startBackgroundSend(recipients) {
+        var payload = captureSendPayload();
+        isSending = true;
+        setInlineSendError('');
+        if (window.qQuoteShareState) {
+            window.qQuoteShareState.mailSent = true;
+            window.qQuoteShareState.waitingMail = false;
+        }
+        $('#qSupplierMailModal').modal('hide');
+        cleanupClosedMailModal();
+        if (window.QMailQueue && typeof window.QMailQueue.enqueue === 'function') {
+            window.QMailQueue.enqueue({
+                recipients: recipients,
+                sender_id: payload.sender_id,
+                subject: payload.subject,
+                body: payload.body,
+                attachment: payload.attachment
+            });
+        } else if (typeof window.qCrmToast === 'function') {
+            window.qCrmToast('Failed to send quotation via email. Please try again.', 'error');
+        }
+        isSending = false;
+        pendingSendPayload = null;
+    }
+
     function startSendFlow(recipients) {
         pendingSendPayload = captureSendPayload();
-        skipComposeReset = true;
         isSending = true;
+        setInlineSendError('');
 
+        if (backgroundSendFlow || window.Q_MAIL_BACKGROUND_SEND === true) {
+            startBackgroundSend(recipients);
+            return;
+        }
+
+        if (inlineSendFlow) {
+            sendInlineSequentially(recipients);
+            return;
+        }
+
+        skipComposeReset = true;
         $('#qSupplierMailModal').one('hidden.bs.modal', function () {
             skipComposeReset = false;
             openStatusModal(recipients);
@@ -989,6 +1253,13 @@
     function resetForm() {
         isSending = false;
         selectedSuppliers = [];
+        supplierRecipientBucket = [];
+        customerRecipientBucket = [];
+        customerList = [];
+        recipientType = 'supplier';
+        currentMailCustomer = null;
+        $('#qSupplierMailCustomerSearch').val('');
+        updateRecipientTypeUi();
         supplierList = [];
         clearRecipientSendStatus();
         closeToMenu();
@@ -1011,6 +1282,8 @@
 
     var pendingComposeOptions = null;
     var useCustomCompose = false;
+    var inlineSendFlow = false;
+    var backgroundSendFlow = false;
 
     function textToMailHtml(text) {
         var lines = String(text || '').split(/\r\n|\r|\n/);
@@ -1061,13 +1334,57 @@
             renderRecipientBadges();
         }
 
+        if (options.attachmentFile && typeof DataTransfer === 'function') {
+            try {
+                var transfer = new DataTransfer();
+                transfer.items.add(options.attachmentFile);
+                var attachmentInput = document.getElementById('qSupplierMailAttachment');
+                if (attachmentInput) {
+                    attachmentInput.files = transfer.files;
+                    $('#qSupplierMailAttachLabel').text(options.attachmentFile.name || 'Quotation.pdf');
+                }
+            } catch (eAttach) { /* ignore */ }
+        } else if (options.attachmentName) {
+            $('#qSupplierMailAttachLabel').text(String(options.attachmentName));
+        }
+
         var dest = options.destination != null ? String(options.destination || '').trim() : currentDestination();
-        loadSuppliersForDestination(dest, { preserveSelection: true });
+        currentMailCustomer = options.customer && typeof options.customer === 'object'
+            ? customerFromLead(options.customer)
+            : null;
+        if (!currentMailCustomer) {
+            var formEmail = String($('input[name="email"]').val() || '').trim();
+            var formName = String($('input[name="guest_name"]').val() || '').trim();
+            if (formEmail || formName) {
+                currentMailCustomer = { id: '', name: formName, email: formEmail, mobile: String($('input[name="mobile_no"]').val() || '').trim() };
+            }
+        }
+        supplierRecipientBucket = [];
+        customerRecipientBucket = recipientType === 'customer' ? selectedSuppliers.slice() : [];
+        if (recipientType === 'customer' && !customerRecipientBucket.length && currentMailCustomer && isValidEmail(currentMailCustomer.email)) {
+            customerRecipientBucket = [{
+                id: currentMailCustomer.id || '',
+                name: currentMailCustomer.name || currentMailCustomer.email,
+                email: currentMailCustomer.email
+            }];
+            selectedSuppliers = customerRecipientBucket.slice();
+            renderRecipientBadges();
+        }
+        updateRecipientTypeUi();
+        if (recipientType === 'customer') {
+            loadCustomersForMail('');
+        } else {
+            loadSuppliersForDestination(dest, { preserveSelection: true });
+        }
     }
 
     function openModal(options) {
         options = options && typeof options === 'object' ? options : null;
         pendingComposeOptions = options;
+        recipientType = (options && options.recipientType === 'customer') ? 'customer' : 'supplier';
+        inlineSendFlow = !!(options && options.inlineSend);
+        backgroundSendFlow = !!(options && options.backgroundSend) || window.Q_MAIL_BACKGROUND_SEND === true;
+        setInlineSendError('');
         useCustomCompose = !!(options && (
             options.skipTemplate
             || options.bodyHtml != null
@@ -1120,7 +1437,34 @@
             $(document).on('change', '#qSupplierMailSender', updateSenderDisplay);
 
             $('#qSupplierMailCreateBtn').on('click', function () {
+                if (recipientType === 'customer') {
+                    openCreateCustomerModal();
+                    return;
+                }
                 openCreateSupplierModal();
+            });
+
+            $('#qCustomerCreateForm').on('submit', function (e) {
+                e.preventDefault();
+                saveNewCustomerRecipient();
+            });
+
+            $(document).on('click', '#qMailRecipientToggle .q-mail-recipient-type', function () {
+                if (isSending) {
+                    return;
+                }
+                setRecipientType(String($(this).data('recipient-type') || 'supplier'));
+            });
+
+            $('#qSupplierMailCustomerSearch').on('input', function () {
+                if (recipientType !== 'customer' || isSending) {
+                    return;
+                }
+                var query = String($(this).val() || '');
+                window.clearTimeout(customerSearchTimer);
+                customerSearchTimer = window.setTimeout(function () {
+                    loadCustomersForMail(query);
+                }, 220);
             });
 
             $('#qSupplierCreateForm').on('submit', function (e) {
@@ -1146,6 +1490,24 @@
                 }
             });
 
+            $('#qCustomerCreateModal').on('show.bs.modal', function () {
+                if ($('#qSupplierMailModal').hasClass('show')) {
+                    var zIndex = 1050 + ($('.modal:visible').length * 10);
+                    $(this).css('z-index', zIndex + 5);
+                    window.setTimeout(function () {
+                        $('.modal-backdrop').not('.modal-stack').last()
+                            .css('z-index', zIndex)
+                            .addClass('modal-stack');
+                    }, 0);
+                }
+            });
+
+            $('#qCustomerCreateModal').on('hidden.bs.modal', function () {
+                if ($('#qSupplierMailModal').hasClass('show')) {
+                    $('body').addClass('modal-open');
+                }
+            });
+
             $('#qSupplierMailToTrigger').on('click', function (e) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1160,10 +1522,17 @@
                     $(this).prop('checked', !$(this).prop('checked'));
                     return;
                 }
+                var pickedEmail = String($(this).data('supplier-email') || '').trim();
+                if ($(this).is(':checked') && recipientType === 'customer' && !isValidEmail(pickedEmail)) {
+                    $(this).prop('checked', false);
+                    alert('This customer has no email address. Type the email address and click Add.');
+                    $('#qSupplierMailCustomEmail').trigger('focus');
+                    return;
+                }
                 toggleSelectedSupplier({
                     id: String($(this).data('supplier-id') || ''),
                     name: String($(this).data('supplier-name') || ''),
-                    email: String($(this).data('supplier-email') || '')
+                    email: pickedEmail
                 }, $(this).is(':checked'));
             });
 
@@ -1211,7 +1580,9 @@
                     pendingComposeOptions = null;
                     return;
                 }
-                loadSuppliersForDestination(currentDestination());
+                if (recipientType !== 'customer') {
+                    loadSuppliersForDestination(currentDestination());
+                }
                 applySupplierMailTemplate();
             });
 
@@ -1234,7 +1605,17 @@
                 var recipients = getSelectedSuppliers();
 
                 if (!recipients.length) {
-                    alert('Please select at least one recipient.');
+                    alert(recipientType === 'customer'
+                        ? 'Please select or enter a customer email address.'
+                        : 'Please select at least one recipient.');
+                    return;
+                }
+
+                var invalidRecipient = recipients.some(function (recipient) {
+                    return !isValidEmail(recipient.email);
+                });
+                if (invalidRecipient) {
+                    alert('Please enter a valid recipient email address.');
                     return;
                 }
 
@@ -1247,13 +1628,26 @@
                     return;
                 }
 
-                $('#qSupplierMailSendBtn').prop('disabled', true).text('Sending...');
+                if (inlineSendFlow || backgroundSendFlow) {
+                    $('#qSupplierMailSendBtn').prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i>Sending....');
+                } else {
+                    $('#qSupplierMailSendBtn').prop('disabled', true).text('Sending...');
+                }
                 startSendFlow(recipients);
+            });
+
+            $('#qSupplierMailModal').on('hide.bs.modal', function (e) {
+                if (inlineSendFlow && isSending && !backgroundSendFlow && window.Q_MAIL_BACKGROUND_SEND !== true) {
+                    e.preventDefault();
+                }
             });
 
             $('#qSupplierMailModal').on('hidden.bs.modal', function () {
                 pendingComposeOptions = null;
                 useCustomCompose = false;
+                inlineSendFlow = false;
+                backgroundSendFlow = false;
+                setInlineSendError('');
                 if (skipComposeReset) {
                     return;
                 }

@@ -49,6 +49,8 @@ use PHPMailer\PHPMailer\Exception as MailException;
 $mail = new PHPMailer(true);
 try {
     mailApplySmtp($mail, $smtpCfg);
+    $mail->CharSet = 'UTF-8';
+    $mail->Encoding = PHPMailer::ENCODING_BASE64;
     $mail->addAddress($toAddr);
     if ($replyTo !== '') {
         $mail->addReplyTo($replyTo);

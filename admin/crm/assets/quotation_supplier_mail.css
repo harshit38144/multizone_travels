@@ -144,6 +144,38 @@
     margin-top: 0.15rem;
 }
 
+.q-mail-recipient-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    margin-top: 0.2rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background: #f8fafc;
+    flex: 0 0 auto;
+}
+
+.q-mail-recipient-type {
+    border: 0;
+    background: transparent;
+    color: #64748b;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0.38rem 0.62rem;
+    border-radius: 999px;
+}
+
+.q-mail-recipient-type.is-active {
+    background: #fff;
+    color: #0f172a;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.q-supplier-mail-customer-search {
+    padding: 0.45rem 0.55rem 0.2rem;
+}
+
 .q-supplier-mail-to-picker {
     position: relative;
     flex: 1;
@@ -683,6 +715,16 @@
 .q-supplier-mail-status-footer {
     border-top: 1px solid #e8eaed;
     padding: 0.65rem 1rem;
+}
+
+.q-supplier-mail-send-error {
+    margin: 0 1rem 0.35rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 8px;
+    background: #fef2f2;
+    color: #b91c1c;
+    font-size: 0.78rem;
+    font-weight: 600;
 }
 
 .q-supplier-mail-status-footer .btn-primary {

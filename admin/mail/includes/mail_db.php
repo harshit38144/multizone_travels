@@ -99,6 +99,28 @@ function mailEnsureTables(mysqli $conn): void
         UNIQUE KEY `uniq_smtp_master_email` (`from_email`),
         KEY `idx_smtp_master_active` (`is_active`, `display_order`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $conn->query("CREATE TABLE IF NOT EXISTS `mail_send_queue` (
+        `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `batch_id` VARCHAR(40) NOT NULL,
+        `request_key` VARCHAR(64) NOT NULL,
+        `admin_id` INT UNSIGNED NOT NULL,
+        `status` VARCHAR(20) NOT NULL DEFAULT 'queued',
+        `sender_id` INT UNSIGNED NOT NULL DEFAULT 0,
+        `to_email` VARCHAR(255) NOT NULL,
+        `subject` VARCHAR(500) NOT NULL,
+        `body` MEDIUMTEXT NOT NULL,
+        `attachment_path` VARCHAR(500) DEFAULT NULL,
+        `attachment_name` VARCHAR(255) DEFAULT NULL,
+        `error_message` VARCHAR(500) DEFAULT NULL,
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `updated_at` DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+        `sent_at` DATETIME DEFAULT NULL,
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `uniq_mail_queue_request` (`admin_id`, `request_key`, `to_email`),
+        KEY `idx_mail_queue_batch` (`admin_id`, `batch_id`),
+        KEY `idx_mail_queue_status` (`status`, `updated_at`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
 function mailGetAdminId(): int

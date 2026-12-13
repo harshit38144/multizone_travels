@@ -41,6 +41,7 @@ if ($adminFooterPage === 'dashboard.php') :
 <link rel="stylesheet" href="custom/theme-force.css">
 <!-- Custom JS -->
 <script src="custom/custom-js.js?v=4"></script>
+<script src="mail/assets/mail_queue_status.js?v=2"></script>
 <script src="custom/theme.js"></script>
 <?php
 if (!function_exists('mz_is_tab_shell')) {

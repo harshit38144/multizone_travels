@@ -148,6 +148,8 @@ try {
 
     $leadIdPost = max(0, (int) ($_POST['lead_id'] ?? 0));
     $editFromVersion = max(0, (int) ($_POST['edit_from_version'] ?? 0));
+    $versionAction = strtolower(trim((string) ($_POST['version_action'] ?? '')));
+    $updateCurrentVersion = $versionAction === 'current';
 
     // Autosave keeps the existing status (never demotes published → draft, never publishes).
     $newStatus = ($isDraftSave || $isAutosave) ? 'draft' : 'published';
@@ -280,7 +282,7 @@ try {
         }
 
         $wasDraft = $currentStatus === 'draft';
-        $shouldArchive = !$isDraftSave && !$isAutosave && !$wasDraft;
+        $shouldArchive = !$isDraftSave && !$isAutosave && !$wasDraft && !$updateCurrentVersion;
         $useTxn = !$isAutosave && !$isDraftSave;
         if ($useTxn) {
             $conn->begin_transaction();
@@ -288,7 +290,19 @@ try {
 
         try {
             if ($shouldArchive) {
-                crmQuotationArchiveCurrentVersion($conn, $id);
+                $alreadyArchived = false;
+                $archCheck = $conn->prepare('SELECT `id` FROM `crm_quotation_versions` WHERE `quotation_id` = ? AND `version` = ? LIMIT 1');
+                if ($archCheck) {
+                    $archCheck->bind_param('ii', $id, $currentVersionBeforeSave);
+                    if ($archCheck->execute()) {
+                        $archRes = $archCheck->get_result();
+                        $alreadyArchived = $archRes && $archRes->fetch_assoc();
+                    }
+                    $archCheck->close();
+                }
+                if (!$alreadyArchived) {
+                    crmQuotationArchiveCurrentVersion($conn, $id);
+                }
             }
 
             $versionSql = $shouldArchive ? ', `version` = `version` + 1' : '';

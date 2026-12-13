@@ -51,12 +51,20 @@ $qMailFromInitial = htmlspecialchars(strtoupper(substr($qMailFromName, 0, 1)), E
                     <div class="q-supplier-mail-from-field q-supplier-mail-to-field">
                         <div class="q-supplier-mail-from-row q-supplier-mail-to-main-row">
                             <span class="q-supplier-mail-from-label">To:</span>
+                            <div class="q-mail-recipient-toggle" id="qMailRecipientToggle" role="group" aria-label="Recipient type">
+                                <button type="button" class="q-mail-recipient-type" data-recipient-type="customer">Customer</button>
+                                <button type="button" class="q-mail-recipient-type is-active" data-recipient-type="supplier">Supplier</button>
+                            </div>
                             <div class="q-supplier-mail-to-picker" id="qSupplierMailToPicker">
                                 <button type="button" class="q-supplier-mail-to-trigger" id="qSupplierMailToTrigger" aria-haspopup="listbox" aria-expanded="false">
                                     <span class="q-supplier-mail-to-trigger-text" id="qSupplierMailToTriggerText">Select recipients</span>
                                     <i class="fas fa-chevron-down q-supplier-mail-to-trigger-icon"></i>
                                 </button>
                                 <div class="q-supplier-mail-to-menu" id="qSupplierMailToMenu" style="display:none;">
+                                    <div class="q-supplier-mail-customer-search d-none" id="qSupplierMailCustomerSearchWrap">
+                                        <input type="search" class="form-control form-control-sm" id="qSupplierMailCustomerSearch"
+                                               placeholder="Search customer name, mobile, or email" autocomplete="off">
+                                    </div>
                                     <div class="q-supplier-mail-to-menu-list" id="qSupplierMailToMenuList"></div>
                                     <div class="q-supplier-mail-to-custom">
                                         <input type="email" class="form-control form-control-sm" id="qSupplierMailCustomEmail"
@@ -69,7 +77,7 @@ $qMailFromInitial = htmlspecialchars(strtoupper(substr($qMailFromName, 0, 1)), E
                                 </div>
                             </div>
                             <button type="button" class="btn btn-sm btn-outline-primary q-supplier-mail-create-btn" id="qSupplierMailCreateBtn">
-                                <i class="fas fa-plus mr-1"></i> Create New Supplier
+                                <i class="fas fa-plus mr-1"></i> <span id="qSupplierMailCreateBtnText">Create New Supplier</span>
                             </button>
                         </div>
                         <div class="q-supplier-mail-recipient-badges" id="qSupplierMailRecipientBadges"></div>
@@ -88,6 +96,7 @@ $qMailFromInitial = htmlspecialchars(strtoupper(substr($qMailFromName, 0, 1)), E
                         <textarea name="body" id="qSupplierMailBody" placeholder="Compose email"></textarea>
                     </div>
                 </div>
+                <div class="q-supplier-mail-send-error d-none" id="qSupplierMailSendError" role="alert"></div>
                 <div class="modal-footer q-supplier-mail-footer">
                     <div class="q-gmail-compose-bar">
                         <button type="submit" class="btn q-gmail-send-btn" id="qSupplierMailSendBtn">Send</button>
@@ -129,6 +138,41 @@ $qMailFromInitial = htmlspecialchars(strtoupper(substr($qMailFromName, 0, 1)), E
             <div class="modal-footer q-supplier-mail-status-footer">
                 <button type="button" class="btn btn-primary d-none" id="qSupplierMailStatusCloseBtn" data-dismiss="modal">Close</button>
             </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="qCustomerCreateModal" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content q-supplier-create-modal">
+            <div class="modal-header py-2">
+                <h5 class="modal-title mb-0">Create New Customer</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <form id="qCustomerCreateForm">
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>Customer Name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="qCcName" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Email <span class="text-danger">*</span></label>
+                        <input type="email" class="form-control" id="qCcEmail" required>
+                    </div>
+                    <div class="form-group mb-0">
+                        <label>Mobile</label>
+                        <input type="text" class="form-control" id="qCcMobile">
+                    </div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success" id="qCcSaveBtn">
+                        <i class="fas fa-plus mr-1"></i> Add Customer
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 </div>

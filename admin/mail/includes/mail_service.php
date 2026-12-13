@@ -181,6 +181,8 @@ function mailSend(array $smtpCfg, string $to, string $subject, string $htmlBody,
     $mail = new PHPMailer(true);
     try {
         mailApplySmtp($mail, $smtpCfg);
+        $mail->CharSet = 'UTF-8';
+        $mail->Encoding = PHPMailer::ENCODING_BASE64;
         $mail->addAddress($to);
         if (!empty($opts['cc'])) {
             foreach ((array) $opts['cc'] as $cc) {

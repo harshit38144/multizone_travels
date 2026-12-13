@@ -249,6 +249,7 @@ $qPreviewMeta = [
     'expert_name' => 'Raju Gupta',
     'expert_title' => 'Holiday Expert',
     'expert_photo' => 'img/holiday-expert.png',
+    'company_name' => 'Multi Zone Travels',
     'phone' => '+91 9709400140',
     'phone_alt' => '+91 9709100140',
     'email' => 'info@multizonetravels.com',
@@ -264,6 +265,22 @@ $qPreviewMeta = [
     ],
     'quotation_uid' => (string) ($quotation['quotation_uid'] ?? ($prefill['quotation_uid'] ?? '')),
 ];
+
+$qSettingsRes = @$conn->query('SELECT `site_title`, `footer_phone`, `whatsapp_phone` FROM `site_settings` WHERE `id` = 1 LIMIT 1');
+if ($qSettingsRes && ($qSettingsRow = $qSettingsRes->fetch_assoc())) {
+    $qSiteTitle = trim((string) ($qSettingsRow['site_title'] ?? ''));
+    if ($qSiteTitle !== '') {
+        $qPreviewMeta['company_name'] = $qSiteTitle;
+    }
+    $qFooterPhone = trim((string) ($qSettingsRow['footer_phone'] ?? ''));
+    if ($qFooterPhone !== '') {
+        $qPreviewMeta['footer_phone'] = $qFooterPhone;
+    }
+    $qWhatsappPhone = trim((string) ($qSettingsRow['whatsapp_phone'] ?? ''));
+    if ($qWhatsappPhone !== '') {
+        $qPreviewMeta['whatsapp_phone'] = $qWhatsappPhone;
+    }
+}
 
 $qWizardSteps = [
     ['id' => 1, 'label' => 'Guest & Tour', 'color' => '#e11d2e', 'icon' => 'fas fa-user'],
@@ -1115,6 +1132,38 @@ $qWizardSteps = [
             margin-top: 0.15rem;
         }
 
+        .q-mail-recipient-toggle {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px;
+            margin-top: 0.2rem;
+            border: 1px solid #e2e8f0;
+            border-radius: 999px;
+            background: #f8fafc;
+            flex: 0 0 auto;
+        }
+
+        .q-mail-recipient-type {
+            border: 0;
+            background: transparent;
+            color: #64748b;
+            font-size: 0.72rem;
+            font-weight: 700;
+            line-height: 1;
+            padding: 0.38rem 0.62rem;
+            border-radius: 999px;
+        }
+
+        .q-mail-recipient-type.is-active {
+            background: #fff;
+            color: #0f172a;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+        }
+
+        .q-supplier-mail-customer-search {
+            padding: 0.45rem 0.55rem 0.2rem;
+        }
+
         .q-supplier-mail-to-picker {
             position: relative;
             flex: 1;
@@ -1654,6 +1703,16 @@ $qWizardSteps = [
         .q-supplier-mail-status-footer {
             border-top: 1px solid #e8eaed;
             padding: 0.65rem 1rem;
+        }
+
+        .q-supplier-mail-send-error {
+            margin: 0 1rem 0.35rem;
+            padding: 0.45rem 0.65rem;
+            border-radius: 8px;
+            background: #fef2f2;
+            color: #b91c1c;
+            font-size: 0.78rem;
+            font-weight: 600;
         }
 
         .q-supplier-mail-status-footer .btn-primary {
@@ -3765,6 +3824,249 @@ $qWizardSteps = [
         #qCrmConfirmModal.q-crm-confirm-modal.show,
         #qAiItineraryConfirmModal.q-ai-itin-confirm-modal.show {
             display: flex !important;
+        }
+
+        #qQuoteShareModal.q-quote-share-modal {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 1rem !important;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1120;
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
+        #qQuoteShareModal.q-quote-share-modal.show {
+            display: flex !important;
+        }
+        #qQuoteShareModal .modal-dialog {
+            max-width: 448px;
+            width: calc(100% - 1.5rem);
+            margin: 0 auto;
+            transform: none !important;
+        }
+        #qQuoteShareModal .modal-content {
+            border: 0;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 18px 42px rgba(15, 23, 42, 0.2), 0 3px 10px rgba(15, 23, 42, 0.08);
+            animation: qQuoteShareIn 0.28s ease;
+        }
+        @keyframes qQuoteShareIn {
+            from { opacity: 0; transform: translateY(12px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        #qQuoteShareModal .q-quote-share-body {
+            padding: 1.05rem 1.05rem 0.15rem;
+            text-align: center;
+        }
+        #qQuoteShareModal .q-quote-share-icon {
+            width: 44px;
+            height: 44px;
+            margin: 0 auto 0.55rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #ecfdf3;
+            color: #16a34a;
+            font-size: 1.2rem;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 6px 14px rgba(22, 163, 74, 0.14);
+        }
+        #qQuoteShareModal .q-quote-share-title {
+            margin: 0 0 0.4rem;
+            color: #0f172a;
+            font-size: 1.02rem;
+            font-weight: 800;
+        }
+        #qQuoteShareModal .q-quote-share-meta {
+            display: flex;
+            justify-content: center;
+            gap: 0.35rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.45rem;
+        }
+        #qQuoteShareModal .q-quote-share-chip {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.12rem 0.5rem;
+            border-radius: 999px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            color: #334155;
+            font-size: 0.7rem;
+            font-weight: 700;
+        }
+        #qQuoteShareModal .q-quote-share-msg {
+            margin: 0;
+            color: #64748b;
+            font-size: 0.8rem;
+            line-height: 1.4;
+        }
+        #qQuoteShareModal .q-quote-share-status {
+            margin: 0.4rem 0 0;
+            font-size: 0.72rem;
+            color: #64748b;
+            line-height: 1.35;
+        }
+        #qQuoteShareModal .q-quote-share-status.is-error { color: #dc2626; }
+        #qQuoteShareModal .modal-footer {
+            border: 0;
+            padding: 0.7rem 0.85rem 0.85rem;
+            display: flex;
+            flex-direction: row;
+            flex-wrap: nowrap;
+            align-items: stretch;
+            gap: 0.4rem;
+            justify-content: stretch;
+        }
+        #qQuoteShareModal .modal-footer > .q-quote-share-btn {
+            margin: 0;
+        }
+        #qQuoteShareModal .q-quote-share-btn {
+            flex: 1 1 0;
+            min-width: 0;
+            width: auto;
+            height: 32px;
+            padding: 0 0.35rem;
+            border-radius: 8px;
+            border: 0;
+            font-size: 0.7rem;
+            font-weight: 700;
+            line-height: 1;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.28rem;
+        }
+        #qQuoteShareModal .q-quote-share-btn i {
+            font-size: 0.78rem;
+            line-height: 1;
+        }
+        #qQuoteShareModal .q-quote-share-btn:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+        #qQuoteShareModal .q-quote-share-btn.is-wa {
+            background: #16a34a;
+            color: #fff;
+            box-shadow: 0 5px 12px rgba(22, 163, 74, 0.2);
+        }
+        #qQuoteShareModal .q-quote-share-btn.is-mail {
+            background: #2563eb;
+            color: #fff;
+            box-shadow: 0 5px 12px rgba(37, 99, 235, 0.18);
+        }
+        #qQuoteShareModal .q-quote-share-btn.is-close {
+            background: #f1f5f9;
+            color: #334155;
+            border: 1px solid #e2e8f0;
+        }
+        @media (max-width: 575.98px) {
+            #qQuoteShareModal .modal-dialog { width: calc(100% - 1rem); }
+            #qQuoteShareModal .q-quote-share-title { font-size: 0.96rem; }
+            #qQuoteShareModal .modal-footer { padding-left: 0.7rem; padding-right: 0.7rem; }
+            #qQuoteShareModal .q-quote-share-btn { font-size: 0.66rem; padding: 0 0.25rem; }
+        }
+
+        #qQuoteVersionModal.q-quote-version-modal {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 1rem !important;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1110;
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
+        #qQuoteVersionModal.q-quote-version-modal.show {
+            display: flex !important;
+        }
+        #qQuoteVersionModal .modal-dialog {
+            max-width: 420px;
+            width: calc(100% - 1.5rem);
+            margin: 0 auto;
+            transform: none !important;
+        }
+        #qQuoteVersionModal .modal-content {
+            border: 0;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 18px 42px rgba(15, 23, 42, 0.2), 0 3px 10px rgba(15, 23, 42, 0.08);
+            animation: qQuoteShareIn 0.28s ease;
+        }
+        #qQuoteVersionModal .modal-body {
+            padding: 1.15rem 1.15rem 0.35rem;
+            text-align: center;
+        }
+        #qQuoteVersionModal .q-quote-version-icon {
+            width: 44px;
+            height: 44px;
+            margin: 0 auto 0.55rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #eff6ff;
+            color: #2563eb;
+            font-size: 1.1rem;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 6px 14px rgba(37, 99, 235, 0.12);
+        }
+        #qQuoteVersionModal .q-quote-version-title {
+            margin: 0 0 0.4rem;
+            color: #0f172a;
+            font-size: 1.02rem;
+            font-weight: 800;
+        }
+        #qQuoteVersionModal .q-quote-version-msg {
+            margin: 0;
+            color: #64748b;
+            font-size: 0.8rem;
+            line-height: 1.45;
+        }
+        #qQuoteVersionModal .modal-footer {
+            border: 0;
+            padding: 0.75rem 0.85rem 0.9rem;
+            display: flex;
+            flex-direction: row;
+            gap: 0.4rem;
+            justify-content: stretch;
+        }
+        #qQuoteVersionModal .q-quote-version-btn {
+            flex: 1 1 0;
+            min-width: 0;
+            height: 34px;
+            margin: 0;
+            padding: 0 0.4rem;
+            border-radius: 8px;
+            border: 0;
+            font-size: 0.7rem;
+            font-weight: 700;
+            line-height: 1.15;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #qQuoteVersionModal .q-quote-version-btn.is-new {
+            background: #2563eb;
+            color: #fff;
+            box-shadow: 0 5px 12px rgba(37, 99, 235, 0.18);
+        }
+        #qQuoteVersionModal .q-quote-version-btn.is-current {
+            background: #f1f5f9;
+            color: #334155;
+            border: 1px solid #e2e8f0;
         }
 
         .q-crm-confirm-modal .modal-dialog,
@@ -7063,7 +7365,7 @@ $qWizardSteps = [
 
         #qWizardSection3 .q-hotel-table-head {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) var(--q-commercial-col);
+            grid-template-columns: 32px minmax(0, 1fr) var(--q-commercial-col);
             gap: 0;
             margin: 0 0 0.55rem;
             border: 1px solid #e8ecf1;
@@ -7191,8 +7493,20 @@ $qWizardSteps = [
         }
 
         #qWizardSection3 .q-hotel-row:focus-within,
-        #qWizardSection3 .q-hotel-row:has(.q-hotel-menu:not([style*="display: none"]):not([style*="display:none"])) {
-            z-index: 40;
+        #qWizardSection3 .q-hotel-row:has(.q-hotel-menu:not([style*="display: none"]):not([style*="display:none"])),
+        #qWizardSection3 .q-hotel-row.is-hotel-menu-open {
+            z-index: 80 !important;
+            overflow: visible;
+        }
+
+        #qWizardSection3 .q-hotel-row.is-hotel-menu-open .q-hotel-fields,
+        #qWizardSection3 .q-hotel-row.is-hotel-menu-open .q-hotel-accom,
+        #qWizardSection3 .q-hotel-row.is-hotel-menu-open .q-hotel-field-meal {
+            overflow: visible;
+        }
+
+        #qWizardSection3 .q-hotel-row.is-hotel-menu-open .q-hotel-field-meal {
+            z-index: 6;
         }
 
         /* Hotel supplier = same Select2 control as Flight / Train (.q-ft-col-supplier) */
@@ -7222,9 +7536,91 @@ $qWizardSteps = [
             margin: 0 !important;
         }
 
+        #qWizardSection3 .q-hotel-drag-spacer {
+            width: 28px;
+            height: 28px;
+        }
+
+        #qWizardSection3 .q-hotel-drag-handle {
+            flex: 0 0 auto;
+            width: 28px;
+            height: 28px;
+            margin-top: 1px;
+            padding: 0;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            background: #fff;
+            color: #94a3b8;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: grab;
+            line-height: 1;
+            font-size: 0.82rem;
+            transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #qWizardSection3 .q-hotel-drag-handle:hover:not(.is-disabled):not(:disabled) {
+            color: #e11d2e;
+            border-color: #fecaca;
+            background: #fff7f7;
+            box-shadow: 0 1px 2px rgba(225, 29, 46, 0.08);
+        }
+
+        #qWizardSection3 .q-hotel-drag-handle:active:not(.is-disabled):not(:disabled) {
+            cursor: grabbing;
+            color: #be123c;
+            background: #fff1f2;
+        }
+
+        #qWizardSection3 .q-hotel-drag-handle.is-disabled,
+        #qWizardSection3 .q-hotel-drag-handle:disabled {
+            opacity: 0.4;
+            cursor: default;
+            pointer-events: none;
+            box-shadow: none;
+        }
+
+        #qWizardSection3 .q-hotel-row.is-dragging,
+        #qWizardSection3 .q-hotel-row.ui-sortable-helper {
+            z-index: 40;
+            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+            background: #fff !important;
+            border-radius: 10px;
+            transform: none !important;
+            box-sizing: border-box !important;
+            overflow: hidden;
+        }
+
+        #qWizardSection3 .q-hotel-row-placeholder {
+            border: 1.5px dashed #fca5a5;
+            border-radius: 10px;
+            background: rgba(254, 226, 226, 0.55);
+            min-height: 32px;
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+            visibility: visible !important;
+            margin: 0 !important;
+        }
+
+        #qWizardSection3 .q-hotel-rows.is-sortable > .q-hotel-row {
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
+            transition: box-shadow 0.15s ease, background-color 0.15s ease;
+        }
+
+        #qWizardSection3 .q-hotel-rows.is-sorting > .q-hotel-row:not(.ui-sortable-helper):not(.is-dragging) {
+            transition: transform 0.18s ease, box-shadow 0.15s ease;
+        }
+
         #qWizardSection3 .q-hotel-fields {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) var(--q-commercial-col);
+            grid-template-columns: 32px minmax(0, 1fr) var(--q-commercial-col);
             gap: 0;
             align-items: stretch;
         }
@@ -7579,7 +7975,11 @@ $qWizardSteps = [
         @media (max-width: 1200px) {
             #qWizardSection3 .q-hotel-table-head,
             #qWizardSection3 .q-hotel-fields {
-                grid-template-columns: 1fr;
+                grid-template-columns: 32px minmax(0, 1fr);
+            }
+            #qWizardSection3 .q-hotel-head-commercial,
+            #qWizardSection3 .q-hotel-commercial {
+                grid-column: 2;
             }
             #qWizardSection3 .q-hotel-head-accom {
                 border-right: 0;
@@ -7613,7 +8013,10 @@ $qWizardSteps = [
                 display: none;
             }
             #qWizardSection3 .q-hotel-fields {
-                grid-template-columns: 1fr;
+                grid-template-columns: 32px minmax(0, 1fr);
+            }
+            #qWizardSection3 .q-hotel-commercial {
+                grid-column: 2;
             }
             #qWizardSection3 .q-hotel-accom {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -7653,6 +8056,7 @@ $qWizardSteps = [
             width: max(280px, 100%);
             min-width: 280px;
             max-width: min(360px, 70vw);
+            z-index: 90;
         }
 
         .crm-quotation-gen .q-hotel-field-meal .q-hotel-menu-item .q-hotel-menu-sub {
@@ -18388,6 +18792,29 @@ $qWizardSteps = [
         [data-theme="dark"] .crm-quotation-gen .q-flight-swap,
         [data-theme="dark"] .crm-quotation-gen .q-flight-row-more,
         [data-theme="dark"] .crm-quotation-gen .q-flight-remove,
+        [data-theme="dark"] #qWizardSection3 .q-hotel-drag-handle {
+            background: var(--mz-theme-bg-elevated, #2a2e38) !important;
+            border-color: var(--q-border) !important;
+            color: var(--q-text) !important;
+        }
+
+        [data-theme="dark"] #qWizardSection3 .q-hotel-drag-handle:hover:not(.is-disabled):not(:disabled) {
+            color: #fda4af !important;
+            border-color: rgba(248, 113, 113, 0.45) !important;
+            background: rgba(248, 113, 113, 0.12) !important;
+        }
+
+        [data-theme="dark"] #qWizardSection3 .q-hotel-row.is-dragging,
+        [data-theme="dark"] #qWizardSection3 .q-hotel-row.ui-sortable-helper {
+            background: var(--mz-theme-bg-elevated, #2a2e38) !important;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35) !important;
+        }
+
+        [data-theme="dark"] #qWizardSection3 .q-hotel-row-placeholder {
+            border-color: rgba(248, 113, 113, 0.55) !important;
+            background: rgba(248, 113, 113, 0.12) !important;
+        }
+
         [data-theme="dark"] .crm-quotation-gen .q-flight-drag-handle {
             background: var(--mz-theme-bg-elevated, #2a2e38) !important;
             border-color: var(--q-border) !important;
@@ -20199,6 +20626,23 @@ $qWizardSteps = [
             </div>
         </div>
     </div>
+
+    <?php include __DIR__ . '/includes/quotation_share_modal.php'; ?>
+    <div class="modal fade q-quote-version-modal" id="qQuoteVersionModal" tabindex="-1" role="dialog" aria-labelledby="qQuoteVersionTitle" aria-hidden="true" data-backdrop="static" data-keyboard="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-body">
+                    <div class="q-quote-version-icon" aria-hidden="true"><i class="fas fa-code-branch"></i></div>
+                    <h5 class="q-quote-version-title" id="qQuoteVersionTitle">Update Quotation Version?</h5>
+                    <p class="q-quote-version-msg">Would you like to save these changes as a new quotation version or update the current version?</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="q-quote-version-btn is-new" id="qQuoteVersionNewBtn">Yes, Create New Version</button>
+                    <button type="button" class="q-quote-version-btn is-current" id="qQuoteVersionCurrentBtn">No, Update Current Version</button>
+                </div>
+            </div>
+        </div>
+    </div>
     <div id="qCrmToastWrap" aria-live="polite" aria-atomic="true"></div>
 
     <div id="qAiAutoGenOverlay" class="q-ai-auto-overlay" aria-live="polite" aria-busy="false" hidden>
@@ -20830,6 +21274,7 @@ $qWizardSteps = [
         $qAutoAiInclExclEnabled = ($editId <= 0);
         ?>
         var Q_AUTO_AI_INCL_EXCL_ENABLED = <?= $qAutoAiInclExclEnabled ? 'true' : 'false' ?>;
+        window.Q_MAIL_BACKGROUND_SEND = true;
         var Q_SUPPLIER_MAIL_TEMPLATE = <?= json_encode([
             'subject' => $qMailSubject,
             'body_html' => $qMailBodyHtml,
@@ -20839,10 +21284,10 @@ $qWizardSteps = [
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0/dist/js/select2.min.js"></script>
     <script src="crm/assets/vendor/html2pdf.bundle.min.js?v=1"></script>
     <script src="crm/assets/airport_timezones.js?v=3"></script>
-    <script src="crm/assets/quotation_generator.js?v=443"></script>
+    <script src="crm/assets/quotation_generator.js?v=457" charset="utf-8"></script>
     <script src="crm/assets/quotation_flight_search.js?v=41"></script>
     <script src="crm/assets/quotation_itinerary_images.js?v=9"></script>
-    <script src="crm/assets/quotation_supplier_mail.js?v=21"></script>
+    <script src="crm/assets/quotation_supplier_mail.js?v=26"></script>
     <script>
         $(function () {
             if (window.QSupplierMail) {

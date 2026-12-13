@@ -229,9 +229,9 @@
                                                             data-lead-letters="<?= htmlspecialchars($waLetters, ENT_QUOTES, 'UTF-8') ?>"
                                                             data-lead-dest="<?= htmlspecialchars($waDest, ENT_QUOTES, 'UTF-8') ?>"
                                                             data-lead-uid="<?= htmlspecialchars($waUid, ENT_QUOTES, 'UTF-8') ?>"
-                                                            title="WhatsApp chat"
-                                                            aria-label="Open WhatsApp chat">
-                                                            <i class="fab fa-whatsapp"></i>
+                                                            title="Message"
+                                                            aria-label="Message">
+                                                            <i class="far fa-comment-dots" aria-hidden="true"></i>
                                                         </button>
                                                         <?php if ($hasQuotationAction) {
                                                             $latestIsDraft = false;
@@ -305,26 +305,12 @@
                                                                     data-lead-id="<?= (int) $lead['id'] ?>">
                                                                     <i class="far fa-comment-dots mr-2 text-primary"></i> Message
                                                                 </button>
-                                                                <button type="button" class="dropdown-item js-lead-edit-btn" data-lead-id="<?= (int) $lead['id'] ?>">
-                                                                    <i class="fas fa-pen mr-2 text-muted"></i> Edit Lead
+                                                                <?php if ($hasSavedQuotation && $latestQuotationId > 0) { ?>
+                                                                <button type="button"
+                                                                    class="dropdown-item js-lead-send-quotation"
+                                                                    data-lead-id="<?= (int) $lead['id'] ?>">
+                                                                    <i class="fas fa-paper-plane mr-2 text-primary"></i> Send Quotation
                                                                 </button>
-                                                                <button type="button" class="dropdown-item js-lead-action-preview" data-lead-id="<?= (int) $lead['id'] ?>">
-                                                                    <i class="far fa-eye mr-2 text-muted"></i> Preview Lead
-                                                                </button>
-                                                                <?php if ($latestQuotationHref !== '') { ?>
-                                                                    <a class="dropdown-item js-open-quotation-tab" href="<?= htmlspecialchars($latestQuotationHref, ENT_QUOTES, 'UTF-8') ?>">
-                                                                        <i class="fas fa-edit mr-2 text-muted"></i> Edit Quotation
-                                                                    </a>
-                                                                    <?php if (in_array(($leadStage ?? ''), ['quoted', 'confirmed'], true)
-                                                                        && (($lead['latest_quotation_status'] ?? '') !== 'draft')
-                                                                        && $latestQuotationId > 0) { ?>
-                                                                    <button type="button"
-                                                                        class="dropdown-item js-lead-q-preview"
-                                                                        data-quotation-id="<?= $latestQuotationId ?>"
-                                                                        data-edit-href="<?= htmlspecialchars($latestQuotationHref, ENT_QUOTES, 'UTF-8') ?>">
-                                                                        <i class="far fa-file-alt mr-2 text-muted"></i> Preview Quotation
-                                                                    </button>
-                                                                    <?php } ?>
                                                                 <?php } ?>
                                                                 <button type="button" class="dropdown-item js-lead-action-duplicate" data-lead-id="<?= (int) $lead['id'] ?>">
                                                                     <i class="far fa-copy mr-2 text-muted"></i> Duplicate
