@@ -142,14 +142,41 @@
         })
       });
     } else if (id === 'mzCcSourceChart') {
-      new Chart(canvas, {
+      var sourceChart = new Chart(canvas, {
         type: 'doughnut',
         data: {
           labels: payload.sourceLabels || [],
           datasets: [{ data: payload.sourceValues || [], backgroundColor: ['#2563eb', '#0f766e', '#c2410c', '#6d28d9', '#c1121f', '#64748b', '#0891b2', '#ca8a04'], borderWidth: 0 }]
         },
-        options: { cutoutPercentage: 68, legend: { position: 'bottom', labels: { boxWidth: 10, fontSize: 11 } } }
+        options: {
+          responsive: true,
+          maintainAspectRatio: true,
+          aspectRatio: 1,
+          cutoutPercentage: 68,
+          legend: { display: false },
+          tooltips: {
+            callbacks: {
+              label: function (tooltipItem, data) {
+                var value = Number(data.datasets[0].data[tooltipItem.index] || 0);
+                var total = data.datasets[0].data.reduce(function (sum, item) { return sum + Number(item || 0); }, 0);
+                var pct = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0';
+                return data.labels[tooltipItem.index] + ': ' + value + ' (' + pct + '%)';
+              }
+            }
+          }
+        }
       });
+      var sourcePlot = canvas.closest('.mz-cc-source-plot');
+      if (sourcePlot && 'ResizeObserver' in window) {
+        var sourceTimer = 0;
+        var sourceObserver = new ResizeObserver(function () {
+          window.clearTimeout(sourceTimer);
+          sourceTimer = window.setTimeout(function () {
+            sourceChart.resize();
+          }, 60);
+        });
+        sourceObserver.observe(sourcePlot);
+      }
     } else if (id === 'mzCcScopeChart') {
       new Chart(canvas, {
         type: 'doughnut',

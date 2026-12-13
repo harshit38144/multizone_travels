@@ -144,7 +144,7 @@ $chartPayload = [
   <title>Organization Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?php include 'includes/header-links.php'; ?>
-  <link rel="stylesheet" href="assets/css/mz-command-center.css?v=4">
+  <link rel="stylesheet" href="assets/css/mz-command-center.css?v=5">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link rel="stylesheet" href="assets/css/upcoming-tours-map.css?v=8">
 </head>
@@ -385,8 +385,33 @@ $chartPayload = [
                 </div>
                 <?php if (!mzCcHasSeries($sourceValues)) { ?>
                   <div class="mz-cc-empty"><i class="fas fa-bullseye"></i><strong>No lead sources</strong><span>Source mix appears when leads include a source.</span></div>
-                <?php } else { ?>
-                  <div class="mz-cc-chart"><canvas id="mzCcSourceChart"></canvas><div class="mz-cc-chart-wait">Preparing chart</div></div>
+                <?php } else {
+                    $sourceTotal = array_sum($sourceValues);
+                    $sourceColors = ['#2563eb', '#0f766e', '#c2410c', '#6d28d9', '#c1121f', '#64748b', '#0891b2', '#ca8a04'];
+                ?>
+                  <div class="mz-cc-source">
+                    <div class="mz-cc-source-plot">
+                      <canvas id="mzCcSourceChart" width="280" height="280"></canvas>
+                      <div class="mz-cc-source-total">
+                        <strong><?= (int) $sourceTotal ?></strong>
+                        <span>Leads</span>
+                      </div>
+                    </div>
+                    <ul class="mz-cc-source-legend">
+                      <?php foreach ($sourceLabels as $sourceIndex => $sourceName) {
+                          $sourceCount = (int) ($sourceValues[$sourceIndex] ?? 0);
+                          $sourcePct = $sourceTotal > 0 ? number_format(($sourceCount / $sourceTotal) * 100, 1) : '0.0';
+                          $sourceColor = $sourceColors[$sourceIndex % count($sourceColors)];
+                      ?>
+                        <li>
+                          <span class="swatch" style="background:<?= mzCcEsc($sourceColor) ?>"></span>
+                          <span class="name"><?= mzCcEsc($sourceName) ?></span>
+                          <strong><?= $sourceCount ?></strong>
+                          <span class="pct"><?= mzCcEsc($sourcePct) ?>%</span>
+                        </li>
+                      <?php } ?>
+                    </ul>
+                  </div>
                 <?php } ?>
               </div>
             </div>
@@ -871,7 +896,7 @@ $chartPayload = [
   <script>
     window.MZ_CC_CHARTS = <?= json_encode($chartPayload, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
   </script>
-  <script src="assets/js/mz-command-center.js?v=3"></script>
+  <script src="assets/js/mz-command-center.js?v=4"></script>
 </div>
 </body>
 </html>
