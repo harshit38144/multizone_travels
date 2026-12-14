@@ -455,8 +455,8 @@ function crmAiCallGemini(string $prompt, string $model = 'gemini-3.5-flash-lite'
 function crmAiCallGeminiItinerary(string $prompt, int $totalDays = 5, int $timeoutSeconds = 20, ?array $models = null): array
 {
     $totalDays = max(1, min(21, $totalDays));
-    // ~100–140 tokens/day for a 60–65 word paragraph + title.
-    $maxTokens = min(3072, max(768, $totalDays * 140));
+    // ~120–180 tokens/day for a 40–45 word HTML description + title.
+    $maxTokens = min(4096, max(900, $totalDays * 180));
 
     return crmAiCallGemini(
         $prompt,
@@ -593,7 +593,331 @@ function crmAiSanitizeItineraryHtml(string $html): string
     return crmAiNormalizeItineraryDescriptionHtml($html);
 }
 
-function crmAiNormalizeItineraryDays(array $days, int $expectedDays, bool $preserveImages = false): array
+/**
+ * Keep full-itinerary descriptions as HTML paragraphs, with bold place names
+ * and a 40–45 word cap across the day.
+ */
+function crmAiNormalizeFullItineraryDescriptionHtml(string $html): string
+{
+    $html = trim($html);
+    if ($html === '') {
+        return '';
+    }
+
+    $html = preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $html) ?? $html;
+    $html = preg_replace('/__([^_]+)__/', '<strong>$1</strong>', $html) ?? $html;
+    $html = preg_replace('/<\s*b\b[^>]*>/i', '<strong>', $html) ?? $html;
+    $html = preg_replace('/<\s*\/\s*b\s*>/i', '</strong>', $html) ?? $html;
+    $html = preg_replace('/<strong>\s*<\/strong>/i', '', $html) ?? $html;
+
+    if (preg_match_all('/<li\b[^>]*>(.*?)<\/li>/is', $html, $listMatch) && !empty($listMatch[1])) {
+        $items = [];
+        foreach ($listMatch[1] as $li) {
+            $part = trim(strip_tags((string) $li, '<strong><em><b><i>'));
+            $part = trim(preg_replace('/\s+/', ' ', $part) ?? $part);
+            if ($part !== '') {
+                $items[] = $part;
+            }
+        }
+        if ($items) {
+            $html = count($items) > 1
+                ? '<p>' . implode('</p><p>', array_slice($items, 0, 2)) . '</p>'
+                : '<p>' . $items[0] . '</p>';
+        }
+    }
+
+    $html = strip_tags($html, '<p><br><strong><em><b><i>');
+    $html = preg_replace('/<\s*br\s*\/?\s*>\s*<\s*br\s*\/?\s*>/i', '</p><p>', $html) ?? $html;
+    $html = preg_replace('/<\s*br\s*\/?\s*>/i', ' ', $html) ?? $html;
+
+    $paragraphs = [];
+    if (preg_match_all('/<p\b[^>]*>(.*?)<\/p>/is', $html, $paraMatch) && !empty($paraMatch[1])) {
+        foreach ($paraMatch[1] as $para) {
+            $paragraphs[] = (string) $para;
+        }
+    } else {
+        $paragraphs[] = $html;
+    }
+
+    $clean = [];
+    foreach ($paragraphs as $para) {
+        $para = trim(preg_replace('/\s+/', ' ', $para) ?? $para);
+        $plain = trim(html_entity_decode(strip_tags($para), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if ($plain === '') {
+            continue;
+        }
+        $clean[] = $para;
+        if (count($clean) >= 2) {
+            break;
+        }
+    }
+    if (!$clean) {
+        return '';
+    }
+
+    return crmAiTrimFullItineraryParagraphs($clean, 45);
+}
+
+/**
+ * @param list<string> $paragraphs
+ */
+function crmAiTrimFullItineraryParagraphs(array $paragraphs, int $maxWords = 45): string
+{
+    $maxWords = max(1, $maxWords);
+    $parts = [];
+    foreach ($paragraphs as $para) {
+        $plain = trim(html_entity_decode(strip_tags((string) $para), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $words = preg_split('/\s+/u', $plain, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $parts[] = [
+            'html' => (string) $para,
+            'plain' => $plain,
+            'words' => $words,
+        ];
+    }
+
+    $total = 0;
+    foreach ($parts as $part) {
+        $total += count($part['words']);
+    }
+
+    if ($total > $maxWords) {
+        $guard = 0;
+        while ($total > $maxWords && $guard < 80) {
+            $guard++;
+            $longest = 0;
+            foreach ($parts as $idx => $part) {
+                if (count($part['words']) > count($parts[$longest]['words'])) {
+                    $longest = $idx;
+                }
+            }
+            if (count($parts[$longest]['words']) <= 8) {
+                break;
+            }
+            array_pop($parts[$longest]['words']);
+            $parts[$longest]['plain'] = rtrim(implode(' ', $parts[$longest]['words']), '.,;:');
+            if ($parts[$longest]['plain'] !== '' && !preg_match('/[.!?]$/u', $parts[$longest]['plain'])) {
+                $parts[$longest]['plain'] .= '.';
+            }
+            $keptPhrases = [];
+            if (preg_match_all('/<strong>(.*?)<\/strong>/i', (string) $parts[$longest]['html'], $strongMatch)) {
+                $keptPhrases = $strongMatch[1];
+            }
+            $parts[$longest]['html'] = crmAiBoldItineraryPhrases($parts[$longest]['plain'], $keptPhrases);
+            $total--;
+        }
+    }
+
+    $html = '';
+    foreach ($parts as $part) {
+        $inner = trim((string) $part['html']);
+        if ($inner === '') {
+            continue;
+        }
+        $html .= '<p>' . $inner . '</p>';
+    }
+
+    return $html;
+}
+
+function crmAiBoldItineraryPhrases(string $text, array $phrases): string
+{
+    $safe = htmlspecialchars(trim($text), ENT_QUOTES, 'UTF-8');
+    $phrases = array_values(array_unique(array_filter(array_map(static function ($phrase) {
+        $phrase = trim(preg_replace('/\s+/', ' ', (string) $phrase) ?? '');
+        return strlen($phrase) >= 3 ? $phrase : '';
+    }, $phrases))));
+    usort($phrases, static function ($a, $b) {
+        return strlen($b) <=> strlen($a);
+    });
+    foreach ($phrases as $phrase) {
+        $quoted = preg_quote(htmlspecialchars($phrase, ENT_QUOTES, 'UTF-8'), '/');
+        $safe = preg_replace('/(?<![\w>])(' . $quoted . ')(?![\w<])/iu', '<strong>$1</strong>', $safe) ?? $safe;
+    }
+
+    return $safe;
+}
+
+/**
+ * Detect itinerary length from pasted or extracted day-wise content.
+ * Explicit day numbers and "N days" win over the quotation's current nights.
+ */
+function crmAiDetectItineraryDayCount(string $text): int
+{
+    $text = trim(str_replace(["\r\n", "\r"], "\n", $text));
+    if ($text === '') {
+        return 0;
+    }
+
+    $maxDay = 0;
+    if (preg_match_all('/\b(?:day|d)\s*0*(\d{1,2})\b/i', $text, $dayMatch)) {
+        foreach ($dayMatch[1] as $dayNo) {
+            $maxDay = max($maxDay, (int) $dayNo);
+        }
+    }
+
+    $explicitDays = 0;
+    if (preg_match('/\b(\d{1,2})\s*(?:days?|d)\b/i', $text, $daysMatch)) {
+        $explicitDays = (int) $daysMatch[1];
+    } elseif (preg_match('/\b(\d{1,2})\s*nights?\b/i', $text, $nightsMatch)) {
+        $explicitDays = ((int) $nightsMatch[1]) + 1;
+    }
+
+    $count = max($maxDay, $explicitDays);
+    if ($count < 1) {
+        return 0;
+    }
+
+    return min(21, $count);
+}
+
+function crmAiHeadingFromDayBlock(string $block, string $fallback): string
+{
+    $lines = preg_split('/\r\n|\n|\r/', $block) ?: [];
+    $line = '';
+    foreach ($lines as $candidate) {
+        $candidate = trim((string) $candidate);
+        if ($candidate !== '') {
+            $line = $candidate;
+            break;
+        }
+    }
+    $line = preg_replace('/^[|:\-\s]+/', '', $line) ?? $line;
+    $line = preg_replace('/^\d{1,2}\s+[A-Za-z]{3,9}(?:\s+\d{2,4})?\s*[|:\-–—]\s*/u', '', $line) ?? $line;
+    $line = trim($line, " \t|:-–—");
+    if ($line === '') {
+        return $fallback;
+    }
+    if (function_exists('mb_strtoupper') && $line === mb_strtoupper($line, 'UTF-8') && preg_match('/\p{L}/u', $line)) {
+        $line = mb_convert_case(mb_strtolower($line, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+    }
+    if (strlen($line) > 55) {
+        $cut = substr($line, 0, 55);
+        $space = strrpos($cut, ' ');
+        $line = rtrim($space !== false ? substr($cut, 0, $space) : $cut, '.,;:|-');
+    }
+
+    return $line !== '' ? $line : $fallback;
+}
+
+/**
+ * @return list<string>
+ */
+function crmAiSplitItineraryNotesByDay(string $notes, int $totalDays): array
+{
+    $notes = trim($notes);
+    $buckets = array_fill(0, max(1, $totalDays), '');
+    if ($notes === '' || $totalDays < 1) {
+        return $buckets;
+    }
+
+    if (!preg_match_all('/(?:^|\n)\s*(?:day|d)\s*0*(\d{1,2})\b[^\n]*/i', $notes, $matches, PREG_OFFSET_CAPTURE)) {
+        return $buckets;
+    }
+
+    $hits = [];
+    foreach ($matches[0] as $idx => $match) {
+        $dayNo = (int) ($matches[1][$idx][0] ?? 0);
+        if ($dayNo < 1 || $dayNo > $totalDays) {
+            continue;
+        }
+        $hits[] = [
+            'day' => $dayNo,
+            'offset' => (int) $match[1],
+        ];
+    }
+    if (count($hits) < 1) {
+        return $buckets;
+    }
+
+    usort($hits, static function ($a, $b) {
+        return $a['offset'] <=> $b['offset'];
+    });
+
+    $count = count($hits);
+    for ($i = 0; $i < $count; $i++) {
+        $start = $hits[$i]['offset'];
+        $end = ($i + 1 < $count) ? $hits[$i + 1]['offset'] : strlen($notes);
+        $chunk = trim(substr($notes, $start, max(0, $end - $start)));
+        $chunk = trim(preg_replace('/^\s*(?:day|d)\s*0*' . $hits[$i]['day'] . '\b[:.\-\s]*/i', '', $chunk) ?? $chunk);
+        if ($chunk !== '') {
+            $buckets[$hits[$i]['day'] - 1] = $chunk;
+        }
+    }
+
+    return $buckets;
+}
+
+/**
+ * @param list<string> $dayHeadings
+ * @return list<array{title:string,description:string,image:string}>
+ */
+function crmAiItineraryFromUserNotes(string $destination, int $totalDays, string $notes, array $dayHeadings): array
+{
+    $destShort = trim(explode(',', $destination)[0]);
+    if ($destShort === '') {
+        $destShort = $destination !== '' ? $destination : 'the destination';
+    }
+    $byDay = crmAiSplitItineraryNotesByDay($notes, $totalDays);
+    $hasDayBlocks = false;
+    foreach ($byDay as $block) {
+        if (trim((string) $block) !== '') {
+            $hasDayBlocks = true;
+            break;
+        }
+    }
+
+    $days = [];
+    for ($i = 0; $i < $totalDays; $i++) {
+        $heading = trim((string) ($dayHeadings[$i] ?? ''));
+        $source = trim((string) ($byDay[$i] ?? ''));
+        if ($source === '' && !$hasDayBlocks) {
+            $source = trim($notes);
+        }
+        if ($source === '') {
+            $source = $heading !== '' ? $heading : ('Leisure time in ' . $destShort);
+        }
+
+        $chunks = preg_split('/(?:\r\n|\n|\r)+|(?<=[.!?])\s+(?=[A-Z])/', $source) ?: [];
+        $chunks = array_values(array_filter(array_map(static function ($chunk) {
+            return trim(preg_replace('/\s+/', ' ', (string) $chunk) ?? '');
+        }, $chunks), static function ($chunk) {
+            return $chunk !== '';
+        }));
+        if (!$chunks) {
+            $chunks = [$source];
+        }
+        if (count($chunks) > 2) {
+            $chunks = [implode(' ', array_slice($chunks, 0, (int) ceil(count($chunks) / 2))), implode(' ', array_slice($chunks, (int) ceil(count($chunks) / 2)))];
+        }
+
+        $phrases = [];
+        if (preg_match_all('/\b([A-Z][\p{L}\']+(?:\s+[A-Z][\p{L}\']+){0,4})\b/u', $heading . ' ' . $source, $nameMatch)) {
+            $phrases = $nameMatch[1];
+        }
+        $paragraphs = [];
+        foreach ($chunks as $chunk) {
+            $paragraphs[] = crmAiBoldItineraryPhrases($chunk, $phrases);
+        }
+
+        $title = $heading;
+        if ($title === '') {
+            $fallback = $i === 0 ? ('Arrival in ' . $destShort) : (($i === $totalDays - 1 && $totalDays > 1) ? ('Departure from ' . $destShort) : ('Day ' . ($i + 1) . ' in ' . $destShort));
+            $title = $hasDayBlocks ? crmAiHeadingFromDayBlock($source, $fallback) : $fallback;
+        }
+
+        $days[] = [
+            'title' => $title,
+            'description' => crmAiNormalizeFullItineraryDescriptionHtml(implode('', array_map(static function ($para) {
+                return '<p>' . $para . '</p>';
+            }, $paragraphs))),
+            'image' => '',
+        ];
+    }
+
+    return $days;
+}
+
+function crmAiNormalizeItineraryDays(array $days, int $expectedDays, bool $preserveImages = false, bool $richDescriptions = false): array
 {
     $out = [];
     foreach ($days as $i => $day) {
@@ -601,7 +925,10 @@ function crmAiNormalizeItineraryDays(array $days, int $expectedDays, bool $prese
             continue;
         }
         $title = trim((string) ($day['title'] ?? ''));
-        $desc = crmAiNormalizeItineraryDescriptionHtml((string) ($day['description'] ?? ''));
+        $rawDesc = (string) ($day['description'] ?? '');
+        $desc = $richDescriptions
+            ? crmAiNormalizeFullItineraryDescriptionHtml($rawDesc)
+            : crmAiNormalizeItineraryDescriptionHtml($rawDesc);
         if ($title === '' && $desc === '') {
             continue;
         }
@@ -650,13 +977,17 @@ function crmAiBuildItineraryPrompt(
     array $dayHeadings = []
 ): string {
     $travelers = $adults . 'A' . ($children > 0 ? ('/' . $children . 'C') : '');
-    $notes = trim(preg_replace('/\s+/', ' ', $notes));
-    if (strlen($notes) > 500) {
-        $notes = substr($notes, 0, 500) . '…';
+    $notes = trim(str_replace(["\r\n", "\r"], "\n", $notes));
+    $notes = preg_replace("/[ \t]+/", ' ', $notes) ?? $notes;
+    $notes = preg_replace("/\n{3,}/", "\n\n", $notes) ?? $notes;
+    if (strlen($notes) > 12000) {
+        $cut = substr($notes, 0, 12000);
+        $breakAt = strrpos($cut, "\n");
+        $notes = ($breakAt !== false && $breakAt > 8000 ? substr($cut, 0, $breakAt) : $cut) . "\n…";
     }
     $contextBrief = trim($contextBrief);
-    if (strlen($contextBrief) > 700) {
-        $contextBrief = substr($contextBrief, 0, 700) . '…';
+    if (strlen($contextBrief) > 1600) {
+        $contextBrief = substr($contextBrief, 0, 1600) . '…';
     }
 
     // Compact prompt = lower latency / fewer output tokens.
@@ -669,37 +1000,61 @@ function crmAiBuildItineraryPrompt(
     if ($contextBrief !== '') {
         $prompt .= "Context: {$contextBrief}\n";
     }
-    if ($notes !== '') {
-        $prompt .= "Notes: {$notes}\n";
+    $hasNotes = $notes !== '';
+    if ($hasNotes) {
+        $prompt .= "EXTRA INSTRUCTIONS (primary itinerary source — read every line, do not ignore):\n{$notes}\n";
+        $prompt .= "Use these instructions as the main reference. Preserve meaning, activity order, and important details. "
+            . "If the instructions contain day-wise content (Day 1, Day 2, dated blocks, or separate sightseeing lists), map each block to that same day. "
+            . "Do not move activities to another day and do not invent unrelated sightseeing.\n";
     }
 
     $hasHeadings = false;
+    $missingHeadings = false;
     foreach ($dayHeadings as $heading) {
         if (trim((string) $heading) !== '') {
             $hasHeadings = true;
-            break;
+        } else {
+            $missingHeadings = true;
         }
     }
-    if ($hasHeadings) {
-        $prompt .= "Day headings (use EXACTLY as each day's title; do not rename/rephrase):\n";
+    if ($hasHeadings || $missingHeadings) {
+        $prompt .= "Day headings are optional. A provided heading must be used EXACTLY as that day's title. An empty heading must be replaced with a short suitable title.\n";
         for ($i = 0; $i < $totalDays; $i++) {
             $heading = trim((string) ($dayHeadings[$i] ?? ''));
-            if ($heading === '') {
-                $heading = 'Day ' . ($i + 1);
-            }
-            if (strlen($heading) > 80) {
+            if ($heading !== '' && strlen($heading) > 80) {
                 $heading = substr($heading, 0, 80) . '…';
             }
-            $prompt .= 'Day ' . ($i + 1) . ': ' . $heading . "\n";
+            if ($heading !== '') {
+                $prompt .= 'Day ' . ($i + 1) . ' heading (keep exactly): ' . $heading . "\n";
+            } else {
+                $prompt .= 'Day ' . ($i + 1) . " heading: empty — generate a suitable title"
+                    . ($hasNotes ? ' from that day\'s extra-instruction content' : ' from destination, duration, flights, hotels, and context')
+                    . ".\n";
+            }
         }
-        $prompt .= "Write ONE 60-65 word description paragraph per day based on that day's heading, destination, and context.\n";
-        $prompt .= "Schema: {\"days\":[{\"title\":\"EXACT heading\",\"description\":\"<p>One paragraph...</p>\"}]}\n";
-        $prompt .= "Rules: exactly {$totalDays} days; keep titles identical to the headings above; descriptions unique and relevant to {$destination}; no prices/brand hotels; no duplicate activities.\n";
-    } else {
-        $prompt .= "Schema: {\"days\":[{\"title\":\"...\",\"description\":\"<p>One paragraph...</p>\"}]}\n";
-        $prompt .= "Rules: exactly {$totalDays} days; day1 arrival+check-in; last day checkout+departure; middle days unique sightseeing for {$destination}; titles <50 chars; no prices/brand hotels; no duplicate activities.\n";
     }
-    $prompt .= crmAiItineraryParagraphRules() . "\n";
+    $prompt .= "Schema: {\"days\":[{\"title\":\"day title\",\"description\":\"<p>...</p>\"}]}\n";
+    $prompt .= "Rules: exactly {$totalDays} days; titles under 55 characters; descriptions unique and relevant to {$destination}; no prices/brand hotels; no duplicate activities.\n";
+    if ($hasNotes) {
+        $prompt .= "The extra instructions define the itinerary duration. Generate exactly {$totalDays} days. Do not keep the quotation's previous day count if the instructions contain a different number of days.\n";
+    }
+    if (!$hasHeadings && !$hasNotes) {
+        $prompt .= "No headings or extra instructions were provided. Build a complete itinerary from the destination, {$totalDays}-day duration, passenger count, flights, hotels, and quotation context. Day 1 is arrival and check-in. The last day is checkout and departure. Middle days use distinct sightseeing for {$destination}.\n";
+    } elseif ($hasNotes && $missingHeadings) {
+        $prompt .= "Where a heading is empty, extract the day title from the matching extra-instruction block, including lines such as DAY 01 | date – title. Keep activities from that same day block.\n";
+    } elseif ($hasHeadings && !$hasNotes) {
+        $prompt .= "Write each day's description from its heading, destination, duration, flights, hotels, and context.\n";
+    } elseif ($hasNotes) {
+        $prompt .= "Write each day from its heading when provided, and from the matching extra-instruction content for that day.\n";
+    }
+    $prompt .= "Writing rules: each day description must total 40-45 words across the whole day. "
+        . "Use professional, natural, engaging travel language. "
+        . "Wrap every sightseeing place, tourist attraction, and activity name in <strong> tags. Never output Markdown such as **bold**. "
+        . "If a day has two activities, write two separate <p> paragraphs in the same description, one activity per paragraph, and keep the combined word count at 40-45. "
+        . "If a day has one activity, use one <p> paragraph. "
+        . "Preserve the original meaning, activity sequence, and important information. "
+        . "No bullet points, numbered lists, subheadings, repetitive wording, or unnecessary introductions. "
+        . "Do not add unsupported sightseeing. Do not invent prices or hotel brand names.\n";
 
     return $prompt;
 }
@@ -938,8 +1293,13 @@ function crmAiSuggestItinerary(
     }
 
     $nights = max(0, $nights);
-    $totalDays = $nights + 1;
-    if ($totalDays < 1) {
+    $notes = trim(str_replace(["\r\n", "\r"], "\n", $notes));
+    $detectedDays = crmAiDetectItineraryDayCount($notes);
+    $totalDays = $detectedDays > 0 ? $detectedDays : ($nights + 1);
+    if ($detectedDays > 0) {
+        $nights = max(0, $totalDays - 1);
+    }
+    if ($totalDays < 2 && $nights < 1) {
         return ['ok' => false, 'error' => 'Set No of Nights (at least 1) on Guest & Tour step to generate days.'];
     }
     if ($totalDays > 21) {
@@ -953,11 +1313,23 @@ function crmAiSuggestItinerary(
 
     // Instant mode — no external API call (default for immediate results)
     if (!crmAiUseGemini()) {
+        if ($notes !== '') {
+            return [
+                'ok' => true,
+                'source' => 'instant',
+                'message' => '',
+                'nights' => $nights,
+                'days' => $totalDays,
+                'itinerary' => crmAiItineraryFromUserNotes($destination, $totalDays, $notes, $cleanHeadings),
+            ];
+        }
         $instant = crmAiInstantItinerary($destination, $totalDays, $notes);
         $instant['itinerary'] = crmAiApplyDayHeadings(
             is_array($instant['itinerary'] ?? null) ? $instant['itinerary'] : [],
             $cleanHeadings
         );
+        $instant['nights'] = $nights;
+        $instant['days'] = $totalDays;
 
         return $instant;
     }
@@ -975,7 +1347,7 @@ function crmAiSuggestItinerary(
         $cleanHeadings
     );
     // Single optimized request for all days (lite model, capped tokens, no retry spam).
-    $timeout = min(28, max(14, 10 + ($totalDays * 2)));
+    $timeout = min(36, max(14, 10 + ($totalDays * 2) + ($notes !== '' ? 6 : 0)));
     $result = crmAiCallGeminiItinerary($prompt, $totalDays, $timeout);
     $elapsedMs = (int) round((microtime(true) - $started) * 1000);
 
@@ -987,6 +1359,17 @@ function crmAiSuggestItinerary(
             'error' => (string) ($result['error'] ?? ''),
         ]);
         if (crmAiIsQuotaOrRateError($result['error'] ?? '')) {
+            if ($notes !== '') {
+                return [
+                    'ok' => true,
+                    'source' => 'instant',
+                    'message' => 'Gemini quota reached — itinerary prepared from your extra instructions.',
+                    'elapsed_ms' => $elapsedMs,
+                    'nights' => $nights,
+                    'days' => $totalDays,
+                    'itinerary' => crmAiItineraryFromUserNotes($destination, $totalDays, $notes, $cleanHeadings),
+                ];
+            }
             $instant = crmAiInstantItinerary($destination, $totalDays, $notes);
             $instant['itinerary'] = crmAiApplyDayHeadings(
                 is_array($instant['itinerary'] ?? null) ? $instant['itinerary'] : [],
@@ -994,6 +1377,8 @@ function crmAiSuggestItinerary(
             );
             $instant['message'] = 'Gemini quota reached — instant destination itinerary applied.';
             $instant['elapsed_ms'] = $elapsedMs;
+            $instant['nights'] = $nights;
+            $instant['days'] = $totalDays;
             return $instant;
         }
         $result['elapsed_ms'] = $elapsedMs;
@@ -1008,6 +1393,17 @@ function crmAiSuggestItinerary(
             'ms' => $elapsedMs,
             'model' => (string) ($result['model'] ?? ''),
         ]);
+        if ($notes !== '') {
+            return [
+                'ok' => true,
+                'source' => 'instant',
+                'message' => 'AI response invalid — itinerary prepared from your extra instructions.',
+                'elapsed_ms' => $elapsedMs,
+                'nights' => $nights,
+                'days' => $totalDays,
+                'itinerary' => crmAiItineraryFromUserNotes($destination, $totalDays, $notes, $cleanHeadings),
+            ];
+        }
         $instant = crmAiInstantItinerary($destination, $totalDays, $notes);
         $instant['itinerary'] = crmAiApplyDayHeadings(
             is_array($instant['itinerary'] ?? null) ? $instant['itinerary'] : [],
@@ -1015,6 +1411,8 @@ function crmAiSuggestItinerary(
         );
         $instant['message'] = 'AI response invalid — instant destination itinerary applied.';
         $instant['elapsed_ms'] = $elapsedMs;
+        $instant['nights'] = $nights;
+        $instant['days'] = $totalDays;
         return $instant;
     }
 
@@ -1025,7 +1423,7 @@ function crmAiSuggestItinerary(
         'model' => (string) ($result['model'] ?? ''),
     ]);
 
-    $normalized = crmAiNormalizeItineraryDays($daysRaw, $totalDays);
+    $normalized = crmAiNormalizeItineraryDays($daysRaw, $totalDays, false, true);
     $normalized = crmAiApplyDayHeadings($normalized, $cleanHeadings);
 
     return [
@@ -1033,6 +1431,8 @@ function crmAiSuggestItinerary(
         'source' => 'ai',
         'model' => (string) ($result['model'] ?? ''),
         'elapsed_ms' => $elapsedMs,
+        'nights' => $nights,
+        'days' => $totalDays,
         'itinerary' => $normalized,
     ];
 }

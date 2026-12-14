@@ -3865,11 +3865,170 @@
         initHotelRowsSortable();
     }
 
+    function readCommittedHotelSelection($row) {
+        var committed = $row && $row.length ? $row.data('hotelNameCommitted') : null;
+        if (!committed || typeof committed !== 'object') {
+            return null;
+        }
+        return committed;
+    }
+
+    function commitHotelRowSelection($row) {
+        if (!$row || !$row.length) {
+            return;
+        }
+        $row.data('hotelNameCommitted', {
+            hotelId: parseInt($row.find('.h-hotel-id').val(), 10) || 0,
+            name: String($row.find('.h-name').val() || ''),
+            star: String($row.find('.h-star-category').val() || ''),
+            city: String($row.find('.h-city').val() || ''),
+            cityId: String($row.find('.h-city-id').val() || ''),
+            country: String($row.find('.h-country').val() || ''),
+            room: String($row.find('.h-room').val() || ''),
+            meal: String($row.find('.h-meal').val() || ''),
+            rate: String($row.find('.h-rate').val() || '')
+        });
+        $row.data('hotelNameEditing', 0);
+        $row.removeData('hotelNamePrev');
+    }
+
+    function snapshotHotelRowFields($row) {
+        return {
+            hotelId: parseInt($row.find('.h-hotel-id').val(), 10) || 0,
+            name: String($row.find('.h-name').val() || ''),
+            star: String($row.find('.h-star-category').val() || ''),
+            city: String($row.find('.h-city').val() || ''),
+            cityId: String($row.find('.h-city-id').val() || ''),
+            country: String($row.find('.h-country').val() || ''),
+            room: String($row.find('.h-room').val() || ''),
+            meal: String($row.find('.h-meal').val() || ''),
+            rate: String($row.find('.h-rate').val() || '')
+        };
+    }
+
+    function rememberHotelNameSearch($row, opts) {
+        if (!$row || !$row.length) {
+            return;
+        }
+        if ($row.data('hotelNameEditing')) {
+            return;
+        }
+        opts = opts || {};
+        var useCurrentValue = opts.useCurrentValue !== false;
+        if (!$row.data('hotelNameCommitted') && useCurrentValue) {
+            commitHotelRowSelection($row);
+        }
+        var prev = snapshotHotelRowFields($row);
+        if (!useCurrentValue) {
+            var committed = readCommittedHotelSelection($row);
+            prev.hotelId = committed ? (parseInt(committed.hotelId, 10) || 0) : 0;
+            prev.name = committed ? String(committed.name || '') : '';
+            prev.star = committed ? String(committed.star || '') : '';
+        }
+        $row.data('hotelNameEditing', 1);
+        $row.data('hotelNamePrev', prev);
+    }
+
+    function hotelCreateUiHoldsRow($row) {
+        if (!$row || !$row.length) {
+            return false;
+        }
+        if (qHotelCreatePendingSelect) {
+            return true;
+        }
+        if (qHotelCreateTargetRow && qHotelCreateTargetRow.length && qHotelCreateTargetRow[0] === $row[0]) {
+            return true;
+        }
+        return false;
+    }
+
+    function restoreUnselectedHotelName($row) {
+        if (!$row || !$row.length || hotelCreateUiHoldsRow($row)) {
+            return false;
+        }
+        var hotelId = parseInt($row.find('.h-hotel-id').val(), 10) || 0;
+        if (hotelId > 0) {
+            commitHotelRowSelection($row);
+            return false;
+        }
+        var prev = $row.data('hotelNamePrev') || readCommittedHotelSelection($row);
+        var currentName = $.trim(String($row.find('.h-name').val() || ''));
+        var prevName = prev ? $.trim(String(prev.name || '')) : '';
+        var prevId = prev ? (parseInt(prev.hotelId, 10) || 0) : 0;
+        if (currentName === prevName && prevId <= 0) {
+            $row.data('hotelNameEditing', 0);
+            $row.removeData('hotelNamePrev');
+            if (!$row.data('hotelNameCommitted')) {
+                commitHotelRowSelection($row);
+            }
+            return false;
+        }
+        if (prev && (prevId > 0 || prevName !== '')) {
+            $row.find('.h-hotel-id').val(prevId > 0 ? prevId : '');
+            $row.find('.h-name').val(prev.name || '');
+            $row.find('.h-star-category').val(prev.star || '');
+            if (prev.city) {
+                $row.find('.h-city').val(prev.city);
+            }
+            if (prev.cityId) {
+                $row.find('.h-city-id').val(prev.cityId);
+            }
+            if (prev.country) {
+                $row.find('.h-country').val(prev.country);
+            }
+            $row.find('.h-room').val(prev.room || '');
+            $row.find('.h-meal').val(prev.meal || '');
+            $row.find('.h-rate').val(prev.rate || '');
+        } else {
+            $row.find('.h-hotel-id').val('');
+            $row.find('.h-name').val('');
+            $row.find('.h-star-category').val('');
+        }
+        commitHotelRowSelection($row);
+        return true;
+    }
+
+    function hotelIdentityForCollect($r) {
+        var hotelId = parseInt($r.find('.h-hotel-id').val(), 10) || 0;
+        var name = String($r.find('.h-name').val() || '');
+        var star = String($r.find('.h-star-category').val() || '');
+        if (hotelId > 0) {
+            return { hotelId: hotelId, name: name, star: star };
+        }
+        var committed = readCommittedHotelSelection($r);
+        var typed = $.trim(name);
+        var committedName = committed ? $.trim(String(committed.name || '')) : '';
+        var committedId = committed ? (parseInt(committed.hotelId, 10) || 0) : 0;
+        if (!committed) {
+            return { hotelId: '', name: '', star: '' };
+        }
+        if (typed === committedName) {
+            return {
+                hotelId: committedId > 0 ? committedId : '',
+                name: name,
+                star: star || committed.star || ''
+            };
+        }
+        if (committedId > 0) {
+            return {
+                hotelId: committedId,
+                name: committed.name || '',
+                star: committed.star || ''
+            };
+        }
+        return {
+            hotelId: '',
+            name: committed.name || '',
+            star: committed.star || ''
+        };
+    }
+
     function collectHotelsFromPanel($panel) {
         var out = [];
         $panel.find('.q-hotel-rows .q-hotel-row').each(function () {
             var $r = $(this);
-            var hotelId = parseInt($r.find('.h-hotel-id').val(), 10) || 0;
+            var identity = hotelIdentityForCollect($r);
+            var hotelId = parseInt(identity.hotelId, 10) || 0;
             var checkin = normalizeLegacyDateInput($r.find('.h-checkin').val());
             var checkout = normalizeLegacyDateInput($r.find('.h-checkout').val());
             var rate = $r.find('.h-rate').val();
@@ -3884,7 +4043,7 @@
                 city: $r.find('.h-city').val(),
                 city_id: $r.find('.h-city-id').val(),
                 hotel_id: hotelId > 0 ? hotelId : '',
-                name: $r.find('.h-name').val(),
+                name: identity.name || '',
                 room_type: $r.find('.h-room').val(),
                 rooms: $r.find('.h-rooms').val(),
                 meal_plan: $r.find('.h-meal').val(),
@@ -3893,13 +4052,13 @@
                 checkout: checkout,
                 check_in: checkin,
                 check_out: checkout,
-                star_category: $r.find('.h-star-category').val() || '',
+                star_category: identity.star || '',
                 country: $r.find('.h-country').val() || '',
                 rate: rate,
                 amount: rate,
                 supplier_id: supplierId > 0 ? supplierId : '',
                 supplier: supplierName,
-                is_manual: hotelId > 0 ? 0 : 1
+                is_manual: 0
             });
         });
         return out;
@@ -4578,6 +4737,9 @@
         var cache = getHotelRowCache($row);
         cache.selectedHotel = hotel;
         setHotelRowCache($row, cache);
+        if (typeof commitHotelRowSelection === 'function') {
+            commitHotelRowSelection($row);
+        }
         scheduleItineraryMetaFromHotels();
         scheduleSyncReturnAirfareInclusion();
     }
@@ -4729,163 +4891,92 @@
     }
 
     var qHotelCreateTargetRow = null;
+    var qHotelCreatePendingSelect = false;
 
-    function resetQHotelCreateForm() {
-        var $form = $('#qHotelCreateForm');
-        if (!$form.length) {
+    function quotationHotelCreateStar($row) {
+        var $panel = $row && $row.length ? $row.closest('.q-hotel-category') : $();
+        if (!$panel.length) {
+            $panel = getActiveHotelCategoryPanel();
+        }
+        var stars = getHotelOptionStar($panel);
+        if (!stars && $row && $row.length) {
+            stars = normalizeOptionStar($row.attr('data-star'));
+        }
+        return stars ? (stars + ' Star') : '';
+    }
+
+    function selectCreatedHotelOnRow($row, hotel) {
+        if (!$row || !$row.length || !hotel) {
             return;
         }
-        $('#qHotelCreateError').addClass('d-none').text('');
-        $('#qHotelCreateDestName').val('');
-        $('#qHotelCreateDestId').val('');
-        $('#qHotelCreateCityName').val('');
-        $('#qHotelCreateCityId').val('');
-        $('#qHotelCreateName').val('');
-        $('#qHotelCreateStar').val('3 Star');
-        $('#qHotelCreateRoom').val('');
-        $('#qHotelCreateMeal').val('CP');
-        $('#qHotelCreateRate').val('');
-        $('#qHotelCreateSubmit').prop('disabled', false);
+        var cache = getHotelRowCache($row);
+        cache.hotels = null;
+        cache.selectedHotel = hotel;
+        setHotelRowCache($row, cache);
+        applyHotelMasterToRow($row, hotel, { forceFill: true });
+        if (typeof saveFormDraftToStorage === 'function') {
+            saveFormDraftToStorage();
+        }
     }
 
     function openQHotelCreateModal(prefillName, $row) {
-        var $modal = $('#qHotelCreateModal');
-        if (!$modal.length) {
+        if (!window.CrmHotelForm) {
             return;
         }
         qHotelCreateTargetRow = $row && $row.length ? $row : null;
-        resetQHotelCreateForm();
-
         var dest = getQuotationDestinationFilter();
-        $('#qHotelCreateDestName').val(dest.name || '');
-        $('#qHotelCreateDestId').val(dest.id > 0 ? String(dest.id) : '');
-
         var cityId = 0;
         var cityName = '';
+        var roomType = '';
+        var mealPlan = '';
+        var rate = '';
         if ($row && $row.length) {
             cityId = parseInt($row.find('.h-city-id').val(), 10) || 0;
             cityName = $.trim($row.find('.h-city').val());
-            $('#qHotelCreateName').val(String(prefillName || $.trim($row.find('.h-name').val()) || '').trim());
-            $('#qHotelCreateRoom').val($.trim($row.find('.h-room').val()));
-            $('#qHotelCreateMeal').val($.trim($row.find('.h-meal').val()) || 'CP');
-            $('#qHotelCreateRate').val($.trim($row.find('.h-rate').val()));
-        } else {
-            $('#qHotelCreateName').val(String(prefillName || '').trim());
+            roomType = $.trim($row.find('.h-room').val());
+            mealPlan = $.trim($row.find('.h-meal').val());
+            rate = $.trim($row.find('.h-rate').val());
         }
-        $('#qHotelCreateCityId').val(cityId > 0 ? String(cityId) : '');
-        $('#qHotelCreateCityName').val(cityName);
+        var hotelName = String(prefillName || ($row && $row.length ? $.trim($row.find('.h-name').val()) : '') || '').trim();
 
-        if (!$modal.parent().is('body')) {
-            $modal.appendTo('body');
-        }
-        $modal.modal('show');
-    }
-
-    function saveQHotelCreateForm() {
-        var $error = $('#qHotelCreateError');
-        var $submit = $('#qHotelCreateSubmit');
-        var destId = parseInt($('#qHotelCreateDestId').val(), 10) || 0;
-        var cityId = parseInt($('#qHotelCreateCityId').val(), 10) || 0;
-        var hotelName = $.trim($('#qHotelCreateName').val());
-        var starCategory = $.trim($('#qHotelCreateStar').val()) || '3 Star';
-        var roomType = $.trim($('#qHotelCreateRoom').val());
-        var mealPlan = $.trim($('#qHotelCreateMeal').val()) || 'CP';
-        var rate = parseFloat($('#qHotelCreateRate').val());
-        if (isNaN(rate) || rate < 0) {
-            rate = 0;
-        }
-
-        $error.addClass('d-none').text('');
-
-        if (destId <= 0) {
-            $error.removeClass('d-none').text('Set Destination in Tour Information (Step 1) first.');
-            return;
-        }
-        if (cityId <= 0) {
-            $error.removeClass('d-none').text('Select or create a city on the hotel row first, then create the hotel.');
-            return;
-        }
-        if (!hotelName) {
-            $error.removeClass('d-none').text('Hotel name is required.');
-            return;
-        }
-
-        var fd = new FormData();
-        fd.append('destination', String(destId));
-        fd.append('city_id', String(cityId));
-        fd.append('hotel_name', hotelName);
-        fd.append('star_category', starCategory);
-        fd.append('star_rating', '0');
-        fd.append('default_hotel', '0');
-        fd.append('room_types[0][type]', roomType || 'Standard');
-        fd.append('room_types[0][description]', '');
-        fd.append('room_types[0][price]', String(rate));
-        fd.append('meal_plans[0][name]', mealPlan);
-        fd.append('meal_plans[0][description]', '');
-        fd.append('meal_plans[0][price]', '0');
-
-        $submit.prop('disabled', true);
-        $.ajax({
-            url: 'crm/ajax/save_hotel.php',
-            method: 'POST',
-            data: fd,
-            processData: false,
-            contentType: false,
-            dataType: 'json'
-        }).done(function (res) {
-            if (!res || !res.success || !res.id) {
-                $error.removeClass('d-none').text((res && res.message) ? res.message : 'Could not create hotel.');
+        window.CrmHotelForm.openCreate({
+            destinationId: dest.id,
+            destinationName: dest.name,
+            cityId: cityId,
+            cityName: cityName,
+            hotelName: hotelName,
+            starCategory: quotationHotelCreateStar($row),
+            roomType: roomType,
+            mealPlan: mealPlan,
+            rate: rate
+        }, function (res, context) {
+            var hotelId = parseInt(res && (res.id || res.existing_id), 10) || 0;
+            var targetRow = qHotelCreateTargetRow;
+            qHotelCreatePendingSelect = hotelId > 0 && targetRow && targetRow.length;
+            qHotelCreateTargetRow = null;
+            window.CrmHotelForm.hide();
+            if (hotelId <= 0 || !targetRow || !targetRow.length) {
+                qHotelCreatePendingSelect = false;
+                if (targetRow && targetRow.length) {
+                    restoreUnselectedHotelName(targetRow);
+                }
                 return;
             }
-            var hotelId = parseInt(res.id, 10) || 0;
-            var finishApply = function (hotel) {
-                if (qHotelCreateTargetRow && qHotelCreateTargetRow.length && hotel) {
-                    applyHotelMasterToRow(qHotelCreateTargetRow, hotel, { forceFill: true });
-                    if (typeof saveFormDraftToStorage === 'function') {
-                        saveFormDraftToStorage();
-                    }
-                }
-                $('#qHotelCreateModal').modal('hide');
+            var fallback = {
+                id: hotelId,
+                hotel_name: (context && context.hotelName) || hotelName,
+                city_id: (context && context.cityId) || cityId,
+                city_name: (context && context.cityName) || cityName,
+                destination_id: (context && context.destinationId) || dest.id,
+                star_category: (context && context.starCategory) || ''
             };
-            if (hotelId > 0) {
-                $.getJSON('crm/ajax/get_hotel.php', { id: hotelId }).done(function (detail) {
-                    if (detail && detail.success && detail.hotel) {
-                        finishApply(detail.hotel);
-                    } else {
-                        finishApply({
-                            id: hotelId,
-                            hotel_name: hotelName,
-                            city_id: cityId,
-                            city_name: $('#qHotelCreateCityName').val(),
-                            destination_id: destId,
-                            star_category: starCategory,
-                            room_types: [{ type: roomType || 'Standard', description: '', price: rate }],
-                            meal_plans: [{ name: mealPlan, description: '', price: 0 }]
-                        });
-                    }
-                }).fail(function () {
-                    finishApply({
-                        id: hotelId,
-                        hotel_name: hotelName,
-                        city_id: cityId,
-                        city_name: $('#qHotelCreateCityName').val(),
-                        destination_id: destId,
-                        star_category: starCategory,
-                        room_types: [{ type: roomType || 'Standard', description: '', price: rate }],
-                        meal_plans: [{ name: mealPlan, description: '', price: 0 }]
-                    });
-                });
-            } else {
-                $error.removeClass('d-none').text('Could not create hotel.');
-            }
-        }).fail(function (xhr) {
-            var message = 'Could not create hotel.';
-            if (xhr.responseJSON && xhr.responseJSON.message) {
-                message = xhr.responseJSON.message;
-            }
-            $error.removeClass('d-none').text(message);
-        }).always(function () {
-            $submit.prop('disabled', false);
+            $.getJSON('crm/ajax/get_hotel.php', { id: hotelId }).done(function (detail) {
+                selectCreatedHotelOnRow(targetRow, (detail && detail.success && detail.hotel) ? detail.hotel : fallback);
+                qHotelCreatePendingSelect = false;
+            }).fail(function () {
+                selectCreatedHotelOnRow(targetRow, fallback);
+                qHotelCreatePendingSelect = false;
+            });
         });
     }
 
@@ -4895,6 +4986,7 @@
         }
         var hotelId = parseInt($row.find('.h-hotel-id').val(), 10) || 0;
         if (hotelId > 0) {
+            commitHotelRowSelection($row);
             if (callback) callback();
             return;
         }
@@ -4905,6 +4997,7 @@
 
         var finishMatch = function () {
             if (!hotelName) {
+                commitHotelRowSelection($row);
                 if (callback) callback();
                 return;
             }
@@ -4915,6 +5008,7 @@
                 if (found) {
                     applyHotelMasterToRow($row, found, { preserveFields: true });
                 }
+                commitHotelRowSelection($row);
                 if (callback) callback();
             });
         };
@@ -4936,6 +5030,7 @@
             });
             return;
         }
+        commitHotelRowSelection($row);
         if (callback) callback();
     }
 
@@ -5851,51 +5946,112 @@
         return true;
     }
 
+    function detectItineraryDayCount(text) {
+        text = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        if (!$.trim(text)) {
+            return 0;
+        }
+        var maxDay = 0;
+        var dayRe = /\b(?:day|d)\s*0*(\d{1,2})\b/gi;
+        var match;
+        while ((match = dayRe.exec(text))) {
+            maxDay = Math.max(maxDay, parseInt(match[1], 10) || 0);
+        }
+        var explicitDays = 0;
+        var daysMatch = text.match(/\b(\d{1,2})\s*(?:days?|d)\b/i);
+        var nightsMatch = text.match(/\b(\d{1,2})\s*nights?\b/i);
+        if (daysMatch) {
+            explicitDays = parseInt(daysMatch[1], 10) || 0;
+        } else if (nightsMatch) {
+            explicitDays = (parseInt(nightsMatch[1], 10) || 0) + 1;
+        }
+        var count = Math.max(maxDay, explicitDays);
+        if (count < 1) {
+            return 0;
+        }
+        return Math.min(21, count);
+    }
+
+    function itineraryDayHasEnteredContent(day) {
+        day = normalizeItineraryDay(day || {});
+        var desc = stripDayMetaFromDescription(day.description || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+        return !!(String(day.title || '').trim() || desc || String(day.overnight || '').trim() || String(day.meal || '').trim() || String(day.tours || '').trim() || String(day.transfers || '').trim() || String(day.image || '').trim());
+    }
+
+    function confirmItineraryDurationShrink(nextDays, existingDays) {
+        existingDays = Array.isArray(existingDays) ? existingDays : [];
+        nextDays = parseInt(nextDays, 10) || 0;
+        if (nextDays < 1 || existingDays.length <= nextDays) {
+            return Promise.resolve(true);
+        }
+        var removed = existingDays.slice(nextDays).some(itineraryDayHasEnteredContent);
+        if (!removed) {
+            return Promise.resolve(true);
+        }
+        return qCrmConfirm({
+            title: 'Shorten itinerary?',
+            message: 'The provided itinerary has ' + nextDays + ' day' + (nextDays === 1 ? '' : 's') + '. Days after day ' + nextDays + ' contain entered details and will be removed.',
+            confirmText: 'Update itinerary',
+            cancelText: 'Keep current days',
+            variant: 'warning'
+        });
+    }
+
+    function applyItineraryDuration(dayCount) {
+        dayCount = Math.max(1, parseInt(dayCount, 10) || 1);
+        $('#q_nights').val(String(Math.max(0, dayCount - 1)));
+    }
+
     function qDocApplyItinerary(days) {
         days = Array.isArray(days) ? days : [];
         if (!days.length) {
-            return false;
+            return Promise.resolve(false);
         }
         var existing = snapshotItinerary();
-        var merged = existing.slice();
         var maxDay = 0;
         days.forEach(function (day, idx) {
-            var i = Math.max(0, (parseInt(day.day, 10) || (idx + 1)) - 1);
-            maxDay = Math.max(maxDay, i + 1);
-            var prev = normalizeItineraryDay(merged[i] || {});
-            var nextTitle = String(day.title || '').trim();
-            var nextDesc = String(day.description || '').trim();
-            var nextOvernight = String(day.overnight || '').trim();
-            var nextMeal = String(day.meal || '').trim();
-            // Allow limited HTML (<strong>) from AI rephrase; convert **bold** leftovers.
-            var preparedDesc = nextDesc
-                .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-            var descHtml = preparedDesc ? plainTextToHtml(preparedDesc) : '';
-            var keepTitle = String(prev.title || '').trim();
-            var keepDesc = stripDayMetaFromDescription(prev.description || '').replace(/<[^>]*>/g, '').trim();
-            merged[i] = normalizeItineraryDay({
-                title: keepTitle ? prev.title : nextTitle,
-                description: keepDesc ? prev.description : descHtml,
-                overnight: String(prev.overnight || '').trim() ? prev.overnight : nextOvernight,
-                meal: String(prev.meal || '').trim() ? prev.meal : nextMeal,
-                image: prev.image || '',
-                image_source: prev.image_source || '',
-                tours: prev.tours || '',
-                transfers: prev.transfers || ''
-            });
+            maxDay = Math.max(maxDay, parseInt(day.day, 10) || (idx + 1));
         });
-        while (merged.length < maxDay) {
-            merged.push(normalizeItineraryDay({}));
-        }
-        var nightsNeeded = Math.max(0, maxDay - 1);
-        var currentNights = parseInt($('#q_nights').val(), 10) || 0;
-        if (nightsNeeded > currentNights) {
-            $('#q_nights').val(nightsNeeded);
-        }
-        $('#q_without_itinerary').prop('checked', false);
-        rebuildItinerary(merged);
-        window.setTimeout(initItineraryEditors, 120);
-        return true;
+        maxDay = Math.max(maxDay, days.length);
+        return confirmItineraryDurationShrink(maxDay, existing).then(function (ok) {
+            if (!ok) {
+                return false;
+            }
+            var merged = [];
+            var i;
+            for (i = 0; i < maxDay; i++) {
+                merged[i] = normalizeItineraryDay(existing[i] || {});
+            }
+            days.forEach(function (day, idx) {
+                var dayIndex = Math.max(0, (parseInt(day.day, 10) || (idx + 1)) - 1);
+                if (dayIndex >= maxDay) {
+                    return;
+                }
+                var prev = normalizeItineraryDay(merged[dayIndex] || existing[dayIndex] || {});
+                var nextTitle = String(day.title || '').trim();
+                var nextDesc = String(day.description || '').trim();
+                var nextOvernight = String(day.overnight || '').trim();
+                var nextMeal = String(day.meal || '').trim();
+                var preparedDesc = nextDesc.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+                var descHtml = preparedDesc ? plainTextToHtml(preparedDesc) : '';
+                merged[dayIndex] = normalizeItineraryDay({
+                    title: nextTitle || prev.title || '',
+                    description: descHtml || prev.description || '',
+                    overnight: nextOvernight || prev.overnight || '',
+                    meal: normalizeItineraryMealCode(nextMeal || prev.meal || ''),
+                    image: prev.image || '',
+                    image_source: prev.image_source || '',
+                    tours: prev.tours || '',
+                    transfers: prev.transfers || ''
+                });
+            });
+            applyItineraryDuration(maxDay);
+            $('#q_without_itinerary').prop('checked', false);
+            rebuildItinerary(merged);
+            scheduleItineraryMetaFromHotels();
+            window.setTimeout(initItineraryEditors, 120);
+            return true;
+        });
     }
 
     function qDocApplyHotels(rows) {
@@ -5976,12 +6132,7 @@
             return;
         }
         var applied = [];
-        if (doItin && data.itinerary.length) {
-            if (qDocApplyItinerary(data.itinerary)) {
-                applied.push('Itinerary');
-                expandWizardSection(4);
-            }
-        }
+        var finishDocApply = function () {
         if (doHotels && data.hotels.length) {
             if (qDocApplyHotels(data.hotels)) {
                 applied.push('Hotels');
@@ -6031,6 +6182,20 @@
             '<div class="alert alert-success"><i class="fas fa-check-circle mr-1"></i> Applied from document: ' +
             esc(applied.join(', ')) + '.</div>'
         );
+        };
+        if (doItin && data.itinerary.length) {
+            qDocApplyItinerary(data.itinerary).then(function (appliedItin) {
+                if (appliedItin) {
+                    applied.push('Itinerary');
+                    expandWizardSection(4);
+                } else if (!doHotels && !doIncl && !doExcl && !doTerms) {
+                    return;
+                }
+                finishDocApply();
+            });
+            return;
+        }
+        finishDocApply();
     }
 
     function qDocUploadFile(file) {
@@ -6996,7 +7161,10 @@
             return;
         }
         var overnight = ($card.find('.q-day-overnight').val() || '').trim();
-        var meal = ($card.find('.q-day-meal').val() || '').trim();
+        var meal = itineraryMealStoredValue($card.find('.q-day-meal').val() || '');
+        if (meal !== String($card.find('.q-day-meal').val() || '').trim()) {
+            $card.find('.q-day-meal').val(meal);
+        }
         var $mealVal = $card.find('.q-day-meta-card[data-meta="meal"] .q-day-meta-value');
         var $overnightVal = $card.find('.q-day-meta-card[data-meta="overnight"] .q-day-meta-value');
         if ($mealVal.length) {
@@ -7031,12 +7199,44 @@
     var itineraryHotelMetaTimer = null;
 
     function formatItineraryMealFromHotel(mealPlan, roomType) {
-        var info = qpHotelMealLabels(mealPlan, roomType || '');
-        var meals = String((info && info.meals) || '').trim();
-        if (!meals || /^none$/i.test(meals)) {
+        return normalizeItineraryMealCode(mealPlan);
+    }
+
+    function itineraryMealStoredValue(mealPlan) {
+        var raw = String(mealPlan || '').trim();
+        if (/^no meals$/i.test(raw)) {
+            return 'No Meals';
+        }
+        return normalizeItineraryMealCode(raw);
+    }
+
+    function applyArrivalDayNoMeals(byDay) {
+        if (Array.isArray(byDay) && byDay.length) {
+            byDay[0] = byDay[0] || { overnight: '', meal: '' };
+            byDay[0].meal = 'No Meals';
+        }
+        return byDay;
+    }
+
+    function normalizeItineraryMealCode(mealPlan) {
+        var raw = String(mealPlan || '').trim();
+        if (!raw || raw === '—' || raw === '-' || raw === '–') {
             return '';
         }
-        return meals.replace(/\s*&\s*/g, ' + ');
+        if (/^none$/i.test(raw) || /^no meals$/i.test(raw)) {
+            return 'EP';
+        }
+        var code = String(qpHotelMealCode(raw) || '').toUpperCase();
+        if (code === 'EP' || code === 'CP' || code === 'MAP' || code === 'AP' || code === 'AI') {
+            return code;
+        }
+        if (/^breakfast\s*(\+|and|&)\s*dinner$/i.test(raw)) {
+            return 'MAP';
+        }
+        if (/^breakfast\s*(\+|and|&)\s*lunch\s*(\+|and|&)\s*dinner$/i.test(raw) || /^all meals$/i.test(raw)) {
+            return 'AP';
+        }
+        return raw;
     }
 
     function hotelOvernightLabel(hotel) {
@@ -7055,16 +7255,13 @@
         nights = parseInt(nights, 10) || 0;
         dayOffset = parseInt(dayOffset, 10) || 0;
 
-        // Display the Hotel Details meal plan code (CP / MAP / AP / …) for overnight nights.
-        var display = code || raw;
+        // Display the Hotel Details meal plan code on every entitled day, including checkout.
+        var display = normalizeItineraryMealCode(code || raw);
 
-        // Checkout morning: breakfast only when the plan includes it (no overnight that night).
+        // Checkout morning keeps the same hotel meal code when that plan includes breakfast.
         if (nights > 0 && dayOffset === nights) {
-            if (code === 'EP' || !code) {
+            if (!display || display === 'EP') {
                 return '';
-            }
-            if (code === 'CP' || code === 'MAP' || code === 'AP' || code === 'AI') {
-                return 'Breakfast';
             }
             return display;
         }
@@ -7080,7 +7277,7 @@
             byDay.push({ overnight: '', meal: '' });
         }
         if (totalDays <= 0) {
-            return byDay;
+            return applyArrivalDayNoMeals(byDay);
         }
 
         var hotels = collectHotels() || [];
@@ -7117,7 +7314,7 @@
         });
 
         if (!stays.length) {
-            return byDay;
+            return applyArrivalDayNoMeals(byDay);
         }
 
         // One hotel with city/meal but no nights/dates → cover the trip's overnight nights.
@@ -7243,11 +7440,11 @@
                     }
                 }
             }
-            return byDay;
+            return applyArrivalDayNoMeals(byDay);
         }
 
         applySequentialFallback();
-        return byDay;
+        return applyArrivalDayNoMeals(byDay);
     }
 
     function syncItineraryMetaFromHotels(options) {
@@ -7258,7 +7455,10 @@
             return;
         }
         var byDay = buildItineraryHotelMetaByDay($cards.length);
-        var hotelHadAny = byDay.some(function (d) {
+        var hotelHadAny = byDay.some(function (d, idx) {
+            if (idx === 0) {
+                return !!(d && d.overnight);
+            }
             return !!(d && (d.overnight || d.meal));
         });
         $cards.each(function () {
@@ -7269,11 +7469,11 @@
             }
             var meta = byDay[idx] || { overnight: '', meal: '' };
             var nextOvernight = String(meta.overnight || '').trim();
-            var nextMeal = String(meta.meal || '').trim();
+            var nextMeal = itineraryMealStoredValue(meta.meal || '');
             var prevAutoOvernight = String($card.attr('data-q-auto-overnight') || '');
             var prevAutoMeal = String($card.attr('data-q-auto-meal') || '');
             var curOvernight = String($card.find('.q-day-overnight').val() || '').trim();
-            var curMeal = String($card.find('.q-day-meal').val() || '').trim();
+            var curMeal = itineraryMealStoredValue($card.find('.q-day-meal').val() || '');
 
             // If Hotel Details have no mappable stays, keep existing itinerary values.
             if (hotelHadAny) {
@@ -7295,6 +7495,18 @@
                 if (allowMeal) {
                     $card.find('.q-day-meal').val(nextMeal);
                     $card.attr('data-q-auto-meal', nextMeal);
+                    if (forceHotelValues) {
+                        $card.removeAttr('data-q-meal-manual');
+                    }
+                }
+            } else if (idx === 0) {
+                var allowArrivalMeal = forceHotelValues
+                    || !$card.attr('data-q-meal-manual')
+                    || !curMeal
+                    || curMeal === prevAutoMeal;
+                if (allowArrivalMeal) {
+                    $card.find('.q-day-meal').val('No Meals');
+                    $card.attr('data-q-auto-meal', 'No Meals');
                     if (forceHotelValues) {
                         $card.removeAttr('data-q-meal-manual');
                     }
@@ -7336,6 +7548,7 @@
         var kind = $meta.attr('data-meta');
         var value = readDayMetaValue($el);
         if (kind === 'meal') {
+            value = itineraryMealStoredValue(value);
             $card.find('.q-day-meal').val(value);
             // Keep auto marker different from value so hotel sync can detect a manual override
             // when called with force:false; hotel field edits still force-refresh.
@@ -7661,7 +7874,7 @@
                 }
             }
             var overnightVal = ($c.find('.q-day-overnight').val() || '').trim();
-            var mealVal = ($c.find('.q-day-meal').val() || '').trim();
+            var mealVal = itineraryMealStoredValue($c.find('.q-day-meal').val() || '');
             // Legacy: pull Meal / Overnight out of description if still embedded
             if (!overnightVal || !mealVal) {
                 var parsedMeta = parseDayMetaFromDescription(html);
@@ -7765,7 +7978,7 @@
             var parsedFromDesc = parseDayMetaFromDescription(prev.description || '');
             // Placeholder until hotel sync overwrites — never invent destination/city defaults.
             var overnightVal = prev.overnight || parsedFromDesc.overnight || '';
-            var mealVal = prev.meal || parsedFromDesc.meal || '';
+            var mealVal = itineraryMealStoredValue(prev.meal || parsedFromDesc.meal || '');
             var headingHtml = fmtItineraryDayHeadingHtml(baseDate, i, i + 1);
             var imgVal = prev.image || '';
             var imgSource = classifyItineraryImageSource(imgVal, prev.image_source || '');
@@ -8365,12 +8578,9 @@
         aiDays = Array.isArray(aiDays) ? aiDays : [];
         existingDays = Array.isArray(existingDays) ? existingDays : [];
         dayHeadings = Array.isArray(dayHeadings) ? dayHeadings : [];
-        // Prefer existing day count so AI does not invent extra days.
-        var targetLen = existingDays.length > 0 ? existingDays.length : aiDays.length;
+        // Follow the generated itinerary length so pasted or uploaded days can grow or shrink the tour.
+        var targetLen = aiDays.length > 0 ? aiDays.length : existingDays.length;
         if (targetLen < 1) {
-            targetLen = aiDays.length;
-        }
-        if (dayHeadings.length > targetLen) {
             targetLen = dayHeadings.length;
         }
         var out = [];
@@ -8380,8 +8590,8 @@
             var prev = normalizeItineraryDay(existingDays[i] || {});
             var heading = String(dayHeadings[i] || '').trim();
             out.push({
-                // Prefer modal headings; never invent a new title when the user provided one.
-                title: heading || prev.title || String(ai.title || '').trim() || '',
+                // Keep a heading the user entered. Empty heading fields use the generated title.
+                title: heading || String(ai.title || '').trim() || prev.title || '',
                 description: stripDayMetaFromDescription(ai.description || '') || prev.description || '',
                 // Keep manually configured media / stay / service choices.
                 // Do not take AI images for first/last — static defaults are applied after rebuild.
@@ -8399,7 +8609,7 @@
     function applyAIItinerary(itinerary, info) {
         if (!Array.isArray(itinerary) || !itinerary.length) {
             $('#qAiItinError').removeClass('d-none').text('No itinerary days were returned.');
-            return;
+            return Promise.resolve(false);
         }
 
         var existing = snapshotItinerary();
@@ -8408,15 +8618,26 @@
             : collectAiItineraryDayHeadings();
         var merged = mergeAIItineraryPreserveManual(itinerary, existing, headings);
 
-        $('#q_without_itinerary').prop('checked', false);
-        syncTourCostOptUiFromMasters();
-        rebuildItinerary(merged);
-        scheduleItineraryMetaFromHotels();
-        recalcCosts();
+        return confirmItineraryDurationShrink(merged.length, existing).then(function (ok) {
+            if (!ok) {
+                $('#qAiItinError').removeClass('d-none').text('Itinerary was not changed. The current day count was kept.');
+                return false;
+            }
+            applyItineraryDuration(merged.length);
+            $('#q_without_itinerary').prop('checked', false);
+            syncTourCostOptUiFromMasters();
+            rebuildItinerary(merged);
+            scheduleItineraryMetaFromHotels();
+            recalcCosts();
 
-        window.setTimeout(function () {
-            initItineraryEditors();
-        }, 80);
+            window.setTimeout(function () {
+                initItineraryEditors();
+            }, 80);
+            return true;
+        }).then(function (applied) {
+            if (!applied) {
+                return false;
+            }
 
         var source = (info && info.source) ? info.source : 'instant';
         var fromPrevious = !!(info && info.from_previous);
@@ -8437,7 +8658,7 @@
             } else {
                 msg += 'Applied generated day descriptions for <strong>' + esc(($('[name=destination]').val() || '').trim() || 'your destination') + '</strong>.';
             }
-            msg += ' Your day headings were preserved. Images, meals and overnight stays were kept.';
+            msg += ' Day headings and descriptions were applied. Images, meals and overnight stays were kept.';
         }
         if (info && info.message && fromPrevious) {
             msg += ' <small class="d-block mt-1 text-muted">' + esc(info.message) + '</small>';
@@ -8455,6 +8676,8 @@
         } catch (eScroll) {
             window.scrollTo(0, 0);
         }
+            return true;
+        });
     }
 
     function itineraryHasEditableContent() {
@@ -8480,8 +8703,15 @@
             if (hotels.length) {
                 parts.push('Hotels: ' + hotels.join('; '));
             }
-            var flights = (ctx.flights || []).slice(0, 4).map(function (f) {
-                return [(f.from || '?') + '→' + (f.to || '?'), f.dep_date || ''].filter(Boolean).join(' ');
+            var flights = (ctx.flights || []).slice(0, 6).map(function (f) {
+                return [
+                    (f.from || '?') + '→' + (f.to || '?'),
+                    f.name || '',
+                    f.fl_tr_no || '',
+                    f.dep_date || '',
+                    f.dep_time || '',
+                    f.arr_time || ''
+                ].filter(Boolean).join(' ');
             }).filter(Boolean);
             if (flights.length) {
                 parts.push('Flights: ' + flights.join('; '));
@@ -8494,7 +8724,13 @@
                 parts.push('Current titles: ' + days.join(', '));
             }
         } catch (eCtx) { /* ignore */ }
-        return parts.join(' | ').slice(0, 700);
+        if (ctx.tour && ctx.tour.package_name) {
+            parts.unshift('Package: ' + ctx.tour.package_name);
+        }
+        if (ctx.tour && ctx.tour.tentative_date) {
+            parts.push('Travel date: ' + ctx.tour.tentative_date);
+        }
+        return parts.join(' | ').slice(0, 1600);
     }
 
     function stopAiItineraryProgress() {
@@ -8533,9 +8769,13 @@
             $('#qAiItinError').removeClass('d-none').text('Please enter a destination on the Guest & Tour step first.');
             return;
         }
-        if (nights < 1) {
+        var detectedDays = detectItineraryDayCount(($('#qAiItineraryNotes').val() || '').trim());
+        if (nights < 1 && detectedDays < 2) {
             $('#qAiItinError').removeClass('d-none').text('Please set No of Nights (at least 1) on the Guest & Tour step.');
             return;
+        }
+        if (detectedDays > 1) {
+            totalDays = detectedDays;
         }
 
         // Ensure day fields match current tour duration before collect.
@@ -8544,18 +8784,6 @@
         }
 
         var dayHeadings = collectAiItineraryDayHeadings();
-        var blankHeading = dayHeadings.some(function (h) { return !String(h || '').trim(); });
-        if (blankHeading) {
-            $('#qAiItinError').removeClass('d-none').text('Please enter a heading for every day before generating.');
-            var $blank = $('#qAiItineraryDayFields .js-ai-itin-day-heading').filter(function () {
-                return !String($(this).val() || '').trim();
-            }).first();
-            if ($blank.length) {
-                $blank.trigger('focus');
-            }
-            return;
-        }
-
         var userNotes = ($('#qAiItineraryNotes').val() || '').trim();
         var contextBrief = buildAiItineraryContextBrief();
         var $btn = $('#qAiItinGenerate');
@@ -8592,16 +8820,20 @@
                     match_label: res.match_label || '',
                     match_id: res.match_id || 0,
                     day_headings: dayHeadings
+                }).then(function (applied) {
+                    if (!applied) {
+                        return;
+                    }
+                    var okMsg = res.message || 'Day descriptions generated and applied. Your headings were preserved.';
+                    if (res.elapsed_ms) {
+                        okMsg += ' (' + Math.round(res.elapsed_ms / 100) / 10 + 's)';
+                    }
+                    $('#qAiItinSuccess').removeClass('d-none').text(okMsg);
+                    $('#qAiItineraryModal').modal('hide');
+                    if (typeof qCrmToast === 'function') {
+                        qCrmToast('Itinerary descriptions applied to all day editors.', 'success');
+                    }
                 });
-                var okMsg = res.message || 'Day descriptions generated and applied. Your headings were preserved.';
-                if (res.elapsed_ms) {
-                    okMsg += ' (' + Math.round(res.elapsed_ms / 100) / 10 + 's)';
-                }
-                $('#qAiItinSuccess').removeClass('d-none').text(okMsg);
-                $('#qAiItineraryModal').modal('hide');
-                if (typeof qCrmToast === 'function') {
-                    qCrmToast('Itinerary descriptions applied to all day editors.', 'success');
-                }
             } else {
                 $('#qAiItinError').removeClass('d-none').text((res && res.message) ? res.message : 'Could not generate itinerary.');
             }
@@ -8657,24 +8889,17 @@
             $('#qAiItinError').removeClass('d-none').text('Please enter a destination on the Guest & Tour step first.');
             return;
         }
-        if (nights < 1) {
+        var detectedRequestDays = detectItineraryDayCount(($('#qAiItineraryNotes').val() || '').trim());
+        if (nights < 1 && detectedRequestDays < 2) {
             $('#qAiItinError').removeClass('d-none').text('Please set No of Nights (at least 1) on the Guest & Tour step.');
             return;
+        }
+        if (detectedRequestDays > 1) {
+            totalDays = detectedRequestDays;
         }
 
         if ($('#qAiItineraryDayFields .js-ai-itin-day-heading').length !== totalDays) {
             renderAiItineraryDayHeadingFields();
-        }
-        var dayHeadings = collectAiItineraryDayHeadings();
-        if (dayHeadings.some(function (h) { return !String(h || '').trim(); })) {
-            $('#qAiItinError').removeClass('d-none').text('Please enter a heading for every day before generating.');
-            var $blank = $('#qAiItineraryDayFields .js-ai-itin-day-heading').filter(function () {
-                return !String($(this).val() || '').trim();
-            }).first();
-            if ($blank.length) {
-                $blank.trigger('focus');
-            }
-            return;
         }
 
         if (itineraryHasEditableContent()) {
@@ -11810,6 +12035,7 @@
         children_ages: [],
         child_qtys: []
     };
+    var qTourCostByOption = {};
     var qTourCostAutoSaveTimer = null;
     /** When true, #q_children handlers must not expand/rebuild child age rows. */
     var qTourCostChildQtySync = false;
@@ -11832,29 +12058,111 @@
         };
     }
 
-    function tourCostRatesAreUserEdited() {
-        if (parseInt(qTourCostState.adult_rate_edited, 10) === 1) {
+    function tourCostOptionId($sheet) {
+        if ($sheet && $sheet.length) {
+            return String($sheet.attr('data-cat-id') || '');
+        }
+        return '';
+    }
+
+    function emptyOptionTourCostRates() {
+        return {
+            adult_rate: '',
+            adult_rate_edited: 0,
+            child_rates: [],
+            child_rates_edited: []
+        };
+    }
+
+    function tourCostRateStateForSheet($sheet) {
+        var id = tourCostOptionId($sheet && $sheet.length ? $sheet : getActivePricingSheet());
+        if (!id) {
+            return qTourCostState;
+        }
+        if (!qTourCostByOption[id]) {
+            qTourCostByOption[id] = emptyOptionTourCostRates();
+        }
+        if (!Array.isArray(qTourCostByOption[id].child_rates)) {
+            qTourCostByOption[id].child_rates = [];
+        }
+        if (!Array.isArray(qTourCostByOption[id].child_rates_edited)) {
+            qTourCostByOption[id].child_rates_edited = [];
+        }
+        return qTourCostByOption[id];
+    }
+
+    function seedOptionTourCostRates(optionId, state) {
+        optionId = String(optionId || '');
+        if (!optionId || !state || typeof state !== 'object') {
+            return;
+        }
+        var next = emptyOptionTourCostRates();
+        if (state.adult_rate != null) next.adult_rate = state.adult_rate;
+        next.adult_rate_edited = parseInt(state.adult_rate_edited, 10) === 1 ? 1 : 0;
+        if (Array.isArray(state.child_rates)) next.child_rates = state.child_rates.slice();
+        if (Array.isArray(state.child_rates_edited)) {
+            next.child_rates_edited = state.child_rates_edited.map(function (flag) {
+                return parseInt(flag, 10) === 1 ? 1 : 0;
+            });
+        }
+        qTourCostByOption[optionId] = next;
+    }
+
+    function mirrorActiveTourCostRates($sheet) {
+        var id = tourCostOptionId($sheet);
+        var activeId = String(qActiveHotelCategoryId || '');
+        var $active = getActivePricingSheet();
+        var activeSheetId = tourCostOptionId($active);
+        if (id && activeSheetId && id !== activeSheetId) {
+            return;
+        }
+        if (id && activeId && id !== activeId && activeSheetId !== id) {
+            return;
+        }
+        var st = id ? tourCostRateStateForSheet($sheet) : qTourCostState;
+        qTourCostState.adult_rate = st.adult_rate;
+        qTourCostState.adult_rate_edited = parseInt(st.adult_rate_edited, 10) === 1 ? 1 : 0;
+        qTourCostState.child_rates = Array.isArray(st.child_rates) ? st.child_rates.slice() : [];
+        qTourCostState.child_rates_edited = Array.isArray(st.child_rates_edited) ? st.child_rates_edited.slice() : [];
+    }
+
+    function tourCostRatesAreUserEdited($sheet) {
+        var st = tourCostRateStateForSheet($sheet);
+        if (parseInt(st.adult_rate_edited, 10) === 1) {
             return true;
         }
-        var flags = Array.isArray(qTourCostState.child_rates_edited) ? qTourCostState.child_rates_edited : [];
+        var flags = Array.isArray(st.child_rates_edited) ? st.child_rates_edited : [];
         return flags.some(function (f) { return !!f; });
     }
 
-    function clearTourCostRateEdits() {
+    function clearTourCostRateEdits($sheet) {
+        if ($sheet && $sheet.length) {
+            var st = tourCostRateStateForSheet($sheet);
+            st.adult_rate_edited = 0;
+            st.child_rates_edited = [];
+            mirrorActiveTourCostRates($sheet);
+            return;
+        }
+        var $active = getActivePricingSheet();
+        if ($active.length) {
+            clearTourCostRateEdits($active);
+            return;
+        }
         qTourCostState.adult_rate_edited = 0;
         qTourCostState.child_rates_edited = [];
     }
 
-    function ensureTourCostChildRateEditFlags(len) {
+    function ensureTourCostChildRateEditFlags(len, rateState) {
         len = Math.max(0, parseInt(len, 10) || 0);
-        if (!Array.isArray(qTourCostState.child_rates_edited)) {
-            qTourCostState.child_rates_edited = [];
+        var st = rateState || qTourCostState;
+        if (!Array.isArray(st.child_rates_edited)) {
+            st.child_rates_edited = [];
         }
-        while (qTourCostState.child_rates_edited.length < len) {
-            qTourCostState.child_rates_edited.push(0);
+        while (st.child_rates_edited.length < len) {
+            st.child_rates_edited.push(0);
         }
-        if (qTourCostState.child_rates_edited.length > len) {
-            qTourCostState.child_rates_edited = qTourCostState.child_rates_edited.slice(0, len);
+        if (st.child_rates_edited.length > len) {
+            st.child_rates_edited = st.child_rates_edited.slice(0, len);
         }
     }
 
@@ -12376,6 +12684,16 @@
         if (Array.isArray(qTourCostState.child_rates_edited) && qTourCostState.child_rates_edited.length > childIndex) {
             qTourCostState.child_rates_edited.splice(childIndex, 1);
         }
+        Object.keys(qTourCostByOption).forEach(function (optionId) {
+            var st = qTourCostByOption[optionId];
+            if (!st) return;
+            if (Array.isArray(st.child_rates) && st.child_rates.length > childIndex) {
+                st.child_rates.splice(childIndex, 1);
+            }
+            if (Array.isArray(st.child_rates_edited) && st.child_rates_edited.length > childIndex) {
+                st.child_rates_edited.splice(childIndex, 1);
+            }
+        });
         snapshotTourCostFromDom();
         renderTourCostRows();
         recalcCosts();
@@ -12442,7 +12760,7 @@
         return getSheetPerPersonRate($sheet, adults, readGuestCounts().children);
     }
 
-    function buildTourCostRowsHtml(perPersonRate, taxOpts) {
+    function buildTourCostRowsHtml(perPersonRate, taxOpts, rateState) {
         var counts = readGuestCounts();
         var childRows = readChildCostRows();
         qTourCostChildQtySync = true;
@@ -12453,6 +12771,8 @@
         }
         counts = readGuestCounts();
         ensureTourCostChildRates(childRows.length);
+        var rates = rateState || qTourCostState;
+        ensureTourCostChildRateEditFlags(childRows.length, rates);
         var tax = normalizeOptionTourTax(taxOpts || {
             hide_gst: $('#q_hide_gst_note').is(':checked') ? 1 : 0,
             hide_tcs: $('#q_hide_tcs').is(':checked') ? 1 : 0,
@@ -12463,8 +12783,8 @@
         var rateStr = perPersonRate != null && perPersonRate !== '' ? String(perPersonRate) : '';
         var html = '';
         var adultRateShow = rateStr;
-        if (parseInt(qTourCostState.adult_rate_edited, 10) === 1 && qTourCostState.adult_rate !== '' && qTourCostState.adult_rate != null) {
-            adultRateShow = String(qTourCostState.adult_rate);
+        if (parseInt(rates.adult_rate_edited, 10) === 1 && rates.adult_rate !== '' && rates.adult_rate != null) {
+            adultRateShow = String(rates.adult_rate);
         }
         html += tourCostRowHtml({
             key: 'adult',
@@ -12479,12 +12799,11 @@
             removable: true,
             removeKind: 'adult'
         });
-        ensureTourCostChildRateEditFlags(childRows.length);
         childRows.forEach(function (row, i) {
             var childRateShow = rateStr;
-            if (qTourCostState.child_rates_edited[i] && qTourCostState.child_rates[i] !== '' && qTourCostState.child_rates[i] != null) {
-                childRateShow = String(qTourCostState.child_rates[i]);
-            } else if (parseInt(qTourCostState.adult_rate_edited, 10) === 1 && adultRateShow) {
+            if (rates.child_rates_edited[i] && rates.child_rates[i] !== '' && rates.child_rates[i] != null) {
+                childRateShow = String(rates.child_rates[i]);
+            } else if (parseInt(rates.adult_rate_edited, 10) === 1 && adultRateShow) {
                 childRateShow = adultRateShow;
             }
             html += tourCostRowHtml({
@@ -12504,6 +12823,10 @@
                 removeIndex: i
             });
         });
+        html += '<div class="q-tour-balance is-balanced" role="status">' +
+            '<span class="q-tour-balance-label"><i class="fas fa-check" aria-hidden="true"></i> Balanced</span>' +
+            '<strong class="q-tour-balance-amount">0</strong>' +
+            '</div>';
         html += tourCostRowHtml({
             key: 'gst',
             icon: 'fas fa-percentage',
@@ -12544,7 +12867,7 @@
                 var catId = String($sheet.attr('data-cat-id') || '');
                 var tax = normalizeOptionTourTax(qPricingOptionsState[catId] || readSheetTourTaxState($sheet));
                 var perPerson = getSheetPerPersonRate($sheet, counts.adults, counts.children);
-                $sheet.find('.q-sheet-tour-cost-rows').html(buildTourCostRowsHtml(perPerson > 0 ? formatTourRateValue(perPerson) : '', tax));
+                $sheet.find('.q-sheet-tour-cost-rows').html(buildTourCostRowsHtml(perPerson > 0 ? formatTourRateValue(perPerson) : '', tax, tourCostRateStateForSheet($sheet)));
             });
             return;
         }
@@ -12645,8 +12968,10 @@
     function buildTourCostBreakdownFromEditedRates($scope, adults, childRows) {
         adults = Math.max(0, parseInt(adults, 10) || 0);
         childRows = Array.isArray(childRows) ? childRows : [];
-        ensureTourCostChildRateEditFlags(childRows.length);
-        var adultRate = readTourRateFromScope($scope, 'adult', qTourCostState.adult_rate);
+        var $sheet = $scope && $scope.length ? $scope.closest('.q-pricing-option-sheet') : getActivePricingSheet();
+        var rateState = tourCostRateStateForSheet($sheet);
+        ensureTourCostChildRateEditFlags(childRows.length, rateState);
+        var adultRate = readTourRateFromScope($scope, 'adult', rateState.adult_rate);
         var adultAmount = roundTourMoney(adultRate * adults);
         var childAmounts = [];
         var childRates = [];
@@ -12654,8 +12979,8 @@
         childRows.forEach(function (row, i) {
             var qty = Math.max(0, parseInt(row.qty, 10) || 0);
             childTotalQty += qty;
-            var fallback = (qTourCostState.child_rates_edited[i] && qTourCostState.child_rates[i] != null && qTourCostState.child_rates[i] !== '')
-                ? qTourCostState.child_rates[i]
+            var fallback = (rateState.child_rates_edited[i] && rateState.child_rates[i] != null && rateState.child_rates[i] !== '')
+                ? rateState.child_rates[i]
                 : adultRate;
             var rate = readTourRateFromScope($scope, 'child_' + i, fallback);
             childRates.push(String(rate));
@@ -12694,25 +13019,44 @@
         } else {
             packageTotal = roundTourMoney(String($('#q_package_total').val() || '').replace(/,/g, ''));
         }
+        var lockedPackageTotal = roundTourMoney(packageTotal);
         var breakdown;
-        var ratesEdited = tourCostRatesAreUserEdited();
+        var rateState = tourCostRateStateForSheet($sheet);
+        var ratesEdited = tourCostRatesAreUserEdited($sheet);
         if (ratesEdited) {
             breakdown = buildTourCostBreakdownFromEditedRates($scope, counts.adults, childRows);
-            packageTotal = breakdown.package_total;
         } else {
-            breakdown = buildPackageTravelerBreakdown(packageTotal, counts.adults, childQtys);
+            breakdown = buildPackageTravelerBreakdown(lockedPackageTotal, counts.adults, childQtys);
         }
+        var infantAmount = 0;
+        var infantRate = 0;
+        var infantQty = parseInt($('#q_infants').val(), 10);
+        if (isNaN(infantQty) || infantQty < 0) {
+            infantQty = 0;
+        }
+        var $infantRate = $scope.find('.q-tour-rate-input[data-tour-key="infant"], [data-tour-rate="infant"]').first();
+        if ($infantRate.length && infantQty > 0) {
+            var infantRaw = $infantRate.is('input') ? $infantRate.val() : $infantRate.text();
+            infantRate = roundTourMoney(infantRaw);
+            infantAmount = roundTourMoney(infantRate * infantQty);
+        }
+        var passengerTotal = roundTourMoney(
+            (breakdown.adult_amount || 0) +
+            (breakdown.child_amounts || []).reduce(function (sum, value) { return sum + (parseFloat(value) || 0); }, 0) +
+            infantAmount
+        );
+        var taxBase = ratesEdited ? passengerTotal : lockedPackageTotal;
         var taxForSheet = readSheetTourTaxState($sheet.length ? $sheet : null);
         var hideGstPreview = !!taxForSheet.hide_gst;
         var gstPct = taxForSheet.gst_percent;
-        var gst = roundTourMoney(breakdown.package_total * gstPct / 100);
+        var gst = roundTourMoney(taxBase * gstPct / 100);
         var international = isInternationalQuotationTour();
         var hideTcsPreview = !!taxForSheet.hide_tcs;
         var tcsPct = taxForSheet.tcs_percent;
-        var tcs = international ? roundTourMoney(breakdown.package_total * tcsPct / 100) : 0;
+        var tcs = international ? roundTourMoney(taxBase * tcsPct / 100) : 0;
         var gstForTotal = hideGstPreview ? 0 : gst;
         var tcsForTotal = hideTcsPreview ? 0 : tcs;
-        var grand = roundTourMoney(breakdown.package_total + gstForTotal + tcsForTotal);
+        var grand = roundTourMoney(taxBase + gstForTotal + tcsForTotal);
         if ($sheet.length) {
             writeSheetTourTaxState($sheet, {
                 hide_gst: hideGstPreview ? 1 : 0,
@@ -12735,22 +13079,23 @@
             }
         }
         if (!ratesEdited) {
-            qTourCostState.adult_rate = breakdown.per_person > 0 ? String(breakdown.per_person) : '';
-            qTourCostState.child_rates = childRates.slice();
+            rateState.adult_rate = breakdown.per_person > 0 ? String(breakdown.per_person) : '';
+            rateState.child_rates = childRates.slice();
         } else {
-            qTourCostState.adult_rate = String(breakdown.adult_rate != null ? breakdown.adult_rate : '');
-            qTourCostState.child_rates = childRates.slice();
+            rateState.adult_rate = String(breakdown.adult_rate != null ? breakdown.adult_rate : '');
+            rateState.child_rates = childRates.slice();
         }
         qTourCostState.child_qtys = childQtys.slice();
         qTourCostState.children_ages = ages.slice();
+        mirrorActiveTourCostRates($sheet);
         return {
-            adult_rate: qTourCostState.adult_rate,
-            adult_rate_edited: parseInt(qTourCostState.adult_rate_edited, 10) === 1 ? 1 : 0,
+            adult_rate: rateState.adult_rate,
+            adult_rate_edited: parseInt(rateState.adult_rate_edited, 10) === 1 ? 1 : 0,
             child_rates: childRates,
-            child_rates_edited: Array.isArray(qTourCostState.child_rates_edited) ? qTourCostState.child_rates_edited.slice() : [],
+            child_rates_edited: Array.isArray(rateState.child_rates_edited) ? rateState.child_rates_edited.slice() : [],
             children_ages: ages.slice(),
             child_qtys: childQtys.slice(),
-            infant_rate: '',
+            infant_rate: infantAmount > 0 ? String(infantRate) : '',
             adults: counts.adults,
             children: breakdown.total_travelers - counts.adults,
             total_travelers: breakdown.total_travelers,
@@ -12758,9 +13103,10 @@
             adult_amount: breakdown.adult_amount,
             child_amount: roundTourMoney(breakdown.child_amounts.reduce(function (s, v) { return s + v; }, 0)),
             child_amounts: breakdown.child_amounts.slice(),
-            infant_amount: 0,
-            package_total: breakdown.package_total,
-            subtotal: breakdown.package_total,
+            infant_amount: infantAmount,
+            passenger_total: passengerTotal,
+            package_total: lockedPackageTotal,
+            subtotal: passengerTotal,
             gst_percent: gstPct,
             gst_amount: gst,
             tcs_percent: tcsPct,
@@ -12791,12 +13137,14 @@
         }
         var childRows = readChildCostRows();
         var perPerson = payload.per_person != null ? payload.per_person : payload.adult_rate;
-        var ratesEdited = !!payload.rates_edited || tourCostRatesAreUserEdited();
-        ensureTourCostChildRateEditFlags(childRows.length);
-        if (!ratesEdited || !parseInt(qTourCostState.adult_rate_edited, 10)) {
+        var $sheet = $scope.closest('.q-pricing-option-sheet');
+        var rateState = tourCostRateStateForSheet($sheet);
+        var ratesEdited = !!payload.rates_edited || tourCostRatesAreUserEdited($sheet);
+        ensureTourCostChildRateEditFlags(childRows.length, rateState);
+        if (!ratesEdited || !parseInt(rateState.adult_rate_edited, 10)) {
             setTourRateDisplay($scope, 'adult', perPerson);
         } else {
-            setTourRateDisplay($scope, 'adult', qTourCostState.adult_rate || perPerson);
+            setTourRateDisplay($scope, 'adult', rateState.adult_rate || perPerson);
         }
         $scope.find('[data-tour-amount="adult"]').text(formatTourMoney(payload.adult_amount));
         var childAmounts = Array.isArray(payload.child_amounts) ? payload.child_amounts : [];
@@ -12804,8 +13152,8 @@
         var i;
         for (i = 0; i < childRows.length; i++) {
             var childAmt = childAmounts[i] != null ? childAmounts[i] : 0;
-            var childRateVal = (ratesEdited && (qTourCostState.child_rates_edited[i] || parseInt(qTourCostState.adult_rate_edited, 10) === 1))
-                ? (childRates[i] != null ? childRates[i] : (qTourCostState.child_rates[i] != null ? qTourCostState.child_rates[i] : perPerson))
+            var childRateVal = (ratesEdited && (rateState.child_rates_edited[i] || parseInt(rateState.adult_rate_edited, 10) === 1))
+                ? (childRates[i] != null ? childRates[i] : (rateState.child_rates[i] != null ? rateState.child_rates[i] : perPerson))
                 : perPerson;
             setTourRateDisplay($scope, 'child_' + i, childRateVal);
             $scope.find('[data-tour-amount="child_' + i + '"]').text(formatTourMoney(childAmt));
@@ -12882,6 +13230,32 @@
         }
     }
 
+    function updateTourCostBalance($card, packageTotal, passengerTotal) {
+        if (!$card || !$card.length) {
+            return;
+        }
+        var $balance = $card.find('.q-tour-balance').first();
+        if (!$balance.length) {
+            return;
+        }
+        var balance = roundTourMoney(packageTotal) - roundTourMoney(passengerTotal);
+        var state = 'balanced';
+        var label = 'Balanced';
+        var icon = '<i class="fas fa-check" aria-hidden="true"></i> ';
+        if (balance > 0) {
+            state = 'add';
+            label = 'Balance to Add';
+            icon = '';
+        } else if (balance < 0) {
+            state = 'remove';
+            label = 'Balance to Remove';
+            icon = '';
+        }
+        $balance.removeClass('is-add is-remove is-balanced').addClass('is-' + state);
+        $balance.find('.q-tour-balance-label').html(icon + label);
+        $balance.find('.q-tour-balance-amount').text(formatTourMoney(Math.abs(balance)));
+    }
+
     function recalcTourCostForSheet($sheet) {
         if (!$sheet || !$sheet.length) {
             return null;
@@ -12892,19 +13266,18 @@
         }
         var counts = readGuestCounts();
         var packageTotal = getSheetPackageBase($sheet);
-        var ratesEdited = tourCostRatesAreUserEdited();
+        var ratesEdited = tourCostRatesAreUserEdited($sheet);
         var perPerson = getSheetPerPersonRate($sheet, counts.adults, counts.children);
         var $ppa = $sheet.find('.q-sheet-price-per-adult');
-        var payload = collectTourCostPayload(ratesEdited ? null : packageTotal, $sheet);
+        var payload = collectTourCostPayload(packageTotal, $sheet);
         if (ratesEdited && payload) {
-            applyRateDrivenPackageToSheet($sheet, payload.package_total);
-            packageTotal = payload.package_total;
             perPerson = payload.per_person;
         }
         if (!$ppa.is(':focus') && !ratesEdited) {
             $ppa.val(perPerson > 0 ? String(perPerson) : '').removeAttr('data-user-edited');
         }
         updateTourCostDomFromPayload($rows, payload);
+        updateTourCostBalance($sheet.find('.q-sheet-tour-cost'), packageTotal, payload ? payload.passenger_total : packageTotal);
         $sheet.find('.q-sheet-tour-grand').text(formatTourMoney(payload.grand_total));
         $sheet.find('.q-sheet-quotation-total').val(money(payload.grand_total));
         return payload;
@@ -12917,6 +13290,7 @@
         }
         var payload = collectTourCostPayload(null, null);
         updateTourCostDomFromPayload($host, payload);
+        updateTourCostBalance($('#qTourCostCard'), payload ? payload.package_total : 0, payload ? payload.passenger_total : 0);
         $('#qTourCostGrand').text(formatTourMoney(payload.grand_total));
         return payload;
     }
@@ -12948,6 +13322,7 @@
             $('#q_package_total').val(money(activePayload.package_total != null ? activePayload.package_total : activePayload.subtotal));
             $('#q_price_per_adult').val($active.length ? ($active.find('.q-sheet-price-per-adult').val() || '') : (activePayload.per_person || activePayload.adult_rate || ''));
             qTourCostState.adult_rate = activePayload.adult_rate || '';
+            mirrorActiveTourCostRates(getActivePricingSheet());
             if (Array.isArray(activePayload.children_ages) || Array.isArray(activePayload.child_qtys)) {
                 var rows = [];
                 var ages = Array.isArray(activePayload.children_ages) ? activePayload.children_ages : readChildCostRows().map(function (r) { return r.age; });
@@ -12980,7 +13355,7 @@
         if (!$sheet.length) {
             return;
         }
-        if (!force && tourCostRatesAreUserEdited()) {
+        if (!force && tourCostRatesAreUserEdited($sheet)) {
             return;
         }
         var counts = readGuestCounts();
@@ -13074,6 +13449,7 @@
                 qTourCostChildQtySync = false;
             }
         }
+        seedOptionTourCostRates(activeTaxId || tourCostOptionId(getActivePricingSheet()), qTourCostState);
         var $active = getActivePricingSheet();
         if ($active.length && (state.per_person != null || state.adult_rate != null)) {
             var pp = state.per_person != null ? state.per_person : state.adult_rate;
@@ -13107,7 +13483,7 @@
         var totalTravelers = Math.max(1, counts.adults + counts.children);
         var $ppa = $sheet.find('.q-sheet-price-per-adult');
         var perPerson = roundTourMoney(roundTourMoney(pkgBase) / totalTravelers);
-        if (!$ppa.is(':focus') && !tourCostRatesAreUserEdited()) {
+        if (!$ppa.is(':focus') && !tourCostRatesAreUserEdited($sheet)) {
             $ppa.val(pkgBase > 0 ? perPerson : '').removeAttr('data-user-edited');
         }
         $sheet.find('.q-sheet-quotation-total').val(money(pkgBase));
@@ -13131,6 +13507,7 @@
             $('#q_package_total').val(money(payload.package_total != null ? payload.package_total : payload.subtotal));
             $('#q_price_per_adult').val($active.find('.q-sheet-price-per-adult').val() || '');
             qTourCostState.adult_rate = payload.adult_rate || '';
+            mirrorActiveTourCostRates($active);
             if (Array.isArray(payload.children_ages) || Array.isArray(payload.child_qtys)) {
                 var agesLeg = Array.isArray(payload.children_ages) ? payload.children_ages : readChildCostRows().map(function (r) { return r.age; });
                 var qtysLeg = Array.isArray(payload.child_qtys) ? payload.child_qtys : [];
@@ -13175,6 +13552,19 @@
         $('#qPricingSheetsHost .q-pricing-option-sheet').removeClass('is-active');
         $('#qPricingSheetsHost .q-pricing-option-sheet[data-cat-id="' + String(qActiveHotelCategoryId || '').replace(/"/g, '\\"') + '"]').addClass('is-active');
         syncLegacyPricingFieldsFromActiveSheet();
+        refreshPricingVisibilityIfNeeded();
+        updateCommercialHeaderTotals();
+    }
+
+    function recalcPricingOptionSheet($sheet) {
+        if (!$sheet || !$sheet.length) {
+            recalcCosts();
+            return;
+        }
+        recalcOnePricingSheet($sheet, readGuestCounts().adults);
+        if ($sheet.hasClass('is-active')) {
+            syncLegacyPricingFieldsFromActiveSheet();
+        }
         refreshPricingVisibilityIfNeeded();
         updateCommercialHeaderTotals();
     }
@@ -13276,11 +13666,12 @@
             rate = roundTourMoney(rate);
         }
         var $sheet = $input.closest('.q-pricing-option-sheet');
+        var rateState = tourCostRateStateForSheet($sheet);
         var childRows = readChildCostRows();
-        ensureTourCostChildRateEditFlags(childRows.length);
+        ensureTourCostChildRateEditFlags(childRows.length, rateState);
         if (key === 'adult') {
-            qTourCostState.adult_rate_edited = 1;
-            qTourCostState.adult_rate = String(rate);
+            rateState.adult_rate_edited = 1;
+            rateState.adult_rate = String(rate);
             var $childRateTargets = $sheet.length
                 ? $sheet.find('.q-tour-rate-input[data-tour-key^="child_"]')
                 : $('#qTourCostRows .q-tour-rate-input[data-tour-key^="child_"]');
@@ -13291,22 +13682,23 @@
                     return;
                 }
                 var idx = parseInt(m[1], 10);
-                if (qTourCostState.child_rates_edited[idx]) {
+                if (rateState.child_rates_edited[idx]) {
                     return;
                 }
                 if (!$(this).is(':focus')) {
                     $(this).val(String(rate));
                 }
-                qTourCostState.child_rates[idx] = String(rate);
+                rateState.child_rates[idx] = String(rate);
             });
         } else {
             var cm = key.match(/^child_(\d+)$/);
             if (cm) {
                 var cIdx = parseInt(cm[1], 10);
-                qTourCostState.child_rates_edited[cIdx] = 1;
-                qTourCostState.child_rates[cIdx] = String(rate);
+                rateState.child_rates_edited[cIdx] = 1;
+                rateState.child_rates[cIdx] = String(rate);
             }
         }
+        mirrorActiveTourCostRates($sheet);
         if ($sheet.length) {
             var payload = recalcTourCostForSheet($sheet);
             if (payload && $sheet.hasClass('is-active')) {
@@ -14294,35 +14686,6 @@
         return qpSectionHead('fas fa-bed', title, 'YOUR JOURNEY • OUR CARE • MEMORABLE STAYS');
     }
 
-    function qpParseHotelStarCount(starCategory) {
-        var raw = String(starCategory || '').trim();
-        if (!raw) {
-            return 0;
-        }
-        var m = raw.match(/(\d+(?:\.\d+)?)/);
-        if (!m) {
-            return 0;
-        }
-        var n = Math.round(parseFloat(m[1]));
-        if (isNaN(n) || n <= 0) {
-            return 0;
-        }
-        return Math.min(5, n);
-    }
-
-    function qpHotelStarsHtml(starCategory) {
-        var count = qpParseHotelStarCount(starCategory);
-        if (count <= 0) {
-            return '';
-        }
-        var html = '<div class="qp-hotel-stars" aria-label="' + count + ' star">';
-        for (var i = 0; i < count; i++) {
-            html += '<i class="fas fa-star" aria-hidden="true"></i>';
-        }
-        html += '</div>';
-        return html;
-    }
-
     function qpHotelMealCode(mealPlan) {
         var meal = String(mealPlan || '').trim();
         if (!meal) {
@@ -14396,8 +14759,8 @@
         var legendMap = {
             EP: 'No Meals',
             CP: 'Breakfast',
-            MAP: 'Breakfast & Dinner',
-            AP: 'Breakfast, Lunch & Dinner',
+            MAP: 'Breakfast + Dinner',
+            AP: 'Breakfast + Lunch + Dinner',
             AI: 'All Inclusive'
         };
         var upper = String(code).toUpperCase();
@@ -14496,6 +14859,7 @@
             if (key === 'EP') {
                 mealName = 'Room Only';
             }
+            mealName = String(mealName || '').replace(/\s*,\s*/g, ' + ').replace(/\s*&\s*/g, ' + ');
             items.push({
                 code: key,
                 name: mealName ? (key + ' (' + mealName + ')') : key
@@ -14508,7 +14872,6 @@
             return '<span class="qp-meal-legend-item"><strong>' + esc(it.name) + '</strong></span>';
         });
         return '<div class="qp-meal-legend">' +
-            '<span class="qp-meal-legend-label">Meal Plan:</span> ' +
             parts.join('<span class="qp-meal-legend-dot"> • </span>') +
             '</div>';
     }
@@ -14619,7 +14982,6 @@
             var mealInfo = qpHotelMealLabels(d.meal_plan, d.room_type);
             var mealCode = qpHotelMealCode(d.meal_plan) || mealInfo.code || '';
             var cityText = String(d.city || '').trim();
-            var starsHtml = qpHotelStarsHtml(d.star_category);
             var roomsNum = parseInt(d.rooms, 10);
             var roomsPad = (!isNaN(roomsNum) && roomsNum >= 0) ? pad2(roomsNum) : (d.rooms !== '' && d.rooms != null ? String(d.rooms) : '00');
             var roomTypeText = '';
@@ -14649,7 +15011,7 @@
             html += qpHotelValueCell(
                 '<div class="qp-hotel-primary">' +
                 previewEditable(previewVal(d.name), base + 'name', { cls: 'q-preview-cell-edit' }) +
-                '</div>' + starsHtml,
+                '</div>',
                 'qp-hotel-field-hotel'
             );
             html += qpHotelValueCell(
@@ -15703,16 +16065,9 @@
     }
 
     function qpItinMealLabel(day) {
-        var mealVal = String((day && (day.meal || day.meals || day.meal_plan)) || '').trim();
+        var mealVal = itineraryMealStoredValue((day && (day.meal || day.meals || day.meal_plan)) || '');
         if (mealVal) {
-            // Expand codes (MAP → Modified American Plan) for preview pills only.
-            var parts = mealVal.split(/\s*[·|,/]\s*/).map(function (part) {
-                return qpHotelMealFullName(part);
-            }).filter(Boolean);
-            if (parts.length) {
-                return parts.join(' + ');
-            }
-            return qpHotelMealFullName(mealVal);
+            return mealVal;
         }
         var text = ((day && day.title) || '') + ' ' + String((day && day.description) || '').replace(/<[^>]*>/g, ' ');
         text = text.toLowerCase();
@@ -17101,6 +17456,9 @@
                 var id = String(opt.category_id || opt.id || '');
                 if (!id) return;
                 qPricingOptionsState[id] = pricingStateFromSavedOption(opt, csTaxFallback);
+                if (opt.tour_cost && typeof opt.tour_cost === 'object') {
+                    seedOptionTourCostRates(id, opt.tour_cost);
+                }
             });
             if (cs.active_option_id) {
                 qActiveHotelCategoryId = String(cs.active_option_id);
@@ -17157,6 +17515,9 @@
                 var id = String(opt.category_id || opt.id || '');
                 if (!id || qPricingOptionsState[id]) return;
                 qPricingOptionsState[id] = pricingStateFromSavedOption(opt, draftTaxFallback);
+                if (opt.tour_cost && typeof opt.tour_cost === 'object') {
+                    seedOptionTourCostRates(id, opt.tour_cost);
+                }
             });
             if (draft.active_option_id || draft.cost_sheet.active_option_id) {
                 qActiveHotelCategoryId = String(draft.active_option_id || draft.cost_sheet.active_option_id);
@@ -19536,6 +19897,7 @@
             e.stopPropagation();
             var $row = $(this).closest('.q-hotel-row');
             var name = $(this).attr('data-name') || $.trim($row.find('.h-name').val());
+            rememberHotelNameSearch($row);
             hideHotelMenus($row);
             openQHotelCreateModal(name, $row);
         });
@@ -19556,28 +19918,49 @@
             resetQCityCreateForm();
         });
 
-        $('#qHotelCreateForm').on('submit', function (e) {
-            e.preventDefault();
-            saveQHotelCreateForm();
-        });
-
-        $('#qHotelCreateModal').on('shown.bs.modal', function () {
-            $('#qHotelCreateName').trigger('focus');
-        }).on('hidden.bs.modal', function () {
+        $('#hotelFormModal').on('hidden.bs.modal', function () {
+            var $row = qHotelCreateTargetRow;
             qHotelCreateTargetRow = null;
-            resetQHotelCreateForm();
+            if (qHotelCreatePendingSelect) {
+                return;
+            }
+            if ($row && $row.length && restoreUnselectedHotelName($row)) {
+                hideHotelMenus($row);
+                refreshPricingSupplierNames();
+                saveFormDraftToStorage();
+            }
         });
 
         $(document).on('focus click', '.h-name', function () {
-            showHotelNameSuggestions($(this).closest('.q-hotel-row'));
+            var $row = $(this).closest('.q-hotel-row');
+            rememberHotelNameSearch($row, { useCurrentValue: true });
+            showHotelNameSuggestions($row);
         });
         $(document).on('input', '.h-name', function () {
             var $row = $(this).closest('.q-hotel-row');
+            rememberHotelNameSearch($row, { useCurrentValue: false });
             $row.find('.h-hotel-id').val('');
+            $row.find('.h-star-category').val('');
             clearTimeout(qHotelNameTimer);
             qHotelNameTimer = setTimeout(function () {
                 showHotelNameSuggestions($row);
             }, 250);
+        });
+        $(document).on('blur', '.h-name', function () {
+            var $row = $(this).closest('.q-hotel-row');
+            window.setTimeout(function () {
+                if (hotelCreateUiHoldsRow($row) || $row.find('.h-name').is(':focus')) {
+                    return;
+                }
+                hideHotelMenus($row);
+                if (restoreUnselectedHotelName($row)) {
+                    refreshPricingSupplierNames();
+                    if (typeof syncHotelSharedStayFieldsAcrossOptions === 'function') {
+                        syncHotelSharedStayFieldsAcrossOptions($row);
+                    }
+                    saveFormDraftToStorage();
+                }
+            }, 180);
         });
         $(document).on('mousedown', '.q-hotel-name-pick', function (e) {
             e.preventDefault();
@@ -19587,6 +19970,7 @@
             var hotel = (cache.hotels || []).find(function (h) { return parseInt(h.id, 10) === hotelId; });
             if (hotel) {
                 applyHotelMasterToRow($row, hotel, { forceFill: true });
+                commitHotelRowSelection($row);
                 // City may have been filled from the hotel master — keep options aligned.
                 syncHotelSharedStayFieldsAcrossOptions($row);
             }
@@ -19688,8 +20072,26 @@
         });
 
         $(document).on('click', function (e) {
-            if (!$(e.target).closest('.q-hotel-combo').length) {
-                hideHotelMenus();
+            if ($(e.target).closest('.q-hotel-combo').length) {
+                return;
+            }
+            if ($(e.target).closest('#hotelFormModal, #hotelFormNoticeModal').length) {
+                return;
+            }
+            hideHotelMenus();
+            var restored = false;
+            $('.q-hotel-row').each(function () {
+                var $row = $(this);
+                if (hotelCreateUiHoldsRow($row) || $row.find('.h-name').is(':focus')) {
+                    return;
+                }
+                if (restoreUnselectedHotelName($row)) {
+                    restored = true;
+                }
+            });
+            if (restored) {
+                refreshPricingSupplierNames();
+                saveFormDraftToStorage();
             }
         });
 
@@ -19783,13 +20185,17 @@
                     }
                 }
             }
-            clearTourCostRateEdits();
             recalcCosts();
         });
 
         $(document).on('input change', '.q-cost', function () {
-            clearTourCostRateEdits();
-            recalcCosts();
+            var $costSheet = $(this).closest('.q-pricing-option-sheet');
+            clearTourCostRateEdits($costSheet);
+            if ($costSheet.length) {
+                recalcPricingOptionSheet($costSheet);
+            } else {
+                recalcCosts();
+            }
         });
         $(document).on('input change', '.cc-label', function () {
             saveFormDraftToStorage();
@@ -19803,17 +20209,18 @@
             } else {
                 $sheet.attr('data-profit-source', isPercent ? 'percent' : 'amount');
             }
-            clearTourCostRateEdits();
-            recalcCosts();
+            clearTourCostRateEdits($sheet);
+            recalcPricingOptionSheet($sheet);
         });
         $(document).on('input', '.q-sheet-price-per-adult', function () {
+            var $ppaSheet = $(this).closest('.q-pricing-option-sheet');
             if ($.trim($(this).val()) === '') {
                 $(this).removeAttr('data-user-edited');
             } else {
                 $(this).attr('data-user-edited', '1');
             }
-            clearTourCostRateEdits();
-            recalcCosts();
+            clearTourCostRateEdits($ppaSheet);
+            recalcPricingOptionSheet($ppaSheet);
         });
 
         $(document).on('change', '#qFlightRows .f-journey-type', function () {
@@ -20342,11 +20749,11 @@
                 'fill:currentColor;overflow:visible;flex-shrink:0;}' +
                 '.qp-acc-ico svg.qp-fa-svg,.qp-terms-icon svg.qp-fa-svg,.qp-terms-check svg.qp-fa-svg,' +
                 '.qp-rev-rating-stars svg.qp-fa-svg,.qp-rev-stars svg.qp-fa-svg,.qp-rev-shield svg.qp-fa-svg,' +
-                '.qp-hotel-stars svg.qp-fa-svg,.qp-support-ico svg.qp-fa-svg,.qp-day-meta svg.qp-fa-svg,' +
+                '.qp-support-ico svg.qp-fa-svg,.qp-day-meta svg.qp-fa-svg,' +
                 '.qp-sec-ico svg.qp-fa-svg,.qp-notes-hd-ico svg.qp-fa-svg{width:1em;height:1em;}' +
                 '.qp-acc-ico svg.qp-fa-svg{width:1.05em;height:1.05em;}' +
                 '.qp-terms-check svg.qp-fa-svg{width:.72em;height:.72em;}' +
-                '.qp-rev-rating-stars svg.qp-fa-svg,.qp-hotel-stars svg.qp-fa-svg{width:.95em;height:.95em;}';
+                '.qp-rev-rating-stars svg.qp-fa-svg{width:.95em;height:.95em;}';
             // Remove page-level @media print rules (they hide everything outside #qPreviewPrintArea
             // and can blank the popup if matched incorrectly). Rebuild print styles below.
             (function stripPrintMedia() {
@@ -23553,6 +23960,9 @@
                         var id = String(opt.category_id || opt.id || '');
                         if (!id) return;
                         qPricingOptionsState[id] = pricingStateFromSavedOption(opt, localTaxFallback);
+                        if (opt.tour_cost && typeof opt.tour_cost === 'object') {
+                            seedOptionTourCostRates(id, opt.tour_cost);
+                        }
                     });
                     if (localDraft.active_option_id || localDraft.cost_sheet.active_option_id) {
                         qActiveHotelCategoryId = String(localDraft.active_option_id || localDraft.cost_sheet.active_option_id);

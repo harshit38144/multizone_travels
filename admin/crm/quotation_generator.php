@@ -4391,6 +4391,8 @@ $qWizardSteps = [
             border-radius: 10px;
             border-color: #e2e8f0;
             font-size: 0.94rem;
+            min-height: 120px;
+            resize: vertical;
         }
 
         .q-ai-incl-modal #qAiInclResult:focus,
@@ -11828,6 +11830,44 @@ $qWizardSteps = [
             padding: 0.15rem 0 0.2rem;
         }
 
+        .crm-quotation-gen .q-tour-balance {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.55rem;
+            margin: 0.2rem 0.8rem 0.35rem;
+            padding: 0.32rem 0.6rem;
+            border-radius: 10px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+
+        .crm-quotation-gen .q-tour-balance-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+
+        .crm-quotation-gen .q-tour-balance-amount {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .crm-quotation-gen .q-tour-balance.is-add {
+            color: #c2410c;
+            background: #fff7ed;
+        }
+
+        .crm-quotation-gen .q-tour-balance.is-remove {
+            color: #b91c1c;
+            background: #fef2f2;
+        }
+
+        .crm-quotation-gen .q-tour-balance.is-balanced {
+            color: #15803d;
+            background: #f0fdf4;
+        }
+
         .crm-quotation-gen .q-tour-cost-row {
             display: flex;
             align-items: center;
@@ -15035,21 +15075,6 @@ $qWizardSteps = [
             font-weight: 500;
             color: var(--qp-hotel-muted);
             border-bottom: none !important;
-        }
-
-        .qp-hotel-stars {
-            display: flex;
-            align-items: center;
-            gap: 2px;
-            margin-top: 3px;
-            line-height: 1;
-        }
-
-        .qp-hotel-stars .fa-star {
-            color: var(--qp-hotel-red);
-            font-size: 9px;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
         }
 
         @media screen and (max-width: 900px) {
@@ -19412,6 +19437,21 @@ $qWizardSteps = [
             color: var(--q-text) !important;
         }
 
+        [data-theme="dark"] .crm-quotation-gen .q-tour-balance.is-add {
+            color: #fdba74 !important;
+            background: rgba(194, 65, 12, 0.18) !important;
+        }
+
+        [data-theme="dark"] .crm-quotation-gen .q-tour-balance.is-remove {
+            color: #fca5a5 !important;
+            background: rgba(185, 28, 28, 0.2) !important;
+        }
+
+        [data-theme="dark"] .crm-quotation-gen .q-tour-balance.is-balanced {
+            color: #86efac !important;
+            background: rgba(21, 128, 61, 0.2) !important;
+        }
+
         [data-theme="dark"] .crm-quotation-gen .q-tour-cost-card,
         [data-theme="dark"] .crm-quotation-gen .q-tour-cost-hd,
         [data-theme="dark"] .crm-quotation-gen .q-tour-cost-row,
@@ -19507,7 +19547,7 @@ $qWizardSteps = [
         body.q-preview-only .q-city-create-modal,
         body.q-preview-only .q-day-ai-modal,
         body.q-preview-only .q-extra-cost-modal,
-        body.q-preview-only #qHotelCreateModal,
+        body.q-preview-only #hotelFormModal,
         body.q-preview-only #qFlightSearchModal,
         body.q-preview-only #qItineraryImageModal,
         body.q-preview-only #qSupplierMailModal {
@@ -19555,6 +19595,7 @@ $qWizardSteps = [
         }
 
     </style>
+    <link rel="stylesheet" href="crm/assets/hotel_form_modal.css?v=7">
 </head>
 
 <body class="hold-transition sidebar-mini layout-fixed<?= !empty($qPreviewOnly) ? ' q-preview-only' : '' ?>">
@@ -20561,7 +20602,7 @@ $qWizardSteps = [
                         <div class="q-ai-incl-modal-icon"><i class="fas fa-magic"></i></div>
                         <div>
                             <h5 class="modal-title mb-0" id="qAiItineraryModalLabel">AI Suggest — Full Itinerary</h5>
-                            <p class="q-day-ai-modal-sub mb-0">Set day headings, then generate a ~60–65 word description for each day. Images, meals and overnight stays are kept.</p>
+                            <p class="q-day-ai-modal-sub mb-0">Set day-wise headings or provide detailed itinerary instructions to generate a professional 40–45-word description for each day.</p>
                         </div>
                     </div>
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
@@ -20582,7 +20623,7 @@ $qWizardSteps = [
 
                     <div class="form-group mb-0">
                         <label class="q-label" for="qAiItineraryNotes">Extra instructions <span class="text-muted font-weight-normal">(optional)</span></label>
-                        <textarea class="form-control" id="qAiItineraryNotes" rows="2" placeholder="e.g. Preferred travel pace, must-see attractions, family-friendly activities, avoid duplicate sightseeing..."></textarea>
+                        <textarea class="form-control" id="qAiItineraryNotes" rows="5" placeholder="Paste your day-wise itinerary, sightseeing details, activities, or additional instructions to generate professionally rephrased itinerary content..."></textarea>
                     </div>
                 </div>
                 <div class="modal-footer q-ai-incl-footer">
@@ -21060,70 +21101,7 @@ $qWizardSteps = [
         </div>
     </div>
 
-    <div class="modal fade q-city-create-modal" id="qHotelCreateModal" tabindex="-1" role="dialog" aria-labelledby="qHotelCreateModalLabel" aria-hidden="true" data-backdrop="static">
-        <div class="modal-dialog modal-dialog-centered" role="document">
-            <div class="modal-content">
-                <form id="qHotelCreateForm" action="#" method="post" onsubmit="return false;">
-                    <div class="modal-header">
-                        <h5 class="modal-title mb-0" id="qHotelCreateModalLabel"><i class="fas fa-hotel mr-2"></i>Create Hotel</h5>
-                        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="alert alert-danger d-none" id="qHotelCreateError"></div>
-                        <div class="form-group">
-                            <label>Destination</label>
-                            <input type="text" class="form-control" id="qHotelCreateDestName" readonly>
-                            <input type="hidden" id="qHotelCreateDestId" value="">
-                        </div>
-                        <div class="form-group">
-                            <label class="label-req">City</label>
-                            <input type="text" class="form-control" id="qHotelCreateCityName" readonly>
-                            <input type="hidden" id="qHotelCreateCityId" value="">
-                            <small class="form-text text-muted">Select or create the city on the hotel row first.</small>
-                        </div>
-                        <div class="form-group">
-                            <label class="label-req" for="qHotelCreateName">Hotel Name</label>
-                            <input type="text" class="form-control" id="qHotelCreateName" placeholder="Enter hotel name" required autocomplete="off">
-                        </div>
-                        <div class="form-group">
-                            <label class="label-req" for="qHotelCreateStar">Star Category</label>
-                            <select class="form-control" id="qHotelCreateStar" required>
-                                <option>1 Star</option>
-                                <option>2 Star</option>
-                                <option selected>3 Star</option>
-                                <option>4 Star</option>
-                                <option>5 Star</option>
-                            </select>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="qHotelCreateRoom">Room Type</label>
-                                    <input type="text" class="form-control" id="qHotelCreateRoom" placeholder="e.g. Deluxe Room" autocomplete="off">
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="qHotelCreateMeal">Meal Plan</label>
-                                    <input type="text" class="form-control" id="qHotelCreateMeal" placeholder="CP / MAP / AP" autocomplete="off">
-                                </div>
-                            </div>
-                        </div>
-                        <div class="form-group mb-0">
-                            <label for="qHotelCreateRate">Rate (₹)</label>
-                            <input type="number" step="0.01" min="0" class="form-control" id="qHotelCreateRate" placeholder="0">
-                        </div>
-                    </div>
-                    <div class="modal-footer justify-content-between">
-                        <button type="button" class="btn btn-light border" data-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-primary" id="qHotelCreateSubmit">
-                            <i class="fas fa-plus-circle mr-1"></i>Create Hotel
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
+    <?php include __DIR__ . '/includes/hotel_form_modal.php'; ?>
 
     <div class="modal fade" id="qPreviewModal" tabindex="-1" role="dialog" aria-labelledby="qPreviewModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable qp-a4-dialog" role="document">
@@ -21284,7 +21262,8 @@ $qWizardSteps = [
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0/dist/js/select2.min.js"></script>
     <script src="crm/assets/vendor/html2pdf.bundle.min.js?v=1"></script>
     <script src="crm/assets/airport_timezones.js?v=3"></script>
-    <script src="crm/assets/quotation_generator.js?v=457" charset="utf-8"></script>
+    <script src="crm/assets/hotel_form_modal.js?v=7"></script>
+    <script src="crm/assets/quotation_generator.js?v=470" charset="utf-8"></script>
     <script src="crm/assets/quotation_flight_search.js?v=41"></script>
     <script src="crm/assets/quotation_itinerary_images.js?v=9"></script>
     <script src="crm/assets/quotation_supplier_mail.js?v=26"></script>

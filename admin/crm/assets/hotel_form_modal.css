@@ -1,0 +1,471 @@
+#hotelFormModal {
+    z-index: 2000;
+}
+#hotelFormModal.show ~ .modal-backdrop,
+.modal-backdrop.hotel-form-backdrop {
+    z-index: 1990;
+}
+        #hotelFormModal .hotel-current-image-wrap {
+            margin-top: 0.65rem;
+            display: none;
+        }
+
+        #hotelFormModal .hotel-current-image-wrap.is-visible {
+            display: block;
+        }
+
+        #hotelFormModal .hotel-current-image-wrap img {
+            max-width: 100%;
+            max-height: 120px;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+            object-fit: cover;
+        }
+
+        #hotelFormModal .btn-hotel-delete-form {
+            background: #dc2626;
+            border: none;
+            color: #fff;
+            font-weight: 700;
+            padding: 0.55rem 1.1rem;
+            border-radius: 8px;
+            display: none;
+        }
+
+        #hotelFormModal .btn-hotel-delete-form:hover {
+            background: #b91c1c;
+            color: #fff;
+        }
+
+        #hotelFormModal.is-edit-mode .btn-hotel-delete-form {
+            display: inline-flex;
+            align-items: center;
+        }
+        /* Hotel form modal */
+        #hotelFormModal .hotel-form-dialog {
+            max-width: 1100px;
+            width: calc(100% - 1.5rem);
+            max-height: calc(100vh - 2rem);
+            margin: 1rem auto;
+            display: flex;
+            align-items: stretch;
+        }
+        #hotelFormModal .modal-content.hotel-form-shell {
+            border: none;
+            border-radius: 16px;
+            box-shadow: 0 24px 48px rgba(15, 23, 42, 0.18);
+            display: flex;
+            flex-direction: column;
+            max-height: calc(100vh - 2rem);
+            overflow: hidden;
+            min-height: 0;
+        }
+        #hotelFormModal #hotelFormInner {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            min-height: 0;
+            max-height: 100%;
+            overflow: hidden;
+        }
+        #hotelFormModal .modal-header.hotel-form-hd {
+            flex: 0 0 auto;
+            background: #b91c1c;
+            color: #fff;
+            border: none;
+            padding: 0.85rem 1.15rem;
+            align-items: center;
+        }
+        #hotelFormModal .modal-header.hotel-form-hd .modal-title,
+        #hotelFormModal .modal-header.hotel-form-hd .modal-title span {
+            font-weight: 800;
+            font-size: 1.15rem;
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            color: #fff !important;
+        }
+        #hotelFormModal .modal-header.hotel-form-hd .modal-title i {
+            font-size: 1rem;
+            padding-right: 0.7rem;
+            border-right: 1px solid rgba(255, 255, 255, 0.45);
+            color: #fff !important;
+        }
+        #hotelFormModal .modal-header.hotel-form-hd .close {
+            color: #fff;
+            text-shadow: none;
+            opacity: 0.9;
+        }
+        #hotelFormModal .modal-body.hotel-modal-bd {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-x: hidden;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            padding: 1rem 1.1rem 1.15rem;
+            background: #f8fafc;
+        }
+        #hotelFormModal .form-control,
+        #hotelFormModal .custom-select,
+        #hotelFormModal select.form-control {
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            min-height: 40px;
+            box-shadow: none;
+            color: #111827;
+        }
+        #hotelFormModal .form-control:focus,
+        #hotelFormModal select.form-control:focus {
+            border-color: #b91c1c;
+            box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.12);
+        }
+        #hotelFormModal .custom-file {
+            height: 40px;
+        }
+        #hotelFormModal .custom-file-label {
+            height: 40px;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 0.45rem 7.4rem 0.45rem 0.85rem;
+            font-weight: 700;
+            color: #111827;
+            background: #fff;
+        }
+        #hotelFormModal .custom-file-label::after {
+            height: 38px;
+            padding: 0.45rem 0.85rem 0.45rem 1.7rem;
+            border: 0;
+            border-left: 1px solid #f1f5f9;
+            border-radius: 0 8px 8px 0;
+            background: #fff;
+            color: #b91c1c;
+            font-weight: 700;
+            content: "Browse";
+        }
+        #hotelFormModal .custom-file-label::before {
+            content: "\f07c";
+            font-family: "Font Awesome 5 Free";
+            font-weight: 900;
+            position: absolute;
+            right: 5.15rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #b91c1c;
+            z-index: 4;
+            pointer-events: none;
+        }
+        #hotelFormModal .hotel-modal-bd label {
+            font-weight: 700;
+            color: #212529;
+            margin-bottom: 0.35rem;
+            font-size: 0.85rem;
+        }
+        #hotelFormModal .label-req::after {
+            content: " *";
+            color: #dc3545;
+        }
+        #hotelFormModal .text-help {
+            font-size: 0.75rem;
+            color: #6c757d;
+            margin-top: 0.25rem;
+        }
+        #hotelFormModal .text-disclaimer {
+            font-size: 0.75rem;
+            color: #dc3545;
+            margin-top: 0.35rem;
+        }
+        #hotelFormModal .text-tip {
+            font-size: 0.75rem;
+            color: #28a745;
+            margin-top: 0.35rem;
+        }
+        #hotelFormModal .hotel-info-card {
+            border: 1px solid #f1d5d5;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 1rem;
+            background: #fff;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+        #hotelFormModal .hotel-panel-hd-blue {
+            background: #b91c1c;
+            color: #fff;
+            font-weight: 700;
+            padding: 0.62rem 0.95rem;
+            font-size: 0.95rem;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+        }
+        #hotelFormModal .hotel-info-card-bd {
+            padding: 1rem;
+        }
+        #hotelFormModal .hotel-sub-card {
+            border: 1px solid #f1d5d5;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 1rem;
+            background: #fff;
+        }
+        #hotelFormModal .hotel-sub-card:last-child {
+            margin-bottom: 0;
+        }
+        #hotelFormModal .hotel-sub-card-bd {
+            padding: 1rem;
+        }
+        #hotelFormModal .hotel-panel-hd-green,
+        #hotelFormModal .hotel-panel-hd-teal {
+            color: #fff;
+            font-weight: 700;
+            padding: 0.5rem 0.85rem;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            margin: 0;
+        }
+        #hotelFormModal .hotel-panel-hd-green,
+        #hotelFormModal .hotel-panel-hd-teal {
+            background: #b91c1c;
+        }
+        #hotelFormModal .hotel-panel-hd-green span,
+        #hotelFormModal .hotel-panel-hd-teal span {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        #hotelFormModal .hotel-panel-hd-green .btn-sm-h,
+        #hotelFormModal .hotel-panel-hd-teal .btn-sm-h {
+            background: #fff;
+            border: 0;
+            color: #b91c1c;
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 0.28rem 0.65rem;
+            border-radius: 8px;
+        }
+        #hotelFormModal .hotel-empty-box {
+            border: 1.5px dashed #f0c2c2;
+            border-radius: 10px;
+            padding: 1.35rem 1rem;
+            text-align: center;
+            color: #6b7280;
+            font-size: 0.85rem;
+            background: #fff;
+            margin-bottom: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.45rem;
+        }
+        #hotelFormModal .hotel-empty-box i {
+            color: #e7a0a0;
+            font-size: 1.35rem;
+        }
+        #hotelFormModal .hotel-dynamic-list {
+            margin: 0;
+            padding: 0;
+        }
+        #hotelFormModal .hotel-line-item {
+            position: relative;
+            padding-top: 0.25rem;
+            padding-right: 1.75rem;
+            margin-bottom: 1rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid #e9ecef;
+        }
+        #hotelFormModal .hotel-line-item:last-child {
+            margin-bottom: 0;
+            padding-bottom: 0;
+            border-bottom: none;
+        }
+        #hotelFormModal .hotel-line-item .hotel-line-remove {
+            position: absolute;
+            top: 0;
+            right: 0;
+            padding: 0.15rem 0.35rem;
+            font-size: 1rem;
+            line-height: 1;
+            color: #adb5bd;
+            opacity: 0.85;
+        }
+        #hotelFormModal .hotel-line-item .hotel-line-remove:hover {
+            color: #dc3545;
+            opacity: 1;
+        }
+        #hotelFormModal .hotel-line-item .form-group:last-child {
+            margin-bottom: 0;
+        }
+        #hotelFormModal .hotel-line-item .input-group-text {
+            background: #e9ecef;
+            color: #495057;
+            font-weight: 600;
+        }
+        #hotelFormModal .modal-footer.hotel-form-ft {
+            flex: 0 0 auto;
+            background: #fff;
+            border-top: 1px solid #f1f5f9;
+            padding: 0.85rem 1.15rem 1rem;
+            gap: 0.65rem;
+        }
+        #hotelFormModal .btn-hotel-primary {
+            background: #b91c1c;
+            border: none;
+            color: #fff;
+            font-weight: 700;
+            padding: 0.55rem 1.15rem;
+            border-radius: 10px;
+            box-shadow: none;
+        }
+        #hotelFormModal .btn-hotel-primary:hover {
+            background: #991b1b;
+            color: #fff;
+        }
+        #hotelFormModal .btn-hotel-ghost {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            color: #b91c1c;
+            font-weight: 700;
+            padding: 0.55rem 1.05rem;
+            border-radius: 10px;
+        }
+        #hotelFormModal .btn-hotel-ghost:hover {
+            background: #fff5f5;
+            color: #991b1b;
+        }
+        #hotelFormModal .hotel-dest-combobox,
+        #hotelFormModal .hotel-city-combobox {
+            position: relative;
+        }
+        #hotelFormModal .hotel-dest-menu,
+        #hotelFormModal .hotel-city-menu {
+            position: absolute;
+            top: calc(100% + 2px);
+            left: 0;
+            right: 0;
+            z-index: 1060;
+            max-height: 220px;
+            overflow-y: auto;
+            background: #fff;
+            border: 1px solid #ced4da;
+            border-radius: 0.25rem;
+            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.12);
+        }
+        #hotelFormModal .hotel-dest-item,
+        #hotelFormModal .hotel-city-item {
+            display: block;
+            width: 100%;
+            padding: 0.55rem 0.75rem;
+            border: 0;
+            background: transparent;
+            color: #212529;
+            text-align: left;
+            cursor: pointer;
+        }
+        #hotelFormModal .hotel-dest-item:hover,
+        #hotelFormModal .hotel-dest-item:focus,
+        #hotelFormModal .hotel-city-item:hover,
+        #hotelFormModal .hotel-city-item:focus {
+            background: #f1f3f5;
+            outline: none;
+        }
+        #hotelFormModal .hotel-dest-empty,
+        #hotelFormModal .hotel-city-empty {
+            padding: 0.65rem 0.75rem;
+            color: #6c757d;
+            font-size: 0.9rem;
+        }
+#hotelFormNoticeModal {
+    z-index: 2300;
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(15, 23, 42, 0.45);
+}
+#hotelFormNoticeModal.is-open {
+    display: flex;
+    opacity: 1;
+}
+#hotelFormNoticeModal .hotel-form-notice-dialog {
+    max-width: 380px;
+}
+#hotelFormNoticeModal .hotel-form-notice-card {
+    border: 0;
+    border-radius: 14px;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18);
+}
+#hotelFormNoticeModal .modal-body {
+    padding: 1.35rem 1.25rem 0.4rem;
+}
+#hotelFormNoticeModal .hotel-form-notice-icon {
+    width: 46px;
+    height: 46px;
+    margin: 0 auto 0.75rem;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    background: #fff7ed;
+    color: #c2410c;
+}
+#hotelFormNoticeModal.is-error .hotel-form-notice-icon {
+    background: #fef2f2;
+    color: #b91c1c;
+}
+#hotelFormNoticeModal.is-success .hotel-form-notice-icon {
+    background: #ecfdf5;
+    color: #047857;
+}
+#hotelFormNoticeModal .hotel-form-notice-title {
+    margin: 0 0 0.35rem;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+#hotelFormNoticeModal .hotel-form-notice-msg {
+    color: #475569;
+    font-size: 0.92rem;
+    line-height: 1.45;
+}
+#hotelFormNoticeModal .modal-footer {
+    border: 0;
+    padding: 0.85rem 1.15rem 1.15rem;
+    gap: 0.5rem;
+}
+#hotelFormNoticeModal .hotel-form-notice-ok,
+#hotelFormNoticeModal .hotel-form-notice-cancel {
+    min-width: 88px;
+    border-radius: 8px;
+    font-weight: 700;
+    padding: 0.4rem 0.9rem;
+}
+#hotelFormNoticeModal .hotel-form-notice-ok {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #fff;
+}
+#hotelFormNoticeModal.is-error .hotel-form-notice-ok {
+    background: #b91c1c;
+    border-color: #b91c1c;
+}
+#hotelFormNoticeModal .hotel-form-notice-cancel {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    color: #475569;
+}
+.modal-backdrop.hotel-form-notice-backdrop {
+    z-index: 2290;
+}
+@media (max-height: 720px) {
+    #hotelFormModal .hotel-form-dialog,
+    #hotelFormModal .modal-content.hotel-form-shell {
+        max-height: calc(100vh - 1rem);
+    }
+}

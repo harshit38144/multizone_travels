@@ -18,7 +18,11 @@ $excludeQuotationId = max(0, (int) ($_POST['exclude_quotation_id'] ?? $_GET['exc
 $preferAi = (int) ($_POST['prefer_ai'] ?? $_GET['prefer_ai'] ?? 0) === 1;
 $reusePrevious = (int) ($_POST['reuse_previous'] ?? $_GET['reuse_previous'] ?? 0) === 1;
 
-$totalDays = $nights + 1;
+$detectedDays = crmAiDetectItineraryDayCount($notes);
+$totalDays = $detectedDays > 0 ? $detectedDays : ($nights + 1);
+if ($detectedDays > 0) {
+    $nights = max(0, $totalDays - 1);
+}
 
 // Optional day headings from the AI Suggest modal (preserve exactly).
 $dayHeadings = [];
@@ -106,6 +110,8 @@ crmAiJsonResponse([
     'match_label' => '',
     'message' => trim((string) ($result['message'] ?? '')),
     'itinerary' => $result['itinerary'] ?? [],
+    'nights' => (int) ($result['nights'] ?? $nights),
+    'days' => (int) ($result['days'] ?? $totalDays),
     'model' => (string) ($result['model'] ?? ''),
     'elapsed_ms' => $elapsedMs,
     'ai_configured' => crmAiUseGemini(),

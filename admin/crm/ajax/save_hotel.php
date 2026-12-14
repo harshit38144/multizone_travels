@@ -46,6 +46,24 @@ if ($hotelName === '') {
 
 $starRating = max(0, min(5, $starRating));
 
+$dupStmt = $conn->prepare(
+    'SELECT id FROM crm_hotels
+     WHERE destination_id = ? AND city_id = ? AND LOWER(hotel_name) = LOWER(?) AND is_active = 1 AND id <> ?
+     LIMIT 1'
+);
+if ($dupStmt) {
+    $dupStmt->bind_param('iisi', $destinationId, $cityId, $hotelName, $id);
+    $dupStmt->execute();
+    $dupRes = $dupStmt->get_result();
+    $dupRow = $dupRes ? $dupRes->fetch_assoc() : null;
+    $dupStmt->close();
+    if ($dupRow) {
+        hotelJsonResponse(false, 'A hotel with this name already exists in this city.', [
+            'existing_id' => (int) $dupRow['id'],
+        ]);
+    }
+}
+
 $destCheck = $conn->prepare('SELECT id FROM destinations WHERE id = ? AND is_active = 1 LIMIT 1');
 if ($destCheck) {
     $destCheck->bind_param('i', $destinationId);

@@ -11,7 +11,7 @@ const CRM_QUOTATION_PDF_MAX_BYTES = 30 * 1024 * 1024;
 /** Absolute floor — blank multi-page Chrome shells are typically ~15–25KB. */
 const CRM_QUOTATION_PDF_MIN_BYTES = 40000;
 /** Bump when print/PDF markup rendering changes (forces stale PDFs to regenerate). */
-const CRM_QUOTATION_PDF_RENDER_REV = 'icons-svg-v6-chrome-paint-no-blank';
+const CRM_QUOTATION_PDF_RENDER_REV = 'icons-svg-v7-meal-legend';
 
 function crmQuotationPdfRenderHtmlPath(string $token): string
 {
