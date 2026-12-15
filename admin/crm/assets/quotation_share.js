@@ -386,12 +386,15 @@
         });
     }
 
-    function persistPdf(ids, built, filename) {
+    function persistPdf(ids, built, filename, pdfBlob) {
         var fd = new FormData();
         fd.append('quotation_id', String(ids.id));
         fd.append('version', String(ids.version));
         fd.append('file_name', filename || 'Quotation.pdf');
         fd.append('html', built && built.html ? built.html : '');
+        if (pdfBlob) {
+            fd.append('pdf', pdfBlob, filename || 'Quotation.pdf');
+        }
         return fetch(absUrl('crm/ajax/generate_quotation_pdf.php'), {
             method: 'POST',
             body: fd,
@@ -401,7 +404,10 @@
             return res.json();
         }).then(function (data) {
             if (!data || data.success === false) {
-                throw new Error((data && data.message) || 'Could not prepare the saved quotation PDF.');
+                var err = new Error((data && data.message) || 'Could not prepare the saved quotation PDF.');
+                err.needClientPdf = !!(data && data.need_client_pdf);
+                err.raw = data;
+                throw err;
             }
             if (data.version) {
                 ids.version = parseInt(data.version, 10) || ids.version;
@@ -421,6 +427,16 @@
                     file_name: (saved && saved.file_name) || filename,
                     reused: false
                 };
+            }).catch(function (err) {
+                // Production without Chrome: ask the preview frame helpers (if still
+                // available via a fresh build) — otherwise surface a clear message.
+                if (!err || !err.needClientPdf) {
+                    throw err;
+                }
+                throw new Error(
+                    (err.message || 'Server PDF engine unavailable.')
+                    + ' Install Chrome/Chromium on the server, or open the quotation and use Send from the save popup.'
+                );
             });
         });
     }
@@ -608,17 +624,21 @@
             var $btn = $('#qQuoteShareWaBtn').prop('disabled', true);
             state.waBusy = true;
             state.downloadStarted = false;
-            if (!openWhatsApp(phone, message)) {
-                state.waBusy = false;
-                $btn.prop('disabled', false);
-                return;
-            }
-            setStatus('WhatsApp opened. Preparing the saved quotation PDF…');
+            setStatus('Preparing the quotation PDF…');
+            // Prepare/validate PDF first, then open WhatsApp once.
             prepareFreshPdf().then(function (pdf) {
                 triggerDownload((pdf && pdf.ids) || pdfIds());
+                if (!openWhatsApp(phone, message)) {
+                    return;
+                }
                 setStatus('Quotation PDF downloaded. Attach it in WhatsApp before sending.');
             }).catch(function (err) {
-                setStatus((err && err.message ? err.message : 'Could not download the quotation PDF.') + ' WhatsApp is already open with the quotation message.', true);
+                setStatus(
+                    (err && err.message)
+                        ? err.message
+                        : 'Could not prepare the quotation PDF. Please try again.',
+                    true
+                );
             }).then(function () {
                 state.waBusy = false;
                 $btn.prop('disabled', false);

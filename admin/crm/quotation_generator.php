@@ -21263,7 +21263,7 @@ $qWizardSteps = [
     <script src="crm/assets/vendor/html2pdf.bundle.min.js?v=1"></script>
     <script src="crm/assets/airport_timezones.js?v=3"></script>
     <script src="crm/assets/hotel_form_modal.js?v=7"></script>
-    <script src="crm/assets/quotation_generator.js?v=471" charset="utf-8"></script>
+    <script src="crm/assets/quotation_generator.js?v=472" charset="utf-8"></script>
     <script src="crm/assets/quotation_flight_search.js?v=41"></script>
     <script src="crm/assets/quotation_itinerary_images.js?v=9"></script>
     <script src="crm/assets/quotation_supplier_mail.js?v=26"></script>

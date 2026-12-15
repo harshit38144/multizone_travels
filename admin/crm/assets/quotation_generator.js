@@ -21249,7 +21249,7 @@
                 if (typeof html2pdf !== 'function' || !html) {
                     return Promise.reject(new Error('Client PDF fallback unavailable.'));
                 }
-                // Sanitize SVG data-URI backgrounds in print HTML before html2canvas sees them.
+                // Sanitize SVG/WebP data-URI backgrounds in print HTML before html2canvas sees them.
                 var safeHtml = qSanitizeCssTextForHtml2Canvas(html);
 
                 var host = document.createElement('div');
@@ -21310,7 +21310,25 @@
                     qSanitizeDomForHtml2Canvas(stage);
 
                     var prep = stripImages
-                        ? Promise.resolve().then(function () { qStripAllPdfImages(clone); })
+                        ? Promise.resolve().then(function () {
+                            // Last-resort path after "Unsupported image type":
+                            // drop content <img> that still failed conversion AND
+                            // clear any remaining url()/svg/webp CSS image layers.
+                            qStripAllPdfImages(clone);
+                            qSanitizeDomForHtml2Canvas(clone);
+                            try {
+                                var view2 = (clone.ownerDocument && clone.ownerDocument.defaultView) || window;
+                                Array.prototype.forEach.call(clone.querySelectorAll('*'), function (el) {
+                                    try {
+                                        var cs = view2.getComputedStyle(el);
+                                        var cbi = cs ? String(cs.backgroundImage || '') : '';
+                                        if (cbi && cbi !== 'none' && /url\s*\(/i.test(cbi)) {
+                                            el.style.setProperty('background-image', 'none', 'important');
+                                        }
+                                    } catch (eClr) { /* ignore */ }
+                                });
+                            } catch (eSweep) { /* ignore */ }
+                        })
                         : qPreparePreviewImagesForPdf(clone).then(function () {
                             return qWaitForPdfImages(clone, 4000);
                         });
@@ -21333,8 +21351,9 @@
             var makeClientPdfBlob = function () {
                 return runClientCapture(false).catch(function (err) {
                     var msg = String((err && err.message) || err || '');
+                    qLogPdfImageIssue('client-capture-fail', msg);
                     if (/unsupported image type|unsupported image function|image type/i.test(msg)) {
-                        console.warn('PDF capture retry after CSS/image sanitize strip:', msg);
+                        console.warn('PDF capture retry after aggressive CSS/image sanitize:', msg);
                         return runClientCapture(true);
                     }
                     throw err;
@@ -21577,13 +21596,30 @@
         function qIsPdfUnsafeImageSrc(src) {
             src = String(src || '').trim().toLowerCase();
             if (!src) return true;
-            if (/^data:image\/(svg\+xml|webp|gif|bmp|x-icon|vnd\.microsoft\.icon)/i.test(src)) {
+            if (/^data:image\/(svg\+xml|webp|gif|bmp|avif|x-icon|vnd\.microsoft\.icon)/i.test(src)) {
                 return true;
             }
-            if (/\.(webp|svg|gif|bmp|ico)(\?|#|$)/i.test(src)) {
+            if (/\.(webp|svg|gif|bmp|ico|avif)(\?|#|$)/i.test(src)) {
                 return true;
             }
             return false;
+        }
+
+        /** CSS url()/image values that html2canvas/jsPDF cannot paint (throws "Unsupported image type"). */
+        function qIsPdfUnsafeCssImageValue(value) {
+            value = String(value || '');
+            if (!value || value === 'none') {
+                return false;
+            }
+            return /data:image\/(?:svg\+xml|webp|gif|bmp|avif|x-icon|vnd\.microsoft\.icon)/i.test(value)
+                || /\.(?:webp|svg|gif|bmp|ico|avif)(?:\?|#|"|'|\)|\s|$)/i.test(value)
+                || /(?:-webkit-)?(?:radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|image-set|cross-fade)\s*\(/i.test(value);
+        }
+
+        function qLogPdfImageIssue(kind, detail) {
+            try {
+                console.warn('[q-pdf-images]', kind, detail || '');
+            } catch (eLog) { /* ignore */ }
         }
 
         function qPreparePreviewImagesForPdf(rootEl) {
@@ -21612,6 +21648,7 @@
                             img.removeAttribute('srcset');
                             img.removeAttribute('crossorigin');
                         } else {
+                            qLogPdfImageIssue('img-rasterize-failed', src.slice(0, 200));
                             qHidePdfImage(img);
                         }
                         resolve();
@@ -21984,31 +22021,92 @@
         /**
          * html2canvas (bundled in html2pdf) only understands linear-gradient() as a CSS
          * image function. Quotation CSS uses background-image: url("data:image/svg+xml,…")
-         * for inclusion icons — that throws "Unsupported image type" on live (no Chrome
-         * headless → client capture). Strip those values before capture.
+         * for inclusion icons / hero art — that throws "Unsupported image type" on live
+         * (no Chrome headless → client capture). Also strip WebP/GIF/AVIF urls.
+         * Content photos stay as <img> and are rasterized to JPEG separately.
          */
         function qSanitizeCssTextForHtml2Canvas(css) {
             css = String(css || '');
-            // background-image: url("data:image/svg+xml…");
+            // data:image/(svg+xml|webp|gif|…) inside any url(...)
             css = css.replace(
-                /background-image\s*:\s*url\(\s*(['"]?)data:image\/svg\+xml[\s\S]*?\1\s*\)\s*;?/gi,
-                'background-image:none;'
+                /url\(\s*(['"]?)data:image\/(?:svg\+xml|webp|gif|bmp|avif|x-icon|vnd\.microsoft\.icon)[\s\S]*?\1\s*\)/gi,
+                'none'
             );
+            // Unquoted data URLs (no matching quote group)
             css = css.replace(
-                /background-image\s*:\s*url\(\s*data:image\/svg\+xml[^)]*\)\s*;?/gi,
-                'background-image:none;'
+                /url\(\s*data:image\/(?:svg\+xml|webp|gif|bmp|avif|x-icon|vnd\.microsoft\.icon)[^)]*\)/gi,
+                'none'
+            );
+            // File URLs with unsupported extensions
+            css = css.replace(
+                /url\(\s*(['"]?)[^)'"]+\.(?:svg|webp|gif|bmp|ico|avif)(?:\?[^)'"]*)?\1\s*\)/gi,
+                'none'
             );
             // Unsupported CSS image functions (html2canvas only allows linear-gradient)
             css = css.replace(
-                /background-image\s*:\s*(?:-webkit-)?(?:radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|image-set|cross-fade)\([^;]*\)\s*;?/gi,
-                'background-image:none;'
-            );
-            // Shorthand background: … url(data:image/svg+xml…) …
-            css = css.replace(
-                /url\(\s*(['"]?)data:image\/svg\+xml[\s\S]*?\1\s*\)/gi,
+                /(?:-webkit-)?(?:radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|image-set|cross-fade)\([^;{}]*\)/gi,
                 'none'
             );
+            // If a background-image declaration is still unsafe, drop the whole property.
+            css = css.replace(/background-image\s*:\s*([^;{}]+);?/gi, function (full, value) {
+                if (qIsPdfUnsafeCssImageValue(value) || /url\s*\(/i.test(value) && /svg|webp|gif|avif|image-set|cross-fade|radial-gradient|conic-gradient/i.test(value)) {
+                    return 'background-image:none;';
+                }
+                return full;
+            });
             return css;
+        }
+
+        function qClearUnsafeCssImagesOnElement(el, view) {
+            if (!el || !el.style) {
+                return;
+            }
+            var props = [
+                'background-image',
+                'background',
+                'list-style-image',
+                'border-image',
+                'border-image-source',
+                'mask-image',
+                '-webkit-mask-image',
+                'content'
+            ];
+            var i;
+            for (i = 0; i < props.length; i++) {
+                try {
+                    var inlineVal = String(el.style.getPropertyValue(props[i]) || '');
+                    if (inlineVal && qIsPdfUnsafeCssImageValue(inlineVal)) {
+                        qLogPdfImageIssue('clear-inline-css', props[i] + '=' + inlineVal.slice(0, 160));
+                        el.style.setProperty(props[i], props[i] === 'background' ? '' : 'none', 'important');
+                        if (props[i] === 'background') {
+                            el.style.setProperty('background-image', 'none', 'important');
+                        }
+                    }
+                } catch (eInline) { /* ignore */ }
+            }
+            if (!view) {
+                return;
+            }
+            try {
+                var cs = view.getComputedStyle(el);
+                if (!cs) {
+                    return;
+                }
+                var cbi = String(cs.backgroundImage || '');
+                if (cbi && cbi !== 'none' && qIsPdfUnsafeCssImageValue(cbi)) {
+                    qLogPdfImageIssue('clear-computed-bg', cbi.slice(0, 160));
+                    el.style.setProperty('background-image', 'none', 'important');
+                }
+                var mask = String(cs.maskImage || cs.webkitMaskImage || '');
+                if (mask && mask !== 'none' && qIsPdfUnsafeCssImageValue(mask)) {
+                    el.style.setProperty('mask-image', 'none', 'important');
+                    el.style.setProperty('-webkit-mask-image', 'none', 'important');
+                }
+                var listImg = String(cs.listStyleImage || '');
+                if (listImg && listImg !== 'none' && qIsPdfUnsafeCssImageValue(listImg)) {
+                    el.style.setProperty('list-style-image', 'none', 'important');
+                }
+            } catch (eCs) { /* ignore */ }
         }
 
         function qSanitizeDomForHtml2Canvas(rootEl) {
@@ -22019,35 +22117,14 @@
                     st.textContent = qSanitizeCssTextForHtml2Canvas(st.textContent || '');
                 });
             } catch (eStyle) { /* ignore */ }
+            var view = doc.defaultView || window;
             try {
                 var nodes = rootEl.querySelectorAll ? rootEl.querySelectorAll('*') : [];
                 Array.prototype.forEach.call(nodes, function (el) {
-                    try {
-                        if (!el.style) return;
-                        var bi = String(el.style.backgroundImage || '');
-                        if (/svg\+xml|radial-gradient|conic-gradient|image-set|cross-fade|repeating-/i.test(bi)) {
-                            el.style.backgroundImage = 'none';
-                        }
-                        var bg = String(el.style.background || '');
-                        if (/svg\+xml|radial-gradient|conic-gradient|image-set|cross-fade/i.test(bg)) {
-                            el.style.backgroundImage = 'none';
-                        }
-                    } catch (eNode) { /* ignore */ }
+                    qClearUnsafeCssImagesOnElement(el, view);
                 });
+                qClearUnsafeCssImagesOnElement(rootEl, view);
             } catch (eAll) { /* ignore */ }
-            // Neutralize stylesheet-applied SVG backgrounds via computed style override.
-            try {
-                var view = doc.defaultView || window;
-                Array.prototype.forEach.call(rootEl.querySelectorAll('*'), function (el) {
-                    try {
-                        var cs = view.getComputedStyle(el);
-                        var cbi = cs ? String(cs.backgroundImage || '') : '';
-                        if (cbi && cbi !== 'none' && /svg\+xml|radial-gradient|conic-gradient|image-set|cross-fade|repeating-/i.test(cbi)) {
-                            el.style.setProperty('background-image', 'none', 'important');
-                        }
-                    } catch (eCs) { /* ignore */ }
-                });
-            } catch (eComp) { /* ignore */ }
         }
 
         window.qDownloadPreviewPdf = function () {
@@ -23132,17 +23209,23 @@
                 var message = qQuoteShareBuildWhatsAppMessage();
                 var $btn = $('#qQuoteShareWaBtn').prop('disabled', true);
                 qQuoteShareState.waBusy = true;
-                qQuoteShareOpenWhatsApp(phone, message);
-                qQuoteShareSetStatus('WhatsApp opened. Preparing the saved quotation PDF…');
+                qQuoteShareSetStatus('Preparing the quotation PDF…');
                 var ids = {
                     id: qQuoteShareState.quotationId || (parseInt($('#q_id').val(), 10) || 0),
                     version: qQuoteShareState.version || 1
                 };
+                // Generate/validate PDF first, then open WhatsApp once (avoids empty tabs + stale errors).
                 qQuoteSharePrepareSavedPdf(ids).then(function (pdf) {
                     qTriggerServerPdfDownload((pdf && pdf.ids) || ids);
+                    qQuoteShareOpenWhatsApp(phone, message);
                     qQuoteShareSetStatus('Quotation PDF downloaded. Attach it in WhatsApp before sending.');
                 }).catch(function (err) {
-                    qQuoteShareSetStatus((err && err.message ? err.message : 'Could not download the quotation PDF.') + ' WhatsApp is already open with the quotation message.', true);
+                    qQuoteShareSetStatus(
+                        (err && err.message)
+                            ? err.message
+                            : 'Could not prepare the quotation PDF. Please try again.',
+                        true
+                    );
                 }).then(function () {
                     qQuoteShareState.waBusy = false;
                     $btn.prop('disabled', false);
