@@ -115,6 +115,61 @@
             border-color: #a10e15;
             color: #fff;
         }
+        /* Edit — same control used on leads preview footer */
+        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            width: 100px;
+            height: 40px;
+            border: none;
+            padding: 0 20px;
+            background-color: #000;
+            color: #fff;
+            font-weight: 700;
+            font-size: 14px;
+            line-height: 1;
+            text-decoration: none;
+            cursor: pointer;
+            border-radius: 10px;
+            box-shadow: none;
+            transition-duration: 0.3s;
+            box-sizing: border-box;
+            flex: 0 0 auto;
+            margin: 0;
+        }
+        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn .svg {
+            width: 13px;
+            height: 13px;
+            position: absolute;
+            right: 0;
+            margin-right: 20px;
+            fill: #fff;
+            transition-duration: 0.3s;
+            pointer-events: none;
+        }
+        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:hover,
+        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:focus {
+            color: transparent;
+            text-decoration: none;
+            background-color: #000;
+            outline: none;
+        }
+        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:hover .svg,
+        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:focus .svg {
+            right: 43%;
+            margin: 0;
+            padding: 0;
+            border: none;
+            transition-duration: 0.3s;
+        }
+        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:active {
+            transform: translate(3px, 3px);
+            transition-duration: 0.3s;
+            box-shadow: none;
+            color: transparent;
+        }
         #leadQuotationPreviewModal .qp-dl-btn {
             --qp-dl-main-focus: #2d8cf0;
             --qp-dl-font-color: #dedede;

@@ -698,6 +698,7 @@ foreach ($destinationLookup as $destId => $destName) {
     <link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min.css">
     <link rel="stylesheet" href="crm/assets/quotation_supplier_mail.css?v=5">
     <link rel="stylesheet" href="crm/assets/quotation_share.css?v=1">
+    <link rel="stylesheet" href="crm/assets/quotation_preview_modal.css?v=4">
     <style>
         .swal2-popup.leads-swal-popup {
             width: 22rem !important;
@@ -2549,310 +2550,7 @@ foreach ($destinationLookup as $destId => $destName) {
             box-shadow: 0 1px 3px rgba(46, 125, 50, 0.15);
         }
 
-        #leadQuotationPreviewModal .modal-dialog {
-            width: 210mm;
-            max-width: min(210mm, calc(100vw - 24px));
-            height: auto;
-            max-height: calc(100vh - 2rem);
-            margin: 1rem auto;
-        }
-        #leadQuotationPreviewModal .qp-modal-content {
-            border: none;
-            border-radius: 8px;
-            overflow: hidden;
-            box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22);
-            display: flex;
-            flex-direction: column;
-            width: 100%;
-            max-height: calc(100vh - 2rem);
-        }
-        #leadQuotationPreviewModal .qp-modal-header {
-            background: #c4121a;
-            color: #fff;
-            border-bottom: none;
-            padding: 12px 18px;
-            align-items: center;
-            flex: 0 0 auto;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-        }
-        #leadQuotationPreviewModal .qp-modal-header .modal-title,
-        #leadQuotationPreviewModal .qp-modal-header .modal-title i,
-        #leadQuotationPreviewModal .qp-modal-header .qp-modal-hint,
-        #leadQuotationPreviewModal .qp-modal-header .close,
-        #leadQuotationPreviewModal .qp-modal-header .close span {
-            color: #fff !important;
-            text-shadow: none;
-        }
-        #leadQuotationPreviewModal .qp-modal-header .modal-title {
-            font-size: 1.05rem;
-            font-weight: 700;
-            letter-spacing: 0.02em;
-        }
-        #leadQuotationPreviewModal .qp-modal-hint {
-            display: block;
-            color: #fff !important;
-            font-size: 11px;
-            margin-top: 2px;
-        }
-        #leadQuotationPreviewModal .qp-modal-unsaved {
-            color: #ffe08a !important;
-        }
-        #leadQuotationPreviewModal .qp-modal-close {
-            color: #fff;
-            text-shadow: none;
-            opacity: 0.9;
-        }
-        #leadQuotationPreviewModal .modal-body {
-            padding: 6px 6px 8px;
-            background: #dfe3e8;
-            flex: 1 1 auto;
-            min-height: 0;
-            overflow: hidden;
-            position: relative;
-            height: calc(100vh - 10rem);
-            max-height: calc(100vh - 10rem);
-        }
-        #leadQuotationPreviewModal .lead-q-preview-frame {
-            width: 100%;
-            height: 100%;
-            border: 0;
-            display: block;
-            background: #fff;
-            position: absolute;
-            inset: 0;
-        }
-        #leadQuotationPreviewModal .lead-q-preview-loading {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            position: absolute;
-            inset: 0;
-            color: #64748b;
-            font-weight: 600;
-            gap: 0.6rem;
-            background: #fff;
-            z-index: 2;
-        }
-        #leadQuotationPreviewModal .qp-modal-footer {
-            background: #fff;
-            border-top: 1px solid #e8e8ea;
-            padding: 12px 16px;
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            gap: 8px;
-            flex: 0 0 auto;
-        }
-        #leadQuotationPreviewModal .qp-btn-close {
-            border: 1.5px solid #c4121a;
-            color: #c4121a;
-            background: #fff;
-            font-weight: 600;
-            padding: 6px 16px;
-        }
-        #leadQuotationPreviewModal .qp-btn-close:hover {
-            background: #fff5f5;
-            color: #a10e15;
-            border-color: #a10e15;
-        }
-        /* Edit Quotation — Uiverse Btn (scoped to this modal only) */
-        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn {
-            position: relative;
-            display: flex;
-            align-items: center;
-            justify-content: flex-start;
-            width: 100px;
-            height: 40px;
-            border: none;
-            padding: 0 20px;
-            background-color: #000;
-            color: #fff;
-            font-weight: 700;
-            font-size: 14px;
-            line-height: 1;
-            text-decoration: none;
-            cursor: pointer;
-            border-radius: 10px;
-            box-shadow: none;
-            transition-duration: 0.3s;
-            box-sizing: border-box;
-            flex: 0 0 auto;
-            margin: 0;
-        }
-        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn .svg {
-            width: 13px;
-            height: 13px;
-            position: absolute;
-            right: 0;
-            margin-right: 20px;
-            fill: #fff;
-            transition-duration: 0.3s;
-            pointer-events: none;
-        }
-        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:hover,
-        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:focus {
-            color: transparent;
-            text-decoration: none;
-            background-color: #000;
-            outline: none;
-        }
-        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:hover .svg,
-        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:focus .svg {
-            right: 43%;
-            margin: 0;
-            padding: 0;
-            border: none;
-            transition-duration: 0.3s;
-        }
-        #leadQuotationPreviewModal a.Btn.lead-q-preview-edit-btn:active {
-            transform: translate(3px, 3px);
-            transition-duration: 0.3s;
-            box-shadow: none;
-            color: transparent;
-        }
-        /* Download — Uiverse button (scoped to preview modal) */
-        #leadQuotationPreviewModal .qp-dl-btn {
-            --qp-dl-main-focus: #2d8cf0;
-            --qp-dl-font-color: #dedede;
-            --qp-dl-bg-color-sub: #222;
-            --qp-dl-bg-color: #323232;
-            --qp-dl-main-color: #dedede;
-            position: relative;
-            width: 150px;
-            height: 40px;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            border: 2px solid var(--qp-dl-main-color);
-            box-shadow: none;
-            background-color: var(--qp-dl-bg-color);
-            border-radius: 10px;
-            overflow: hidden;
-            padding: 0;
-            margin: 0;
-            flex: 0 0 auto;
-            box-sizing: border-box;
-            outline: none;
-        }
-        #leadQuotationPreviewModal .qp-dl-btn,
-        #leadQuotationPreviewModal .qp-dl-btn .qp-dl-btn__icon,
-        #leadQuotationPreviewModal .qp-dl-btn .qp-dl-btn__text {
-            transition: all 0.3s;
-        }
-        #leadQuotationPreviewModal .qp-dl-btn .qp-dl-btn__text {
-            transform: translateX(21px);
-            color: var(--qp-dl-font-color);
-            font-weight: 600;
-            font-size: 14px;
-            line-height: 1;
-            white-space: nowrap;
-        }
-        #leadQuotationPreviewModal .qp-dl-btn .qp-dl-btn__icon {
-            position: absolute;
-            transform: translateX(109px);
-            height: 100%;
-            width: 39px;
-            background-color: var(--qp-dl-bg-color-sub);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        #leadQuotationPreviewModal .qp-dl-btn .qp-dl-btn__svg {
-            width: 20px;
-            height: 20px;
-            fill: var(--qp-dl-main-color);
-        }
-        #leadQuotationPreviewModal .qp-dl-btn:hover,
-        #leadQuotationPreviewModal .qp-dl-btn:focus {
-            background: var(--qp-dl-bg-color);
-            color: inherit;
-        }
-        #leadQuotationPreviewModal .qp-dl-btn:hover .qp-dl-btn__text,
-        #leadQuotationPreviewModal .qp-dl-btn:focus .qp-dl-btn__text {
-            color: transparent;
-        }
-        #leadQuotationPreviewModal .qp-dl-btn:hover .qp-dl-btn__icon,
-        #leadQuotationPreviewModal .qp-dl-btn:focus .qp-dl-btn__icon {
-            width: 148px;
-            transform: translateX(0);
-        }
-        #leadQuotationPreviewModal .qp-dl-btn:active {
-            transform: translate(3px, 3px);
-            box-shadow: none;
-        }
-        #leadQuotationPreviewModal .qp-dl-btn:disabled,
-        #leadQuotationPreviewModal .qp-dl-btn.is-loading {
-            opacity: 0.75;
-            cursor: wait;
-            pointer-events: none;
-        }
-        /* Print — Uiverse button (scoped to preview modal) */
-        #leadQuotationPreviewModal .qp-print-btn {
-            width: 100px;
-            height: 45px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background-color: white;
-            border: 1px solid rgb(213, 213, 213);
-            border-radius: 10px;
-            gap: 10px;
-            font-size: 16px;
-            cursor: pointer;
-            overflow: hidden;
-            font-weight: 500;
-            box-shadow: 0px 10px 10px rgba(0, 0, 0, 0.065);
-            transition: all 0.3s;
-            flex-shrink: 0;
-            color: #000;
-            padding: 0;
-            margin: 0;
-            line-height: 1;
-        }
-        #leadQuotationPreviewModal .qp-printer-wrapper {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            width: 20px;
-            height: 100%;
-        }
-        #leadQuotationPreviewModal .qp-printer-container {
-            height: 50%;
-            width: 100%;
-            display: flex;
-            align-items: flex-end;
-            justify-content: center;
-        }
-        #leadQuotationPreviewModal .qp-printer-container svg {
-            width: 100%;
-            height: auto;
-            transform: translateY(4px);
-        }
-        #leadQuotationPreviewModal .qp-printer-page-wrapper {
-            width: 100%;
-            height: 50%;
-            display: flex;
-            align-items: flex-start;
-            justify-content: center;
-        }
-        #leadQuotationPreviewModal .qp-printer-page {
-            width: 70%;
-            height: 10px;
-            border: 1px solid black;
-            background-color: white;
-            transform: translateY(0px);
-            transition: all 0.3s;
-            transform-origin: top;
-        }
-        #leadQuotationPreviewModal .qp-print-btn:hover .qp-printer-page {
-            height: 16px;
-            background-color: rgb(239, 239, 239);
-        }
-        #leadQuotationPreviewModal .qp-print-btn:hover {
-            background-color: rgb(239, 239, 239);
-        }
+        /* Quotation Preview modal styles: crm/assets/quotation_preview_modal.css */
 
         .crm-leads-ui .action-btns .btn-whatsapp {
             background: #f3fbfa;
@@ -5484,9 +5182,6 @@ foreach ($destinationLookup as $destId => $destName) {
             opacity: 1;
         }
 
-        #leadQuotationPreviewModal .qp-modal-unsaved {
-            color: #ffe08a !important;
-        }
 
     </style>
 </head>
@@ -6476,83 +6171,7 @@ foreach ($destinationLookup as $destId => $destName) {
         <?php include __DIR__ . '/includes/quotation_supplier_mail_modal.php'; ?>
         <?php include __DIR__ . '/includes/quotation_share_modal.php'; ?>
 
-        <div class="modal fade" id="leadQuotationPreviewModal" tabindex="-1" role="dialog"
-            aria-labelledby="leadQuotationPreviewModalLabel" aria-hidden="true" data-backdrop="static">
-            <div class="modal-dialog modal-dialog-centered qp-a4-dialog" role="document">
-                <div class="modal-content qp-modal-content">
-                    <div class="modal-header qp-modal-header">
-                        <div class="qp-modal-title-wrap">
-                            <h5 class="modal-title mb-0" id="leadQuotationPreviewModalLabel">
-                                <i class="fas fa-eye mr-2"></i>Quotation Preview
-                            </h5>
-                            <small class="qp-modal-hint">Click any text to edit directly</small>
-                            <small class="qp-modal-unsaved d-none ml-2" id="leadQPreviewUnsavedHint">
-                                <i class="fas fa-circle" style="font-size:7px;vertical-align:middle;"></i> Unsaved changes
-                            </small>
-                        </div>
-                        <button type="button" class="close qp-modal-close" data-dismiss="modal" aria-label="Close">
-                            <span aria-hidden="true">&times;</span>
-                        </button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="lead-q-preview-loading" id="leadQPreviewLoading">
-                            <i class="fas fa-spinner fa-spin"></i> Loading preview…
-                        </div>
-                        <iframe class="lead-q-preview-frame d-none" id="leadQPreviewFrame"
-                            title="Quotation Preview" src="about:blank"></iframe>
-                    </div>
-                    <div class="modal-footer qp-modal-footer">
-                        <a href="#" class="Btn lead-q-preview-edit-btn" id="leadQPreviewEditBtn" title="Open full quotation editor">
-                            Edit
-                            <svg viewBox="0 0 512 512" class="svg" aria-hidden="true" focusable="false">
-                                <path d="M410.3 231l11.3-11.3-33.9-33.9-62.1-62.1L291.7 89.8l-11.3 11.3-22.6 22.6L58.6 322.9c-10.4 10.4-18 23.3-22.2 37.4L1 480.7c-2.5 8.4-.2 17.5 6.1 23.7s15.3 8.5 23.7 6.1l120.3-35.4c14.1-4.2 27-11.8 37.4-22.2L387.7 253.7 410.3 231zM160 399.4l-9.1 22.7c-4 3.1-8.5 5.4-13.3 6.9L59.4 452l23-78.1c1.4-4.9 3.8-9.4 6.9-13.3l22.7-9.1v32c0 8.8 7.2 16 16 16h32zM362.7 18.7L348.3 33.2 325.7 55.8 314.3 67.1l33.9 33.9 62.1 62.1 33.9 33.9 11.3-11.3 22.6-22.6 14.5-14.5c25-25 25-65.5 0-90.5L453.3 18.7c-25-25-65.5-25-90.5 0zm-47.4 168l-144 144c-6.2 6.2-16.4 6.2-22.6 0s-6.2-16.4 0-22.6l144-144c6.2-6.2 16.4-6.2 22.6 0s6.2 16.4 0 22.6z"></path>
-                            </svg>
-                        </a>
-                        <button type="button" class="btn btn-success btn-sm d-none" id="leadQPreviewSaveBtn" disabled>
-                            <i class="fas fa-save mr-1"></i>Save Changes
-                        </button>
-                        <button type="button" class="qp-dl-btn" id="leadQPreviewDownloadBtn" title="Download PDF">
-                            <span class="qp-dl-btn__text">Download</span>
-                            <span class="qp-dl-btn__icon" aria-hidden="true">
-                                <svg class="qp-dl-btn__svg" data-name="Layer 2" viewBox="0 0 35 35" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M17.5,22.131a1.249,1.249,0,0,1-1.25-1.25V2.187a1.25,1.25,0,0,1,2.5,0V20.881A1.25,1.25,0,0,1,17.5,22.131Z"></path>
-                                    <path d="M17.5,22.693a3.189,3.189,0,0,1-2.262-.936L8.487,15.006a1.249,1.249,0,0,1,1.767-1.767l6.751,6.751a.7.7,0,0,0,.99,0l6.751-6.751a1.25,1.25,0,0,1,1.768,1.767l-6.752,6.751A3.191,3.191,0,0,1,17.5,22.693Z"></path>
-                                    <path d="M31.436,34.063H3.564A3.318,3.318,0,0,1,.25,30.749V22.011a1.25,1.25,0,0,1,2.5,0v8.738a.815.815,0,0,0,.814.814H31.436a.815.815,0,0,0,.814-.814V22.011a1.25,1.25,0,1,1,2.5,0v8.738A3.318,3.318,0,0,1,31.436,34.063Z"></path>
-                                </svg>
-                            </span>
-                        </button>
-                        <button type="button" class="qp-print-btn" id="leadQPreviewPrintBtn" title="Print">
-                            <span class="qp-printer-wrapper">
-                                <span class="qp-printer-container">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 92 75" aria-hidden="true" focusable="false">
-                                        <path
-                                            stroke-width="5"
-                                            stroke="black"
-                                            d="M12 37.5H80C85.2467 37.5 89.5 41.7533 89.5 47V69C89.5 70.933 87.933 72.5 86 72.5H6C4.067 72.5 2.5 70.933 2.5 69V47C2.5 41.7533 6.75329 37.5 12 37.5Z"
-                                        ></path>
-                                        <mask fill="white" id="qp-print-mask-lead">
-                                            <path
-                                                d="M12 12C12 5.37258 17.3726 0 24 0H57C70.2548 0 81 10.7452 81 24V29H12V12Z"
-                                            ></path>
-                                        </mask>
-                                        <path
-                                            mask="url(#qp-print-mask-lead)"
-                                            fill="black"
-                                            d="M7 12C7 2.61116 14.6112 -5 24 -5H57C73.0163 -5 86 7.98374 86 24H76C76 13.5066 67.4934 5 57 5H24C20.134 5 17 8.13401 17 12H7ZM81 29H12H81ZM7 29V12C7 2.61116 14.6112 -5 24 -5V5C20.134 5 17 8.13401 17 12V29H7ZM57 -5C73.0163 -5 86 7.98374 86 24V29H76V24C76 13.5066 67.4934 5 57 5V-5Z"
-                                        ></path>
-                                        <circle fill="black" r="3" cy="49" cx="78"></circle>
-                                    </svg>
-                                </span>
-                                <span class="qp-printer-page-wrapper">
-                                    <span class="qp-printer-page"></span>
-                                </span>
-                            </span>
-                            Print
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <?php include __DIR__ . '/includes/quotation_preview_modal.php'; ?>
 
         <?php include __DIR__ . '/../includes/footer-links.php'; ?>
     <script src="plugins/sweetalert2/sweetalert2.min.js"></script>
@@ -8108,61 +7727,8 @@ foreach ($destinationLookup as $destId => $destName) {
         openLeadViewModal(Number($(this).attr('data-lead-id') || 0));
     });
 
-    var leadQPreviewEditHref = '';
-    var leadQPreviewDirty = false;
-    var leadQPreviewSaveBtnHtml = '<i class="fas fa-save mr-1"></i>Save Changes';
-
-    function setLeadQPreviewDirty(isDirty) {
-        leadQPreviewDirty = !!isDirty;
-        var $btn = $('#leadQPreviewSaveBtn');
-        var $hint = $('#leadQPreviewUnsavedHint');
-        if (leadQPreviewDirty) {
-            $btn.removeClass('d-none').prop('disabled', false).html(leadQPreviewSaveBtnHtml);
-            $hint.removeClass('d-none');
-        } else {
-            $btn.addClass('d-none').prop('disabled', true).html(leadQPreviewSaveBtnHtml);
-            $hint.addClass('d-none');
-        }
-    }
-
-    function openLeadQuotationPreview(quotationId, editHref) {
-        quotationId = Number(quotationId || 0);
-        editHref = String(editHref || '').trim();
-        if (quotationId <= 0) {
-            window.alert('Quotation not found.');
-            return;
-        }
-        if (!editHref) {
-            editHref = 'crm/quotation_generator.php?id=' + quotationId;
-        }
-        leadQPreviewEditHref = editHref;
-        setLeadQPreviewDirty(false);
-        $('#leadQPreviewEditBtn').attr('href', editHref);
-        $('#leadQPreviewLoading').removeClass('d-none');
-        $('#leadQPreviewFrame').addClass('d-none').attr('src', 'about:blank');
-        $('#leadQuotationPreviewModal').modal('show');
-
-        var frameSrc = 'crm/quotation_generator.php?id=' + encodeURIComponent(String(quotationId))
-            + '&preview=1&preview_only=1&mz_embed=1';
-        window.setTimeout(function () {
-            $('#leadQPreviewFrame').attr('src', frameSrc);
-        }, 40);
-    }
-
-    $(document).on('click', '.js-lead-q-preview', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        openLeadQuotationPreview($(this).attr('data-quotation-id'), $(this).attr('data-edit-href'));
-    });
-
-    $('#leadQPreviewFrame').on('load', function () {
-        var src = String($(this).attr('src') || '');
-        if (!src || src === 'about:blank') {
-            return;
-        }
-        $('#leadQPreviewLoading').addClass('d-none');
-        $(this).removeClass('d-none');
-    });
+    // Quotation Preview modal: crm/assets/quotation_preview_modal.js (CrmQuotationPreview)
+    // Document content SoT: quotation_generator.php?preview_only=1 → buildPreviewHtml()
 
     function refreshLeadListRow(leadId, opts) {
         leadId = parseInt(leadId, 10) || 0;
@@ -8228,116 +7794,7 @@ foreach ($destinationLookup as $destId => $destName) {
         }
         if (data.type === 'mz-leads-refresh-row') {
             refreshLeadListRow(data.lead_id || data.leadId);
-            return;
         }
-        if (data.type === 'mz-quotation-preview-ready') {
-            $('#leadQPreviewLoading').addClass('d-none');
-            $('#leadQPreviewFrame').removeClass('d-none');
-            return;
-        }
-        if (data.type !== 'mz-quotation-preview-state') {
-            return;
-        }
-        if (data.saving) {
-            $('#leadQPreviewSaveBtn')
-                .removeClass('d-none')
-                .prop('disabled', true)
-                .html('<i class="fas fa-spinner fa-spin mr-1"></i>Saving...');
-            return;
-        }
-        if (data.saveError) {
-            setLeadQPreviewDirty(true);
-            return;
-        }
-        if (data.saved) {
-            setLeadQPreviewDirty(false);
-            var okMsg = data.message || 'Quotation saved.';
-            if (data.version) {
-                okMsg += ' (v' + data.version + ')';
-            }
-            if (window.toastr && typeof window.toastr.success === 'function') {
-                window.toastr.success(okMsg);
-            }
-            var refreshLeadId = parseInt(data.lead_id, 10) || 0;
-            if (!refreshLeadId) {
-                var $activeRow = $('table.crm-leads-table tbody tr.is-lead-highlight[data-lead-id]').first();
-                if (!$activeRow.length) {
-                    $activeRow = $('table.crm-leads-table tbody tr[data-lead-id]').has('.js-lead-q-preview').first();
-                }
-                refreshLeadId = parseInt($activeRow.attr('data-lead-id'), 10) || 0;
-            }
-            if (refreshLeadId > 0) {
-                refreshLeadListRow(refreshLeadId);
-            }
-            return;
-        }
-        if (typeof data.dirty === 'boolean') {
-            setLeadQPreviewDirty(data.dirty);
-        }
-    });
-
-    $('#leadQPreviewSaveBtn').on('click', function (e) {
-        e.preventDefault();
-        var frame = document.getElementById('leadQPreviewFrame');
-        try {
-            if (frame && frame.contentWindow && typeof frame.contentWindow.qSavePreviewOnly === 'function') {
-                frame.contentWindow.qSavePreviewOnly();
-                return;
-            }
-            if (frame && frame.contentWindow) {
-                frame.contentWindow.postMessage({ type: 'mz-quotation-preview-save' }, '*');
-                return;
-            }
-        } catch (err) { /* ignore */ }
-        window.alert('Could not save preview changes. Please try again.');
-    });
-
-    $('#leadQPreviewPrintBtn').on('click', function (e) {
-        e.preventDefault();
-        var frame = document.getElementById('leadQPreviewFrame');
-        try {
-            if (frame && frame.contentWindow && typeof frame.contentWindow.qPrintPreviewOnly === 'function') {
-                frame.contentWindow.qPrintPreviewOnly();
-                return;
-            }
-            if (frame && frame.contentWindow) {
-                frame.contentWindow.postMessage({ type: 'mz-quotation-preview-print' }, '*');
-                return;
-            }
-        } catch (err) { /* ignore */ }
-        window.alert('Could not print preview. Please try again.');
-    });
-
-    $('#leadQPreviewDownloadBtn').on('click', function (e) {
-        e.preventDefault();
-        var frame = document.getElementById('leadQPreviewFrame');
-        try {
-            if (frame && frame.contentWindow && typeof frame.contentWindow.qDownloadPreviewPdf === 'function') {
-                frame.contentWindow.qDownloadPreviewPdf();
-                return;
-            }
-            if (frame && frame.contentWindow) {
-                frame.contentWindow.postMessage({ type: 'mz-quotation-preview-download' }, '*');
-                return;
-            }
-        } catch (err) { /* ignore */ }
-        window.alert('Could not download preview. Please try again.');
-    });
-
-    $('#leadQuotationPreviewModal').on('hide.bs.modal', function (e) {
-        if (!leadQPreviewDirty) {
-            return;
-        }
-        if (!window.confirm('You have unsaved preview edits. Close without saving?')) {
-            e.preventDefault();
-        }
-    });
-
-    $('#leadQuotationPreviewModal').on('hidden.bs.modal', function () {
-        $('#leadQPreviewFrame').addClass('d-none').attr('src', 'about:blank');
-        $('#leadQPreviewLoading').removeClass('d-none');
-        leadQPreviewEditHref = '';
-        setLeadQPreviewDirty(false);
     });
 
     function openQuotationInWorkspaceTab(href, title) {
@@ -8363,22 +7820,6 @@ foreach ($destinationLookup as $destId => $destName) {
         var href = String($(this).attr('href') || '').trim();
         var title = $(this).hasClass('btn-create-quote') ? 'Create Quotation' : 'Edit Quotation';
         openQuotationInWorkspaceTab(href, title);
-    });
-
-    $('#leadQPreviewEditBtn').on('click', function (e) {
-        e.preventDefault();
-        if (leadQPreviewDirty) {
-            if (!window.confirm('You have unsaved preview edits. Open the editor without saving?')) {
-                return;
-            }
-            leadQPreviewDirty = false;
-        }
-        var href = String($(this).attr('href') || leadQPreviewEditHref || '').trim();
-        if (!href || href === '#') {
-            return;
-        }
-        $('#leadQuotationPreviewModal').modal('hide');
-        openQuotationInWorkspaceTab(href, 'Edit Quotation');
     });
 
     $(document).on('click', '#btnLeadExpandEdit', function () {
@@ -10399,6 +9840,7 @@ foreach ($destinationLookup as $destId => $destName) {
 </script>
 <script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
 <script src="crm/assets/quotation_supplier_mail.js?v=26"></script>
+<script src="crm/assets/quotation_preview_modal.js?v=4"></script>
 <script src="crm/assets/quotation_share.js?v=3"></script>
 <script>
 (function () {

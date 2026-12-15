@@ -50,7 +50,7 @@ $boot = json_encode([
     <title>All Bookings</title>
     <?php include __DIR__ . '/../includes/header-links.php'; ?>
     <link rel="stylesheet" href="crm/assets/quotation_confirm_tour_page.css?v=2">
-    <link rel="stylesheet" href="crm/assets/quotation_preview_modal.css?v=3">
+    <link rel="stylesheet" href="crm/assets/quotation_preview_modal.css?v=4">
     <style>
         .bk-page { background: #f4f7fb; }
         .bk-page .content-wrapper, .bk-page .content { background: #f4f7fb; }
@@ -1328,7 +1328,7 @@ $boot = json_encode([
 })(jQuery);
 </script>
 <script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
-<script src="crm/assets/quotation_preview_modal.js?v=2"></script>
+<script src="crm/assets/quotation_preview_modal.js?v=4"></script>
 <script>
 (function () {
     function moveConfirmModalsToBody() {

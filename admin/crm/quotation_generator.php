@@ -240,6 +240,12 @@ $qPreviewOnly = isset($_GET['preview_only']) && (string) $_GET['preview_only'] =
 if ($qPreviewOnly && !isset($_GET['mz_embed'])) {
     $_GET['mz_embed'] = '1';
 }
+// Leads/bookings iframe preview must never serve a cached stale quotation document.
+if ($qPreviewOnly && !headers_sent()) {
+    header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+}
 
 $qPreviewMeta = [
     'logo' => 'img/MZ_LOGO_1.jpeg',
@@ -21103,6 +21109,14 @@ $qWizardSteps = [
 
     <?php include __DIR__ . '/includes/hotel_form_modal.php'; ?>
 
+    <?php
+    /*
+     * Quotation DOCUMENT content SoT: buildPreviewHtml() in assets/quotation_generator.js
+     * (also used by leads/bookings via ?preview_only=1 iframe).
+     * Leads/bookings modal SHELL SoT: includes/quotation_preview_modal.php + assets/quotation_preview_modal.*
+     * This #qPreviewModal keeps page-specific actions (Save Quotation / Download / Print).
+     */
+    ?>
     <div class="modal fade" id="qPreviewModal" tabindex="-1" role="dialog" aria-labelledby="qPreviewModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable qp-a4-dialog" role="document">
             <div class="modal-content qp-modal-content">
