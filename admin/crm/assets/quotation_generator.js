@@ -21249,8 +21249,8 @@
                 if (typeof html2pdf !== 'function' || !html) {
                     return Promise.reject(new Error('Client PDF fallback unavailable.'));
                 }
-                // Serverbyt/shared hosting: strip ALL CSS url(...) before html2canvas.
-                var safeHtml = qSanitizeCssTextForHtml2Canvas(html);
+                // Serverbyt/shared hosting: strip CSS url(...) inside <style>/inline style only.
+                var safeHtml = qSanitizePrintHtmlForClientPdf(html);
 
                 var host = document.createElement('div');
                 host.id = 'qPreviewPdfFallbackHost';
@@ -21339,8 +21339,16 @@
                     return prep.then(function () {
                         qSimplifyPreviewForPdf(clone);
                         qSanitizeDomForHtml2Canvas(clone);
-                        // JPEG-only page slices — never feed SVG/CSS images into jsPDF.
-                        return qCaptureElementToPdfBlobSliced(clone, filename);
+                        // Prefer sliced JPEG pages; if a host paints blank off-screen,
+                        // fall back to a near-visible simple html2pdf capture.
+                        return qCaptureElementToPdfBlobSliced(clone, filename).catch(function (sliceErr) {
+                            var msg = String((sliceErr && sliceErr.message) || sliceErr || '');
+                            qLogPdfImageIssue('slice-capture-fail', msg);
+                            if (!/blank|empty|ink/i.test(msg)) {
+                                throw sliceErr;
+                            }
+                            return qCaptureElementToPdfBlobSimple(clone, filename);
+                        });
                     }).then(function (blob) {
                         cleanup();
                         return blob;
@@ -21872,8 +21880,8 @@
                 if (w < 8 || h < 8) return false;
                 var ctx = canvas.getContext('2d');
                 if (!ctx) return false;
-                var stepX = Math.max(1, Math.floor(w / 24));
-                var stepY = Math.max(1, Math.floor(h / 24));
+                var stepX = Math.max(1, Math.floor(w / 32));
+                var stepY = Math.max(1, Math.floor(h / 32));
                 var data = ctx.getImageData(0, 0, w, h).data;
                 var ink = 0;
                 var total = 0;
@@ -21883,17 +21891,84 @@
                     for (x = 0; x < w; x += stepX) {
                         var i = ((y * w) + x) * 4;
                         total += 1;
-                        // Non-near-white pixel counts as content.
-                        if (data[i] < 248 || data[i + 1] < 248 || data[i + 2] < 248) {
+                        // Non-near-white pixel counts as content (slightly looser for light themes).
+                        if (data[i] < 252 || data[i + 1] < 252 || data[i + 2] < 252) {
                             ink += 1;
                         }
                     }
                 }
-                return total > 0 && (ink / total) >= 0.004;
+                return total > 0 && (ink / total) >= 0.001;
             } catch (e) {
                 // If we cannot sample (tainted canvas), assume content exists.
                 return true;
             }
+        }
+
+        function qSanitizePrintHtmlForClientPdf(html) {
+            html = String(html || '');
+            // Only touch CSS — never run url()-stripping across the whole markup document.
+            html = html.replace(/<style([^>]*)>([\s\S]*?)<\/style>/gi, function (full, attrs, css) {
+                return '<style' + attrs + '>' + qSanitizeCssTextForHtml2Canvas(css) + '</style>';
+            });
+            html = html.replace(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/gi, function (full, quote, style) {
+                return ' style=' + quote + qSanitizeCssTextForHtml2Canvas(style) + quote;
+            });
+            return html;
+        }
+
+        /**
+         * Simple single-pass html2pdf capture (near-visible host).
+         * Used when sliced/off-screen capture paints blank on some hosts/browsers.
+         */
+        function qCaptureElementToPdfBlobSimple(rootEl, filename) {
+            if (!rootEl) {
+                return Promise.reject(new Error('Nothing to capture for PDF.'));
+            }
+            qSanitizeDomForHtml2Canvas(rootEl);
+            var parent = rootEl.parentNode;
+            var host = document.createElement('div');
+            host.id = 'qPreviewPdfSimpleHost';
+            // Keep in the viewport so html2canvas actually paints (off-screen can be blank).
+            host.style.cssText = [
+                'position:fixed',
+                'left:0',
+                'top:0',
+                'width:794px',
+                'max-height:90vh',
+                'overflow:auto',
+                'background:#ffffff',
+                'opacity:0.02',
+                'pointer-events:none',
+                'z-index:2147483000'
+            ].join(';');
+            rootEl.style.width = '794px';
+            rootEl.style.maxWidth = '794px';
+            rootEl.style.opacity = '1';
+            rootEl.style.visibility = 'visible';
+            rootEl.style.background = '#ffffff';
+            host.appendChild(rootEl);
+            document.body.appendChild(host);
+            void host.offsetHeight;
+
+            var opt = qPdfBaseOpt(filename || 'Quotation.pdf', 1.1, 794);
+            var cleanup = function () {
+                try {
+                    if (parent) parent.appendChild(rootEl);
+                    if (host.parentNode) host.parentNode.removeChild(host);
+                } catch (e) { /* ignore */ }
+            };
+
+            return Promise.resolve(html2pdf().set(opt).from(rootEl).outputPdf('blob'))
+                .then(function (blob) {
+                    cleanup();
+                    if (!blob || !blob.size || blob.size < 20000) {
+                        throw new Error('PDF capture produced an empty file. Please open Preview and try again.');
+                    }
+                    return blob;
+                }, function (err) {
+                    cleanup();
+                    throw err;
+                });
         }
 
         /**
@@ -21910,24 +21985,34 @@
             var pageHeightPx = Math.max(900, Math.floor(pageWidthPx * usableHmm / usableWmm));
             var scale = 1.05;
             var totalH = Math.max(rootEl.scrollHeight || 0, rootEl.offsetHeight || 0, 1);
+            var textLen = 0;
+            try {
+                textLen = String(rootEl.innerText || rootEl.textContent || '').replace(/\s+/g, ' ').trim().length;
+            } catch (eText) {
+                textLen = 0;
+            }
+            if (totalH < 40 && textLen < 20) {
+                return Promise.reject(new Error('PDF page capture is blank at page 1'));
+            }
             var pageCount = Math.max(1, Math.ceil(totalH / pageHeightPx));
 
             qSanitizeDomForHtml2Canvas(rootEl);
 
             var clip = document.createElement('div');
             clip.id = 'qPreviewPdfClip';
-            // opacity MUST be 1 — transparent capture hosts produce blank white PDF pages.
+            // Keep inside the viewport (nearly invisible). Far off-screen capture paints blank
+            // on several production browsers / GPU paths.
             clip.style.cssText = [
                 'position:fixed',
-                'left:-14000px',
+                'left:0',
                 'top:0',
                 'width:' + pageWidthPx + 'px',
                 'height:' + pageHeightPx + 'px',
                 'overflow:hidden',
                 'background:#ffffff',
-                'opacity:1',
+                'opacity:0.02',
                 'pointer-events:none',
-                'z-index:-1'
+                'z-index:2147483000'
             ].join(';');
 
             var mover = document.createElement('div');
@@ -21938,6 +22023,7 @@
             rootEl.style.maxWidth = pageWidthPx + 'px';
             rootEl.style.opacity = '1';
             rootEl.style.visibility = 'visible';
+            rootEl.style.background = '#ffffff';
             clip.appendChild(mover);
             document.body.appendChild(clip);
 
@@ -21958,6 +22044,7 @@
             };
 
             var pageImages = [];
+            var blankPages = 0;
             var captureAll = function (pageIndex) {
                 if (pageIndex >= pageCount) {
                     return Promise.resolve();
@@ -21970,8 +22057,13 @@
                     if (!canvas || !canvas.width || !canvas.height) {
                         throw new Error('PDF page canvas empty at page ' + (pageIndex + 1));
                     }
-                    if (!qCanvasHasVisibleInk(canvas)) {
-                        throw new Error('PDF page capture is blank at page ' + (pageIndex + 1));
+                    var hasInk = qCanvasHasVisibleInk(canvas);
+                    if (!hasInk) {
+                        blankPages += 1;
+                        // Soft-accept light pages when the DOM clearly has content.
+                        if (textLen < 40 && pageIndex === 0) {
+                            throw new Error('PDF page capture is blank at page ' + (pageIndex + 1));
+                        }
                     }
                     pageImages.push(canvas.toDataURL('image/jpeg', 0.88));
                     return captureAll(pageIndex + 1);
@@ -21979,9 +22071,12 @@
             };
 
             return captureAll(0).then(function () {
+                if (!pageImages.length || (blankPages === pageImages.length && textLen < 40)) {
+                    throw new Error('PDF page capture is blank at page 1');
+                }
                 var boot = document.createElement('div');
                 boot.textContent = '.';
-                boot.style.cssText = 'width:20px;height:12px;color:#fff;background:#fff;';
+                boot.style.cssText = 'width:20px;height:12px;color:#111;background:#fff;';
                 clip.appendChild(boot);
                 return Promise.resolve(
                     html2pdf().set(opt).from(boot).toPdf().get('pdf')
@@ -21996,7 +22091,7 @@
                         pdf.addImage(img, 'JPEG', marginMm, marginMm, usableWmm, usableHmm);
                     });
                     var blob = pdf.output('blob');
-                    if (!blob || !blob.size || blob.size < 40000) {
+                    if (!blob || !blob.size || blob.size < 20000) {
                         throw new Error('Sliced PDF blob is blank or too small.');
                     }
                     return blob;
