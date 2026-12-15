@@ -22210,19 +22210,61 @@
             var built = typeof window.qBuildPreviewPrintHtml === 'function' ? window.qBuildPreviewPrintHtml() : null;
             var filename = (built && built.filename) ? built.filename : (buildQuotationExportFilename({ withExt: true }) || 'Quotation.pdf');
             var html = built && built.html ? built.html : '';
-            var loadSavedPdf = function (res) {
+            var parseDownloadError = function (response) {
+                return response.text().then(function (text) {
+                    var msg = 'Could not load the saved quotation PDF.';
+                    var needGenerate = response.status === 409;
+                    if (text) {
+                        try {
+                            var data = JSON.parse(text);
+                            if (data && data.message) {
+                                msg = String(data.message);
+                            }
+                            if (data && data.need_generate) {
+                                needGenerate = true;
+                            }
+                        } catch (eParse) {
+                            if (/session expired|sign in/i.test(text)) {
+                                msg = 'Your session expired. Please sign in again and retry.';
+                            }
+                        }
+                    }
+                    var err = new Error(msg);
+                    err.needGenerate = needGenerate;
+                    err.httpStatus = response.status;
+                    throw err;
+                });
+            };
+            var loadSavedPdf = function (res, allowRetry) {
                 if (res && res.version) {
                     ids.version = parseInt(res.version, 10) || ids.version;
                 }
                 var url = qQuotationPdfDownloadUrl(ids) + '&_ts=' + Date.now();
-                return fetch(url, { credentials: 'same-origin' }).then(function (response) {
+                return fetch(url, {
+                    credentials: 'same-origin',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/pdf,application/json'
+                    }
+                }).then(function (response) {
                     if (!response.ok) {
-                        throw new Error('Could not load the saved quotation PDF.');
+                        return parseDownloadError(response);
+                    }
+                    var ctype = String(response.headers.get('content-type') || '').toLowerCase();
+                    if (ctype && ctype.indexOf('pdf') === -1 && ctype.indexOf('octet-stream') === -1) {
+                        return parseDownloadError(response);
                     }
                     return response.blob();
                 }).then(function (blob) {
                     if (!blob || !blob.size) {
                         throw new Error('The saved quotation PDF was empty.');
+                    }
+                    // Guard against HTML/JSON error bodies served as 200.
+                    if (blob.size < 1000 || (blob.type && /html|json/i.test(blob.type))) {
+                        if (allowRetry !== false) {
+                            return persistThenLoad(false);
+                        }
+                        throw new Error('The saved quotation PDF was invalid. Please try again.');
                     }
                     var fileName = (res && res.file_name) ? String(res.file_name) : filename;
                     if (!/\.pdf$/i.test(fileName)) {
@@ -22234,6 +22276,11 @@
                         filename: fileName,
                         ids: ids
                     };
+                }).catch(function (err) {
+                    if (allowRetry !== false && err && err.needGenerate) {
+                        return persistThenLoad(false);
+                    }
+                    throw err;
                 });
             };
             var previewDirtyNow = false;
@@ -22242,14 +22289,19 @@
             } catch (dirtyErr) {
                 previewDirtyNow = false;
             }
-            var persistThenLoad = function () {
+            var persistThenLoad = function (allowRetryAfterDownload) {
                 return qPersistQuotationPdf({
                     ids: ids,
                     html: html,
                     filename: filename,
-                    silent: true,
+                    silent: false,
                     allowClientFallback: true
-                }).then(loadSavedPdf);
+                }).then(function (persistRes) {
+                    if (!persistRes || persistRes.success === false) {
+                        throw new Error((persistRes && persistRes.message) || 'Could not prepare the saved quotation PDF.');
+                    }
+                    return loadSavedPdf(persistRes, allowRetryAfterDownload !== false);
+                });
             };
             return qFetchQuotationPdfStatus(ids).then(function (status) {
                 var fresh = status && status.success && status.exists && status.fresh && !status.invalid_blank;
@@ -22261,11 +22313,12 @@
                     return loadSavedPdf({
                         version: ids.version,
                         file_name: status.file_name || filename
-                    });
+                    }, true);
                 }
-                return persistThenLoad();
-            }).catch(function () {
-                return persistThenLoad();
+                return persistThenLoad(true);
+            }, function () {
+                // Status endpoint unreachable — still try generate + download once.
+                return persistThenLoad(true);
             });
         };
 
@@ -22944,9 +22997,36 @@
                     : ((typeof buildQuotationExportFilename === 'function')
                         ? buildQuotationExportFilename({ withExt: true })
                         : 'Quotation.pdf');
+                if (!built || !built.html) {
+                    // Preview DOM may be hidden after save — still try server status/reuse path first.
+                    return qFetchQuotationPdfStatus(ids).then(function (status) {
+                        if (status && status.success && status.exists && !status.invalid_blank
+                            && !(status.byte_size && parseInt(status.byte_size, 10) < 40000)) {
+                            if (status.version) {
+                                ids.version = parseInt(status.version, 10) || ids.version;
+                            }
+                            return { ids: ids, reused: true, file_name: status.file_name || filename };
+                        }
+                        return qPersistQuotationPdf({
+                            ids: ids,
+                            html: '',
+                            filename: filename,
+                            silent: false,
+                            allowClientFallback: true
+                        }).then(function (res) {
+                            if (!res || res.success === false) {
+                                throw new Error((res && res.message) || 'Could not prepare the saved quotation PDF. Open Preview once, then try again.');
+                            }
+                            if (res.version) {
+                                ids.version = parseInt(res.version, 10) || ids.version;
+                            }
+                            return { ids: ids, reused: false, file_name: res.file_name || filename };
+                        });
+                    });
+                }
                 return qPersistQuotationPdf({
                     ids: ids,
-                    html: built && built.html ? built.html : '',
+                    html: built.html,
                     filename: filename,
                     silent: false,
                     allowClientFallback: true
@@ -22957,7 +23037,7 @@
                     if (res.version) {
                         ids.version = parseInt(res.version, 10) || ids.version;
                     }
-                    return { ids: ids, reused: false };
+                    return { ids: ids, reused: false, file_name: res.file_name || filename };
                 });
             };
             return qFetchQuotationPdfStatus(ids).then(function (status) {
@@ -22966,7 +23046,7 @@
                     if (status.version) {
                         ids.version = parseInt(status.version, 10) || ids.version;
                     }
-                    return { ids: ids, reused: true };
+                    return { ids: ids, reused: true, file_name: status.file_name || '' };
                 }
                 return persistLatest();
             }, persistLatest);

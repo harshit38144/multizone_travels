@@ -190,7 +190,12 @@ function crmQuotationPdfStorageDir(): string
 {
     $dir = dirname(__DIR__, 2) . '/uploads/private_quotation_pdfs';
     if (!is_dir($dir)) {
-        @mkdir($dir, 0775, true);
+        if (!@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            crmQuotationPdfLog('storage_mkdir_failed', ['dir' => $dir]);
+        }
+    }
+    if (is_dir($dir) && !is_writable($dir)) {
+        crmQuotationPdfLog('storage_not_writable', ['dir' => $dir]);
     }
     $ht = $dir . '/.htaccess';
     if (!is_file($ht)) {
@@ -236,11 +241,13 @@ function crmQuotationPdfSanitizeFileName(string $name): string
  */
 function crmQuotationPdfContentToken(array $row): string
 {
+    // Do NOT include updated_at: publish/autosave bumps the timestamp without
+    // changing printable content, which made freshly generated PDFs look "stale"
+    // on the next status/download check (common race on production latency).
     $parts = [
         CRM_QUOTATION_PDF_RENDER_REV,
         (string) ($row['id'] ?? ''),
         (string) ($row['version'] ?? '1'),
-        (string) ($row['updated_at'] ?? ''),
         (string) ($row['guest_name'] ?? ''),
         (string) ($row['destination'] ?? ''),
         (string) ($row['quotation_total'] ?? ''),
@@ -253,6 +260,21 @@ function crmQuotationPdfContentToken(array $row): string
         substr((string) ($row['exclusion'] ?? ''), 0, 400),
     ];
     return hash('sha256', implode('|', $parts));
+}
+
+/**
+ * Log PDF pipeline issues for server debugging (never echoed to the browser).
+ */
+function crmQuotationPdfLog(string $message, array $context = []): void
+{
+    $suffix = '';
+    if ($context) {
+        $encoded = json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (is_string($encoded) && $encoded !== '') {
+            $suffix = ' ' . $encoded;
+        }
+    }
+    error_log('[crm_quotation_pdf] ' . $message . $suffix);
 }
 
 function crmQuotationPdfFindChrome(): ?string

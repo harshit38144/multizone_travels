@@ -60,18 +60,28 @@ if (empty($status['ok'])) {
     exit((string) ($status['message'] ?? 'Quotation not found.'));
 }
 
-if (empty($status['exists']) || empty($status['fresh'])) {
+// Missing / blank PDF → ask the client to regenerate.
+// A contentful but "stale" PDF is still served so WhatsApp/Email sharing is not
+// blocked by a publish/autosave timestamp race after a successful generate.
+if (empty($status['exists'])) {
+    crmQuotationPdfLog('download_missing', [
+        'quotation_id' => $quotationId,
+        'version' => $version,
+        'fresh' => !empty($status['fresh']),
+        'invalid_blank' => !empty($status['invalid_blank']),
+    ]);
     http_response_code(409);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'success' => false,
-        'message' => empty($status['exists'])
-            ? 'PDF not found. Generate it first.'
-            : 'Saved PDF is outdated. Regenerate before download.',
-        'exists' => !empty($status['exists']),
-        'fresh' => !empty($status['fresh']),
+        'message' => !empty($status['invalid_blank'])
+            ? 'Saved PDF is blank or incomplete. Regenerate before download.'
+            : 'PDF not found. Generate it first.',
+        'exists' => false,
+        'fresh' => false,
         'version' => (int) ($status['version'] ?? $version),
         'need_generate' => true,
+        'invalid_blank' => !empty($status['invalid_blank']),
         'chrome' => !empty($status['chrome']),
     ]);
     exit;
@@ -89,6 +99,11 @@ if (!is_file($abs) || !crmQuotationPdfLooksContentful($abs)) {
     if (is_file($abs)) {
         @unlink($abs);
     }
+    crmQuotationPdfLog('download_unreadable', [
+        'quotation_id' => $quotationId,
+        'version' => $version,
+        'path' => (string) ($pdf['file_path'] ?? ''),
+    ]);
     http_response_code(409);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
@@ -108,6 +123,7 @@ header_remove('Expires');
 header('Cache-Control: private, no-store, max-age=0');
 header('ETag: ' . $etag);
 header('X-Content-Type-Options: nosniff');
+header('X-Quotation-Pdf-Fresh: ' . (!empty($status['fresh']) ? '1' : '0'));
 header('Content-Type: application/pdf');
 header('Content-Length: ' . filesize($abs));
 header(

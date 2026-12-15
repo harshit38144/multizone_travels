@@ -28,6 +28,18 @@
     window.qQuoteShareState = state;
 
     function adminRoot() {
+        try {
+            if (window.MZ_ADMIN && typeof window.MZ_ADMIN.adminRoot === 'string' && window.MZ_ADMIN.adminRoot !== '') {
+                var root = String(window.MZ_ADMIN.adminRoot);
+                if (root === '/') {
+                    return location.origin + '/';
+                }
+                if (/^https?:\/\//i.test(root)) {
+                    return root.replace(/\/?$/, '/');
+                }
+                return location.origin + (root.charAt(0) === '/' ? root : '/' + root).replace(/\/?$/, '/');
+            }
+        } catch (eRoot) { /* fall through */ }
         var base = document.querySelector('base[href]');
         if (base && base.href) {
             return base.href.replace(/\/?$/, '/');
@@ -398,36 +410,48 @@
         });
     }
 
-    function prepareFreshPdf() {
+    function regeneratePdf(ids) {
+        return buildPrintHtmlFromSavedQuotation(ids.id).then(function (built) {
+            var filename = (built && built.filename)
+                ? built.filename
+                : (((state.payload && state.payload.file_name) || 'Quotation.pdf'));
+            return persistPdf(ids, built, filename).then(function (saved) {
+                return {
+                    ids: ids,
+                    file_name: (saved && saved.file_name) || filename,
+                    reused: false
+                };
+            });
+        });
+    }
+
+    function prepareFreshPdf(forceRegenerate) {
         var payload = state.payload;
         var ids = pdfIds(payload);
-        var key = ids.id + ':' + ids.version + ':' + String((payload && payload.lead_id) || 0);
-        if (state.pdfPromise && state.pdfKey === key) {
+        var key = ids.id + ':' + ids.version + ':' + String((payload && payload.lead_id) || 0) + (forceRegenerate ? ':force' : '');
+        if (!forceRegenerate && state.pdfPromise && state.pdfKey === key) {
             return state.pdfPromise;
         }
         state.pdfKey = key;
-        state.pdfPromise = fetchStatus(ids).then(function (status) {
-            var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 40000;
-            if (status && status.success && status.exists && status.fresh && !status.invalid_blank && !tooSmall) {
-                if (status.version) {
-                    ids.version = parseInt(status.version, 10) || ids.version;
-                }
-                return {
-                    ids: ids,
-                    file_name: status.file_name || (payload && payload.file_name) || 'Quotation.pdf',
-                    reused: true
-                };
-            }
-            return buildPrintHtmlFromSavedQuotation(ids.id).then(function (built) {
-                var filename = (built && built.filename) ? built.filename : ((payload && payload.file_name) || 'Quotation.pdf');
-                return persistPdf(ids, built, filename).then(function (saved) {
+        state.pdfPromise = (
+            forceRegenerate
+                ? Promise.resolve(null)
+                : fetchStatus(ids)
+        ).then(function (status) {
+            if (!forceRegenerate) {
+                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 40000;
+                if (status && status.success && status.exists && status.fresh && !status.invalid_blank && !tooSmall) {
+                    if (status.version) {
+                        ids.version = parseInt(status.version, 10) || ids.version;
+                    }
                     return {
                         ids: ids,
-                        file_name: (saved && saved.file_name) || filename,
-                        reused: false
+                        file_name: status.file_name || (payload && payload.file_name) || 'Quotation.pdf',
+                        reused: true
                     };
-                });
-            });
+                }
+            }
+            return regeneratePdf(ids);
         }).catch(function (err) {
             state.pdfPromise = null;
             state.pdfKey = '';
@@ -451,29 +475,84 @@
         }, 1000);
     }
 
+    function parsePdfDownloadError(response) {
+        return response.text().then(function (text) {
+            var msg = 'Could not load the saved quotation PDF.';
+            var needGenerate = response.status === 409;
+            if (text) {
+                try {
+                    var data = JSON.parse(text);
+                    if (data && data.message) {
+                        msg = String(data.message);
+                    }
+                    if (data && data.need_generate) {
+                        needGenerate = true;
+                    }
+                } catch (eParse) {
+                    if (/session expired|sign in/i.test(text)) {
+                        msg = 'Your session expired. Please sign in again and retry.';
+                    }
+                }
+            }
+            var err = new Error(msg);
+            err.needGenerate = needGenerate;
+            err.httpStatus = response.status;
+            throw err;
+        });
+    }
+
+    function fetchPdfBlob(ids, fileName, allowRetry) {
+        var url = downloadUrl(ids) + '&_ts=' + Date.now();
+        return fetch(url, {
+            credentials: 'same-origin',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/pdf,application/json'
+            }
+        }).then(function (response) {
+            if (!response.ok) {
+                return parsePdfDownloadError(response);
+            }
+            var ctype = String(response.headers.get('content-type') || '').toLowerCase();
+            if (ctype && ctype.indexOf('pdf') === -1 && ctype.indexOf('octet-stream') === -1) {
+                return parsePdfDownloadError(response);
+            }
+            return response.blob();
+        }).then(function (blob) {
+            if (!blob || !blob.size) {
+                throw new Error('The saved quotation PDF was empty.');
+            }
+            if (blob.size < 1000 || (blob.type && /html|json/i.test(blob.type))) {
+                var invalidErr = new Error('The saved quotation PDF was invalid. Please try again.');
+                invalidErr.needGenerate = true;
+                throw invalidErr;
+            }
+            var name = fileName || 'Quotation.pdf';
+            if (!/\.pdf$/i.test(name)) {
+                name += '.pdf';
+            }
+            return {
+                file: new File([blob], name, { type: 'application/pdf' }),
+                filename: name,
+                ids: ids
+            };
+        }).catch(function (err) {
+            if (allowRetry !== false && err && err.needGenerate) {
+                state.pdfPromise = null;
+                state.pdfKey = '';
+                return prepareFreshPdf(true).then(function (pdf) {
+                    var nextIds = (pdf && pdf.ids) || ids;
+                    return fetchPdfBlob(nextIds, (pdf && pdf.file_name) || fileName, false);
+                });
+            }
+            throw err;
+        });
+    }
+
     function loadPdfFile() {
         return prepareFreshPdf().then(function (pdf) {
             var ids = (pdf && pdf.ids) || pdfIds();
-            var url = downloadUrl(ids) + '&_ts=' + Date.now();
-            return fetch(url, { credentials: 'same-origin' }).then(function (response) {
-                if (!response.ok) {
-                    throw new Error('Could not load the saved quotation PDF.');
-                }
-                return response.blob();
-            }).then(function (blob) {
-                if (!blob || !blob.size) {
-                    throw new Error('The saved quotation PDF was empty.');
-                }
-                var fileName = (pdf && pdf.file_name) ? String(pdf.file_name) : 'Quotation.pdf';
-                if (!/\.pdf$/i.test(fileName)) {
-                    fileName += '.pdf';
-                }
-                return {
-                    file: new File([blob], fileName, { type: 'application/pdf' }),
-                    filename: fileName,
-                    ids: ids
-                };
-            });
+            return fetchPdfBlob(ids, (pdf && pdf.file_name) || 'Quotation.pdf', true);
         });
     }
 

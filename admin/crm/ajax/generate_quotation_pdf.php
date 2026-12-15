@@ -76,10 +76,23 @@ try {
         $userId > 0 ? $userId : null
     );
 } catch (Throwable $e) {
+    crmQuotationPdfLog('generate_exception', [
+        'quotation_id' => $quotationId,
+        'version' => $version,
+        'error' => $e->getMessage(),
+    ]);
     qpdfJson(false, 'PDF generation error: ' . $e->getMessage());
 }
 
 if (empty($result['ok'])) {
+    crmQuotationPdfLog('generate_failed', [
+        'quotation_id' => $quotationId,
+        'version' => $version,
+        'message' => (string) ($result['message'] ?? 'Could not generate PDF.'),
+        'need_client_pdf' => !empty($result['need_client_pdf']),
+        'chrome' => !empty($result['chrome']),
+        'storage_writable' => is_writable(crmQuotationPdfStorageDir()),
+    ]);
     qpdfJson(false, (string) ($result['message'] ?? 'Could not generate PDF.'), [
         'need_client_pdf' => !empty($result['need_client_pdf']),
         'chrome' => !empty($result['chrome']),

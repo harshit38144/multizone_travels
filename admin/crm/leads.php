@@ -10399,7 +10399,7 @@ foreach ($destinationLookup as $destId => $destName) {
 </script>
 <script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
 <script src="crm/assets/quotation_supplier_mail.js?v=26"></script>
-<script src="crm/assets/quotation_share.js?v=1"></script>
+<script src="crm/assets/quotation_share.js?v=2"></script>
 <script>
 (function () {
     // Keep Confirm Tour / Book popups on body so Bootstrap shows them above AdminLTE chrome.
