@@ -23,6 +23,11 @@ $version = (int) ($_POST['version'] ?? 0);
 $fileName = trim((string) ($_POST['file_name'] ?? $_POST['filename'] ?? 'Quotation.pdf'));
 $html = (string) ($_POST['html'] ?? '');
 $userId = (int) ($_SESSION['id'] ?? 0);
+// Release the session lock before Chrome runs so other CRM requests are not blocked.
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+@set_time_limit(180);
 
 if ($quotationId <= 0) {
     qpdfJson(false, 'Save the quotation before generating a PDF.');

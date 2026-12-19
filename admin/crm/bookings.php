@@ -1328,7 +1328,7 @@ $boot = json_encode([
 })(jQuery);
 </script>
 <script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
-<script src="crm/assets/quotation_preview_modal.js?v=4"></script>
+<script src="crm/assets/quotation_preview_modal.js?v=5"></script>
 <script>
 (function () {
     function moveConfirmModalsToBody() {

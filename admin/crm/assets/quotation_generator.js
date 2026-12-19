@@ -21256,7 +21256,9 @@
                 host.id = 'qPreviewPdfFallbackHost';
                 host.setAttribute('aria-hidden', 'true');
                 // Must stay opacity:1 — html2canvas paints transparent ancestors as blank white pages.
-                host.style.cssText = 'position:fixed;left:-12000px;top:0;width:794px;height:1px;overflow:hidden;opacity:1;pointer-events:none;z-index:-1;';
+                // html2canvas paints a negative left offset as a blank page. Keep the
+                // capture tree in the viewport, behind the CRM, at full layout size.
+                host.style.cssText = 'position:fixed;left:0;top:0;width:794px;height:auto;overflow:visible;opacity:1;pointer-events:none;z-index:-1;';
                 var iframe = document.createElement('iframe');
                 iframe.style.cssText = 'width:794px;min-height:400px;border:0;opacity:1;';
                 host.appendChild(iframe);
@@ -21291,7 +21293,7 @@
                     qSanitizeDomForHtml2Canvas(idoc.documentElement || idoc.body);
                     var src = idoc.getElementById('qPreviewPrintArea') || idoc.body;
                     stage = document.createElement('div');
-                    stage.style.cssText = 'position:fixed;left:-12000px;top:0;width:794px;opacity:1;pointer-events:none;z-index:-1;background:#fff;';
+                    stage.style.cssText = 'position:fixed;left:0;top:0;width:794px;opacity:1;pointer-events:none;z-index:-1;background:#fff;';
                     var clone = document.createElement('div');
                     clone.className = 'q-preview-doc q-preview-pdf-capture';
                     clone.style.cssText = 'width:794px;max-width:794px;background:#fff;margin:0;padding:0;opacity:1;';
@@ -22066,7 +22068,15 @@
                         }
                     }
                     pageImages.push(canvas.toDataURL('image/jpeg', 0.88));
-                    return captureAll(pageIndex + 1);
+                    try {
+                        canvas.width = 0;
+                        canvas.height = 0;
+                    } catch (canvasErr) { /* ignore */ }
+                    return new Promise(function (resolve) {
+                        window.setTimeout(resolve, 0);
+                    }).then(function () {
+                        return captureAll(pageIndex + 1);
+                    });
                 });
             };
 
@@ -22331,7 +22341,13 @@
 
             var ids = qGetQuotationPdfIds();
             if (!ids.id) {
-                alert('Please save the quotation first, then download the PDF.');
+                if (typeof qCrmAlert === 'function') {
+                    qCrmAlert({
+                        variant: 'warning',
+                        title: 'Save quotation',
+                        message: 'Please save the quotation first, then download the PDF.'
+                    });
+                }
                 return;
             }
 
@@ -22355,7 +22371,16 @@
             var fail = function (err) {
                 console.error('Quotation PDF download failed:', err);
                 restoreBtn();
-                alert((err && err.message) ? err.message : 'Could not download PDF. Please try again.');
+                var message = (err && err.message) ? String(err.message) : 'Could not download PDF. Please try again.';
+                if (typeof qCrmAlert === 'function') {
+                    qCrmAlert({
+                        variant: 'danger',
+                        title: 'Download failed',
+                        message: message
+                    });
+                    return;
+                }
+                console.error(message);
             };
 
             var previewHasUnsavedEdits = function () {
@@ -22424,7 +22449,7 @@
                             html: built.html,
                             filename: built.filename,
                             silent: false,
-                            allowClientFallback: true
+                            allowClientFallback: false
                         }).then(function (res) {
                             if (!res || !res.success) {
                                 throw new Error((res && res.message) || 'Could not generate PDF on the server.');
@@ -22442,7 +22467,7 @@
                     html: built.html,
                     filename: built.filename,
                     silent: false,
-                    allowClientFallback: true
+                    allowClientFallback: false
                 }).then(function (res) {
                     if (!res || !res.success) {
                         throw new Error((res && res.message) || 'Could not generate PDF on the server.');

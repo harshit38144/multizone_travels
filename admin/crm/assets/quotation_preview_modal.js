@@ -87,6 +87,10 @@
                 return;
             }
         } catch (err) { /* ignore */ }
+        if (fnName === 'qDownloadPreviewPdf' && typeof window.showLeadsAlert === 'function') {
+            window.showLeadsAlert('error', 'Download failed', failMsg);
+            return;
+        }
         window.alert(failMsg);
     }
 

@@ -8,6 +8,10 @@ if (!isset($conn) || !($conn instanceof mysqli) || $conn->connect_errno) {
     exit('Database connection failed.');
 }
 
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+
 $quotationId = (int) ($_GET['id'] ?? $_GET['quotation_id'] ?? 0);
 $version = (int) ($_GET['version'] ?? 0);
 $asDownload = !isset($_GET['download']) || (string) $_GET['download'] !== '0';

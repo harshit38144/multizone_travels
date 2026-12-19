@@ -252,12 +252,13 @@ function crmQuotationPdfContentToken(array $row): string
         (string) ($row['destination'] ?? ''),
         (string) ($row['quotation_total'] ?? ''),
         (string) ($row['package_total'] ?? ''),
-        substr((string) ($row['itinerary_json'] ?? ''), 0, 2000),
-        substr((string) ($row['hotels_json'] ?? ''), 0, 1200),
-        substr((string) ($row['flights_json'] ?? ''), 0, 800),
-        substr((string) ($row['cost_sheet_json'] ?? ''), 0, 800),
-        substr((string) ($row['inclusion'] ?? ''), 0, 400),
-        substr((string) ($row['exclusion'] ?? ''), 0, 400),
+        hash('sha256', (string) ($row['itinerary_json'] ?? '')),
+        hash('sha256', (string) ($row['hotels_json'] ?? '')),
+        hash('sha256', (string) ($row['flights_json'] ?? '')),
+        hash('sha256', (string) ($row['cost_sheet_json'] ?? '')),
+        hash('sha256', (string) ($row['inclusion'] ?? '')),
+        hash('sha256', (string) ($row['exclusion'] ?? '')),
+        hash('sha256', (string) ($row['terms_json'] ?? $row['terms_conditions'] ?? '')),
     ];
     return hash('sha256', implode('|', $parts));
 }
@@ -267,6 +268,7 @@ function crmQuotationPdfContentToken(array $row): string
  */
 function crmQuotationPdfLog(string $message, array $context = []): void
 {
+    static $writing = false;
     $suffix = '';
     if ($context) {
         $encoded = json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -275,6 +277,15 @@ function crmQuotationPdfLog(string $message, array $context = []): void
         }
     }
     error_log('[crm_quotation_pdf] ' . $message . $suffix);
+    if ($writing) {
+        return;
+    }
+    $writing = true;
+    $dir = dirname(__DIR__, 2) . '/uploads/private_quotation_pdfs';
+    if (is_dir($dir) && is_writable($dir)) {
+        @file_put_contents($dir . '/pdf_generation.log', '[' . date('c') . '] ' . $message . $suffix . "\n", FILE_APPEND | LOCK_EX);
+    }
+    $writing = false;
 }
 
 function crmQuotationPdfFindChrome(): ?string
@@ -308,6 +319,7 @@ function crmQuotationPdfFindChrome(): ?string
         $candidates = [
             '/usr/bin/google-chrome',
             '/usr/bin/google-chrome-stable',
+            '/opt/google/chrome/chrome',
             '/usr/bin/chromium-browser',
             '/usr/bin/chromium',
             '/snap/bin/chromium',
@@ -356,21 +368,38 @@ function crmQuotationPdfRenderWithChrome(string $html, string $outPdfAbs): array
     $loopUrl = crmQuotationPdfRenderHtmlLoopbackUrl($token);
     $httpUrl = crmQuotationPdfRenderHtmlUrl($token);
     $fileUrl = 'file:///' . str_replace('\\', '/', $tmpHtml);
+    $basePath = crmQuotationPdfAjaxBasePath() . '/quotation_pdf_html.php?t=' . rawurlencode($token);
+    $isWin = stripos(PHP_OS, 'WIN') === 0;
+    // Live hosts often sit behind a proxy/CDN. Loopback on the public HTTPS port
+    // misses the local vhost, and a hairpin request to the public host can fail.
+    // The temp HTML file plus the injected <base href> lets Chrome paint assets
+    // without depending on that round trip.
     $urlsToTry = [];
-    foreach ([$loopUrl, $httpUrl, $fileUrl] as $candidate) {
+    $candidates = $isWin
+        ? [$loopUrl, $httpUrl, $fileUrl]
+        : [
+            $fileUrl,
+            'http://127.0.0.1' . $basePath,
+            'http://127.0.0.1:80' . $basePath,
+            $loopUrl,
+            'https://127.0.0.1' . $basePath,
+            $httpUrl,
+        ];
+    foreach ($candidates as $candidate) {
         if ($candidate === '' || isset($urlsToTry[$candidate])) {
             continue;
         }
-        // Deduplicate while preserving order.
         $urlsToTry[$candidate] = $candidate;
     }
     $urlsToTry = array_values($urlsToTry);
 
-    $isWin = stripos(PHP_OS, 'WIN') === 0;
-    $runChrome = static function (string $chromeBin, string $pdfOut, string $pageUrl) use ($isWin) {
+    $profileDir = $dir . '/_chrome_' . bin2hex(random_bytes(6));
+    @mkdir($profileDir, 0775, true);
+
+    $runChrome = static function (string $chromeBin, string $pdfOut, string $pageUrl, string $headlessFlag) use ($isWin, $profileDir) {
         $cmd = [
             $chromeBin,
-            '--headless=new',
+            $headlessFlag,
             '--disable-gpu',
             '--disable-dev-shm-usage',
             '--hide-scrollbars',
@@ -378,11 +407,12 @@ function crmQuotationPdfRenderWithChrome(string $html, string $outPdfAbs): array
             '--no-default-browser-check',
             '--no-pdf-header-footer',
             '--run-all-compositor-stages-before-draw',
-            '--virtual-time-budget=30000',
+            '--virtual-time-budget=20000',
             '--font-render-hinting=none',
             '--ignore-certificate-errors',
             '--allow-file-access-from-files',
             '--disable-web-security',
+            '--user-data-dir=' . $profileDir,
             '--print-to-pdf-no-header',
             '--print-to-pdf=' . $pdfOut,
             $pageUrl,
@@ -401,23 +431,43 @@ function crmQuotationPdfRenderWithChrome(string $html, string $outPdfAbs): array
         $proc = @proc_open($cmd, $descriptors, $pipes, null, null, ['bypass_shell' => true]);
         if (is_resource($proc)) {
             fclose($pipes[0]);
-            stream_set_timeout($pipes[1], 180);
-            stream_set_timeout($pipes[2], 180);
-            stream_get_contents($pipes[1]);
-            $stderr = (string) stream_get_contents($pipes[2]);
+            stream_set_blocking($pipes[1], false);
+            stream_set_blocking($pipes[2], false);
+            $started = time();
+            $stdout = '';
+            while (true) {
+                $stdout .= (string) stream_get_contents($pipes[1]);
+                $stderr .= (string) stream_get_contents($pipes[2]);
+                $status = proc_get_status($proc);
+                if (empty($status['running'])) {
+                    $exitCode = (int) ($status['exitcode'] ?? 1);
+                    break;
+                }
+                if ((time() - $started) >= 75) {
+                    proc_terminate($proc);
+                    $stderr .= "\nChrome PDF render timed out.";
+                    $exitCode = 124;
+                    break;
+                }
+                usleep(120000);
+            }
             fclose($pipes[1]);
             fclose($pipes[2]);
-            $exitCode = proc_close($proc);
+            $closed = proc_close($proc);
+            if ($exitCode === 1 && $closed !== -1) {
+                $exitCode = $closed;
+            }
         } else {
             $q = static function ($s) {
                 return '"' . str_replace('"', '\\"', $s) . '"';
             };
             $extra = $isWin ? '' : ' --no-sandbox --disable-setuid-sandbox';
             $line = $q($chromeBin)
-                . ' --headless=new --disable-gpu --disable-dev-shm-usage --hide-scrollbars'
+                . ' ' . $headlessFlag . ' --disable-gpu --disable-dev-shm-usage --hide-scrollbars'
                 . $extra
+                . ' --user-data-dir=' . $q($profileDir)
                 . ' --no-pdf-header-footer --run-all-compositor-stages-before-draw'
-                . ' --virtual-time-budget=30000 --ignore-certificate-errors'
+                . ' --virtual-time-budget=20000 --ignore-certificate-errors'
                 . ' --allow-file-access-from-files --disable-web-security'
                 . ' --print-to-pdf=' . $q($pdfOut) . ' ' . $q($pageUrl);
             @exec($line . ' 2>&1', $out, $exitCode);
@@ -430,26 +480,53 @@ function crmQuotationPdfRenderWithChrome(string $html, string $outPdfAbs): array
     $exitCode = 1;
     $okPdf = false;
     foreach ($urlsToTry as $htmlUrl) {
-        @unlink($tmpPdf);
-        $run = $runChrome($chrome, $tmpPdf, $htmlUrl);
-        $stderr = (string) ($run['stderr'] ?? '');
-        $exitCode = (int) ($run['exit'] ?? 1);
-        if (is_file($tmpPdf) && crmQuotationPdfLooksContentful($tmpPdf, $html)) {
-            $okPdf = true;
-            break;
+        foreach (['--headless=new', '--headless'] as $headlessFlag) {
+            @unlink($tmpPdf);
+            $run = $runChrome($chrome, $tmpPdf, $htmlUrl, $headlessFlag);
+            $stderr = (string) ($run['stderr'] ?? '');
+            $exitCode = (int) ($run['exit'] ?? 1);
+            if (is_file($tmpPdf) && crmQuotationPdfLooksContentful($tmpPdf, $html)) {
+                $okPdf = true;
+                break 2;
+            }
+            crmQuotationPdfLog(
+                'Chrome attempt failed url=' . $htmlUrl
+                . ' mode=' . $headlessFlag
+                . ' exit=' . $exitCode
+                . ' bytes=' . (is_file($tmpPdf) ? (string) filesize($tmpPdf) : '0')
+                . ' stderr=' . substr(preg_replace('/\s+/', ' ', $stderr), 0, 400)
+            );
+            $producedFile = is_file($tmpPdf);
+            @unlink($tmpPdf);
+            // A blank PDF means this URL painted badly; retrying the other headless flag will not help.
+            if ($producedFile) {
+                break;
+            }
         }
-        // Drop blank attempt before trying the next URL strategy.
-        @unlink($tmpPdf);
     }
 
     @unlink($tmpHtml);
+    if (is_dir($profileDir)) {
+        $profileItems = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($profileDir, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($profileItems as $profileItem) {
+            if ($profileItem->isDir()) {
+                @rmdir($profileItem->getPathname());
+            } else {
+                @unlink($profileItem->getPathname());
+            }
+        }
+        @rmdir($profileDir);
+    }
 
     if (!$okPdf) {
         @unlink($tmpPdf);
+        crmQuotationPdfLog('Chrome PDF render failed. exit=' . $exitCode . ' stderr=' . substr($stderr, 0, 500));
         return [
             'ok' => false,
-            'message' => 'Chrome PDF render failed or produced a blank PDF.'
-                . ($stderr !== '' ? ' ' . substr($stderr, 0, 240) : ''),
+            'message' => 'The server could not generate a complete quotation PDF.',
             'exit_code' => $exitCode,
             'need_client_pdf' => true,
         ];
@@ -481,6 +558,11 @@ function crmQuotationPdfStoreBinary(string $binary, string $outPdfAbs, string $h
         return ['ok' => false, 'message' => 'Could not store uploaded PDF.'];
     }
     if (!crmQuotationPdfLooksContentful($outPdfAbs, $html)) {
+        crmQuotationPdfLog(
+            'Rejected uploaded PDF bytes=' . strlen($binary)
+            . ' html=' . strlen($html)
+            . ' path=' . basename($outPdfAbs)
+        );
         @unlink($outPdfAbs);
         return ['ok' => false, 'message' => 'Uploaded PDF appears blank or incomplete.'];
     }
