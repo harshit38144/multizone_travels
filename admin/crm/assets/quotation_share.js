@@ -433,10 +433,7 @@
                 if (!err || !err.needClientPdf) {
                     throw err;
                 }
-                throw new Error(
-                    (err.message || 'Server PDF engine unavailable.')
-                    + ' Install Chrome/Chromium on the server, or open the quotation and use Send from the save popup.'
-                );
+                throw new Error(err.message || 'Could not prepare the saved quotation PDF.');
             });
         });
     }
@@ -455,7 +452,7 @@
                 : fetchStatus(ids)
         ).then(function (status) {
             if (!forceRegenerate) {
-                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 40000;
+                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 8000;
                 if (status && status.success && status.exists && status.fresh && !status.invalid_blank && !tooSmall) {
                     if (status.version) {
                         ids.version = parseInt(status.version, 10) || ids.version;

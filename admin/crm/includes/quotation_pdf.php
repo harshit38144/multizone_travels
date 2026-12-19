@@ -6,12 +6,13 @@
  */
 
 require_once __DIR__ . '/quotation_db.php';
+require_once __DIR__ . '/quotation_pdf_engine.php';
 
 const CRM_QUOTATION_PDF_MAX_BYTES = 30 * 1024 * 1024;
 /** Absolute floor — blank multi-page Chrome shells are typically ~15–25KB. */
 const CRM_QUOTATION_PDF_MIN_BYTES = 40000;
 /** Bump when print/PDF markup rendering changes (forces stale PDFs to regenerate). */
-const CRM_QUOTATION_PDF_RENDER_REV = 'icons-svg-v7-meal-legend';
+const CRM_QUOTATION_PDF_RENDER_REV = 'icons-svg-v8-shared-host';
 
 function crmQuotationPdfRenderHtmlPath(string $token): string
 {
@@ -118,7 +119,7 @@ function crmQuotationPdfLooksContentful(string $absPath, string $html = ''): boo
         return false;
     }
     $size = (int) filesize($absPath);
-    if ($size < CRM_QUOTATION_PDF_MIN_BYTES) {
+    if ($size < 8000) {
         return false;
     }
     $htmlLen = strlen($html);
@@ -129,9 +130,6 @@ function crmQuotationPdfLooksContentful(string $absPath, string $html = ''): boo
     if ($htmlLen > 120000) {
         $min = 150000;
     }
-    if ($size < $min) {
-        return false;
-    }
     $head = (string) @file_get_contents($absPath, false, null, 0, 5);
     if (strpos($head, '%PDF') !== 0) {
         return false;
@@ -141,24 +139,42 @@ function crmQuotationPdfLooksContentful(string $absPath, string $html = ''): boo
     if ($sample === '') {
         return false;
     }
+    $decoded = $sample;
+    if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $sample, $streams)) {
+        foreach ($streams[1] as $stream) {
+            $plain = @gzuncompress($stream);
+            if ($plain === false) {
+                $plain = @gzinflate($stream);
+            }
+            if (is_string($plain) && $plain !== '') {
+                $decoded .= "\n" . $plain;
+            }
+        }
+    }
+    $textOps = preg_match_all('/\b(?:Tj|TJ)\b/', $decoded);
+    // Shared-hosting text PDFs can be smaller than Chrome image PDFs.
+    // Keep rejecting tiny files unless decoded streams contain real text.
+    if ($size < $min && !($textOps >= 12 && $size >= 12000)) {
+        return false;
+    }
 
     // Blank Chrome shells often have many /Page objects but almost no ink (~20KB for 7 pages).
     $pageCount = preg_match_all('/\/Type\s*\/Page(?!\s*s)/', $sample);
-    if ($pageCount >= 2 && $size < ($pageCount * 18000)) {
+    if ($pageCount >= 2 && $size < ($pageCount * 18000) && $textOps < 12) {
         return false;
     }
 
     // Real text operators (escaped slash — previous pattern was invalid PHP regex).
-    $hasText = (bool) preg_match('/(\/TJ|\/Tj|\bBT\b|\bET\b|\/Font\b)/', $sample);
+    $hasText = $textOps > 0 || (bool) preg_match('/(\/TJ|\/Tj|\bBT\b|\bET\b|\/Font\b)/', $decoded);
     $hasImage = (bool) preg_match('/\/(XObject|Image|DCTDecode|JPXDecode|JBIG2Decode)\b/', $sample);
     $streamCount = substr_count($sample, 'stream');
 
     if ($hasText || $hasImage) {
         // Still reject tiny "font-only" shells with empty content streams.
-        if ($pageCount >= 2 && $size < 50000 && !$hasImage) {
+        if ($pageCount >= 2 && $size < 50000 && !$hasImage && $textOps < 12) {
             return false;
         }
-        return true;
+        return $textOps >= 4 || $hasImage;
     }
 
     // Image-only PDFs (html2canvas JPEG slices) must still be reasonably large.
@@ -341,7 +357,7 @@ function crmQuotationPdfFindChrome(): ?string
 
 function crmQuotationPdfChromeAvailable(): bool
 {
-    return crmQuotationPdfFindChrome() !== null;
+    return crmQuotationPdfFindChrome() !== null && crmQuotationPdfProcessAvailable();
 }
 
 /**
@@ -528,7 +544,7 @@ function crmQuotationPdfRenderWithChrome(string $html, string $outPdfAbs): array
             'ok' => false,
             'message' => 'The server could not generate a complete quotation PDF.',
             'exit_code' => $exitCode,
-            'need_client_pdf' => true,
+            'need_client_pdf' => false,
         ];
     }
 
@@ -760,6 +776,97 @@ function crmQuotationPdfStatus(mysqli $conn, int $quotationId, int $version = 0)
     ];
 }
 
+function crmQuotationPdfHtmlHashPath(int $quotationId, int $version): string
+{
+    return crmQuotationPdfStorageDir() . '/_html_q' . $quotationId . '_v' . $version . '.sha';
+}
+
+function crmQuotationPdfWriteHtmlHash(int $quotationId, int $version, string $html): void
+{
+    @file_put_contents(crmQuotationPdfHtmlHashPath($quotationId, $version), hash('sha256', $html));
+}
+
+function crmQuotationPdfReadHtmlHash(int $quotationId, int $version): string
+{
+    $path = crmQuotationPdfHtmlHashPath($quotationId, $version);
+    if (!is_file($path)) {
+        return '';
+    }
+    return trim((string) @file_get_contents($path));
+}
+
+/**
+ * @return resource|false
+ */
+function crmQuotationPdfAcquireGenerateLock(int $quotationId, int $version)
+{
+    $path = crmQuotationPdfStorageDir() . '/_gen_q' . $quotationId . '_v' . $version . '.lock';
+    $handle = @fopen($path, 'c');
+    if ($handle === false) {
+        return false;
+    }
+    $started = time();
+    while (!flock($handle, LOCK_EX | LOCK_NB)) {
+        if ((time() - $started) >= 170) {
+            fclose($handle);
+            return false;
+        }
+        usleep(200000);
+    }
+    return $handle;
+}
+
+/**
+ * @param resource|false $handle
+ */
+function crmQuotationPdfReleaseGenerateLock($handle): void
+{
+    if (is_resource($handle)) {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+    }
+}
+
+/**
+ * Reuse a contentful PDF when the quotation revision and print HTML are unchanged.
+ *
+ * @return array<string,mixed>|null
+ */
+function crmQuotationPdfReuseExisting(
+    mysqli $conn,
+    int $quotationId,
+    int $version,
+    string $token,
+    string $html,
+    string $fileName
+): ?array {
+    $pdf = crmQuotationPdfLoadRow($conn, $quotationId, $version);
+    if (!$pdf || !hash_equals((string) ($pdf['content_token'] ?? ''), $token)) {
+        return null;
+    }
+    $abs = crmQuotationPdfAbsolutePath((string) ($pdf['file_path'] ?? ''));
+    if (!is_file($abs) || !crmQuotationPdfLooksContentful($abs, $html)) {
+        return null;
+    }
+    if ($html !== '') {
+        $storedHash = crmQuotationPdfReadHtmlHash($quotationId, $version);
+        if ($storedHash === '' || !hash_equals($storedHash, hash('sha256', $html))) {
+            return null;
+        }
+    }
+    $savedName = crmQuotationPdfSanitizeFileName((string) ($pdf['file_name'] ?? $fileName));
+    return [
+        'ok' => true,
+        'message' => 'PDF reused.',
+        'file_name' => $savedName !== '' ? $savedName : $fileName,
+        'version' => $version,
+        'bytes' => (int) filesize($abs),
+        'method' => 'reuse',
+        'fresh' => true,
+        'exists' => true,
+    ];
+}
+
 /**
  * Generate (or replace) the stored PDF for a quotation version.
  *
@@ -788,9 +895,19 @@ function crmQuotationPdfGenerateAndSave(
 
     $result = ['ok' => false, 'message' => 'PDF generation failed.'];
     $method = '';
-    $needClient = false;
 
     $html = trim($html);
+    $lockHandle = crmQuotationPdfAcquireGenerateLock($quotationId, $version);
+    if ($lockHandle === false) {
+        return ['ok' => false, 'message' => 'Another PDF generation is already running. Please retry in a moment.'];
+    }
+
+    try {
+        $reused = crmQuotationPdfReuseExisting($conn, $quotationId, $version, $token, $html, $fileName);
+        if ($reused !== null) {
+            return $reused;
+        }
+
     // Drop any previous blank/invalid file for this version before writing a new one.
     $existing = crmQuotationPdfLoadRow($conn, $quotationId, $version);
     if ($existing) {
@@ -812,27 +929,28 @@ function crmQuotationPdfGenerateAndSave(
     if (empty($result['ok']) && $html !== '' && crmQuotationPdfChromeAvailable()) {
         $result = crmQuotationPdfRenderWithChrome($html, $abs);
         $method = 'chrome';
-        if (empty($result['ok']) && !empty($result['need_client_pdf'])) {
-            $needClient = true;
+        if (empty($result['ok'])) {
+            crmQuotationPdfLog('chrome_unavailable_or_blank', [
+                'message' => (string) ($result['message'] ?? ''),
+            ]);
         }
-    } elseif (empty($result['ok'])) {
-        $needClient = ($html !== '' && !$hasUpload);
     }
 
-    if (empty($result['ok']) && $needClient && !$hasUpload) {
-        return [
-            'ok' => false,
-            'message' => 'Server PDF engine unavailable or produced a blank PDF. Please retry so the browser can upload a PDF copy.',
-            'need_client_pdf' => true,
-            'chrome' => crmQuotationPdfChromeAvailable(),
-        ];
+    if (empty($result['ok']) && $html !== '' && crmQuotationPdfRemoteChromiumConfigured()) {
+        $result = crmQuotationPdfRenderWithRemoteChromium($html, $abs);
+        $method = 'remote_chromium';
+    }
+
+    if (empty($result['ok']) && $html !== '') {
+        $result = crmQuotationPdfRenderWithDompdf($html, $abs);
+        $method = 'dompdf';
     }
 
     if (empty($result['ok'])) {
         return [
             'ok' => false,
-            'message' => (string) ($result['message'] ?? 'Could not generate PDF.'),
-            'need_client_pdf' => $needClient,
+            'message' => (string) ($result['message'] ?? 'The server could not generate the quotation PDF.'),
+            'need_client_pdf' => false,
             'chrome' => crmQuotationPdfChromeAvailable(),
         ];
     }
@@ -842,7 +960,7 @@ function crmQuotationPdfGenerateAndSave(
         return [
             'ok' => false,
             'message' => 'Generated PDF appears blank or incomplete.',
-            'need_client_pdf' => true,
+            'need_client_pdf' => false,
             'chrome' => crmQuotationPdfChromeAvailable(),
         ];
     }
@@ -852,6 +970,9 @@ function crmQuotationPdfGenerateAndSave(
     if (!crmQuotationPdfUpsert($conn, $quotationId, $version, $rel, $fileName, $token, $bytes, $sha, $userId)) {
         @unlink($abs);
         return ['ok' => false, 'message' => 'PDF was generated but could not be saved to the database.'];
+    }
+    if ($html !== '') {
+        crmQuotationPdfWriteHtmlHash($quotationId, $version, $html);
     }
 
     return [
@@ -864,4 +985,7 @@ function crmQuotationPdfGenerateAndSave(
         'fresh' => true,
         'exists' => true,
     ];
+    } finally {
+        crmQuotationPdfReleaseGenerateLock($lockHandle);
+    }
 }
