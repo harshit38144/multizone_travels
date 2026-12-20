@@ -14412,7 +14412,13 @@
             quotation_total: rawNumber('#q_quotation_total'),
             without_itinerary: $('#q_without_itinerary').is(':checked') ? 1 : 0,
             hide_gst_note: $('#q_hide_gst_note').is(':checked') ? 1 : 0,
-            wizard_step: qWizardCurrent
+            wizard_step: qWizardCurrent,
+            cover_page_id: (window.CrmQuotationCover && typeof CrmQuotationCover.payload === 'function')
+                ? (CrmQuotationCover.payload().cover_page_id || 0)
+                : (parseInt($('#q_cover_page_id').val(), 10) || 0),
+            cover_page_image: (window.CrmQuotationCover && typeof CrmQuotationCover.payload === 'function')
+                ? (CrmQuotationCover.payload().cover_page_image || '')
+                : String($('#q_cover_page_image').val() || '')
         };
     }
 
@@ -16195,6 +16201,8 @@
         'fa-briefcase': 'M320 336c0 8.84-7.16 16-16 16h-96c-8.84 0-16-7.16-16-16v-48H0v144c0 25.6 22.4 48 48 48h416c25.6 0 48-22.4 48-48V288H320v48zm144-208h-80V80c0-25.6-22.4-48-48-48H176c-25.6 0-48 22.4-48 48v48H48c-25.6 0-48 22.4-48 48v80h512v-80c0-25.6-22.4-48-48-48zm-144 0H192V96h128v32z',
         'fa-suitcase': 'M128 480h256V128H128v352zM480 96h-48V48c0-26.5-21.5-48-48-48H128C101.5 0 80 21.5 80 48v48H32C14.3 96 0 110.3 0 128v320c0 17.7 14.3 32 32 32h448c17.7 0 32-14.3 32-32V128c0-17.7-14.3-32-32-32zM176 48h160v48H176V48z',
         'fa-calendar-alt': 'M0 464c0 26.5 21.5 48 48 48h352c26.5 0 48-21.5 48-48V192H0v272zm320-240c0-8.8 7.2-16 16-16h32c8.8 0 16 7.2 16 16v32c0 8.8-7.2 16-16 16h-32c-8.8 0-16-7.2-16-16v-32zM176 288h-32c-8.8 0-16-7.2-16-16v-32c0-8.8 7.2-16 16-16h32c8.8 0 16 7.2 16 16v32c0 8.8-7.2 16-16 16zm-16 112h-32c-8.8 0-16-7.2-16-16v-32c0-8.8 7.2-16 16-16h32c8.8 0 16 7.2 16 16v32c0 8.8-7.2 16-16 16zm96 0h-32c-8.8 0-16-7.2-16-16v-32c0-8.8 7.2-16 16-16h32c8.8 0 16 7.2 16 16v32c0 8.8-7.2 16-16 16zm96 0h-32c-8.8 0-16-7.2-16-16v-32c0-8.8 7.2-16 16-16h32c8.8 0 16 7.2 16 16v32c0 8.8-7.2 16-16 16zm-96-112h-32c-8.8 0-16-7.2-16-16v-32c0-8.8 7.2-16 16-16h32c8.8 0 16 7.2 16 16v32c0 8.8-7.2 16-16 16zm192-192h-48V16c0-8.8-7.2-16-16-16h-32c-8.8 0-16 7.2-16 16v48H160V16c0-8.8-7.2-16-16-16h-32c-8.8 0-16 7.2-16 16v48H48C21.5 64 0 85.5 0 112v48h448v-48c0-26.5-21.5-48-48-48z',
+        'fa-child': 'M120 72c0-39.765 32.235-72 72-72s72 32.235 72 72-32.235 72-72 72-72-32.235-72-72zm254.627 1.373c-12.496-12.497-32.758-12.497-45.254 0L242.745 160H141.254L54.627 73.373c-12.496-12.497-32.758-12.497-45.254 0-12.497 12.497-12.497 32.758 0 45.255L104 213.254V480c0 17.673 14.327 32 32 32h16c17.673 0 32-14.327 32-32V368h16v112c0 17.673 14.327 32 32 32h16c17.673 0 32-14.327 32-32V213.254l94.627-94.627c12.497-12.497 12.497-32.757 0-45.254z',
+        'fa-baby': 'M192 160c44.2 0 80-35.8 80-80S236.2 0 192 0s-80 35.8-80 80 35.8 80 80 80zm-53.4 248.8l25.6-32-61.5-51.2L56.8 383c-11.4 14.2-11.7 34.4-.8 49l48 64c7.9 10.5 19.9 16 32 16 8.3 0 16.8-2.6 24-8 17.7-13.2 21.2-38.3 8-56l-29.4-39.2zm142.7-83.2l-61.5 51.2 25.6 32L216 448c-13.2 17.7-9.7 42.8 8 56 7.2 5.4 15.6 8 24 8 12.2 0 24.2-5.5 32-16l48-64c10.9-14.6 10.6-34.8-.8-49l-45.9-57.4zM376.7 145c-12.7-18.1-37.6-22.4-55.7-9.8l-40.6 28.5c-52.7 37-124.2 37-176.8 0L63 135.3C44.9 122.6 20 127 7.3 145-5.4 163.1-1 188 17 200.7l40.6 28.5c17 11.9 35.4 20.9 54.4 27.9V288h160v-30.8c19-7 37.4-16 54.4-27.9l40.6-28.5c18.1-12.8 22.4-37.7 9.7-55.8z',
         'fa-clock': 'M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm0 448c-110.5 0-200-89.5-200-200S145.5 56 256 56s200 89.5 200 200-89.5 200-200 200zm61.8-104.4l-84.9-61.7c-3.1-2.3-4.9-5.9-4.9-9.7V116c0-6.6 5.4-12 12-12h32c6.6 0 12 5.4 12 12v141.7l66.8 48.6c5.4 3.9 6.5 11.4 2.6 16.8L334.6 376c-3.9 5.3-11.4 6.5-16.8 2.6z'
     };
 
@@ -16236,6 +16244,8 @@
             'fa-bed': '0 0 640 512',
             'fa-plane': '0 0 576 512',
             'fa-calendar-alt': '0 0 448 512',
+            'fa-child': '0 0 384 512',
+            'fa-baby': '0 0 384 512',
             'fa-briefcase': '0 0 512 512'
         };
         var vb = vbMap[pathKey] || vbMap[iconKey] || '0 0 512 512';
@@ -16620,6 +16630,9 @@
         var refNoLabel = 'REF: ' + previewRefNo(p);
 
         var html = '';
+        if (window.CrmQuotationCover && typeof CrmQuotationCover.buildPreviewHtml === 'function') {
+            html += CrmQuotationCover.buildPreviewHtml(p);
+        }
 
         /* —— 1. Header —— */
         html += '<div class="qp-doc-head q-preview-head">';
@@ -17168,8 +17181,24 @@
         }
         $('#qPreviewPrintArea').html(buildPreviewHtml(p));
         setPreviewDirty(false);
+        if (window.CrmQuotationCover && typeof CrmQuotationCover.syncToggle === 'function') {
+            CrmQuotationCover.syncToggle();
+        }
         $('#qPreviewModal').modal('show');
     }
+
+    $(document).on('qCoverPageChanged', function () {
+        var previewOpen = $('#qPreviewModal').hasClass('show') || isPreviewOnlyMode();
+        if (previewOpen && $('#qPreviewPrintArea').length) {
+            try {
+                $('#qPreviewPrintArea').html(buildPreviewHtml(collectPayload()));
+            } catch (coverErr) { /* keep current preview if rebuild fails */ }
+            setPreviewDirty(true);
+        }
+        if (typeof scheduleQuotationAutosave === 'function') {
+            scheduleQuotationAutosave(400);
+        }
+    });
 
     function flushPreviewActiveEdit() {
         var $active = $('#qPreviewPrintArea .q-preview-editable:focus');
@@ -17217,6 +17246,12 @@
             applyPreviewEdit($el);
             if (current !== previewEditOrig) {
                 setPreviewDirty(true);
+            }
+            var editedPath = String($el.attr('data-q-edit') || '');
+            if (/^(guest_name|destination|header_text|no_of_nights|tentative_date|no_of_adults|no_of_children|no_of_infants)$/.test(editedPath)
+                && window.CrmQuotationCover
+                && typeof CrmQuotationCover.refreshPreview === 'function') {
+                CrmQuotationCover.refreshPreview(collectPayload());
             }
         });
 
@@ -17396,6 +17431,9 @@
     /* ------------------------------------------------------------------ */
     function applyPrefill(p) {
         if (!p) return;
+        if (window.CrmQuotationCover && typeof CrmQuotationCover.applyPrefill === 'function') {
+            CrmQuotationCover.applyPrefill(p);
+        }
         suspendItineraryRebuild();
         $('#q_id').val(p.id || '');
         $('[name=guest_name]').val(p.guest_name || '');
@@ -17847,7 +17885,9 @@
                 price_per_adult: p.price_per_adult || 0,
                 quotation_total: p.quotation_total || 0,
                 wizard_step: p.wizard_step || 1,
-                hide_gst_note: p.hide_gst_note || 0
+                hide_gst_note: p.hide_gst_note || 0,
+                cover_page_id: p.cover_page_id || 0,
+                cover_page_image: p.cover_page_image || ''
             });
         } catch (e) {
             return String(Date.now());
@@ -20904,6 +20944,7 @@
                 '<!DOCTYPE html><html><head><title>' + esc(exportTitle) + '</title><meta charset="utf-8">' +
                 '<meta name="viewport" content="width=device-width,initial-scale=1">' +
                 '<link rel="stylesheet" href="' + esc(absUrl('plugins/fontawesome-free/css/all.min.css')) + '">' +
+                '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Playfair+Display:wght@600;700&display=swap">' +
                 '<style>' +
                 faFaceCss +
                 styles +
@@ -21115,6 +21156,7 @@
                 '}' +
                 '}' +
                 printBleedCss +
+                ((window.CrmQuotationCover && CrmQuotationCover.printCss) ? CrmQuotationCover.printCss : '') +
                 '</style></head><body class="q-preview-print q-preview-only">' +
                 '<div id="qPreviewPrintArea" class="q-preview-doc">' + $clone.html() + '</div>' +
                 '</body></html>';
@@ -21533,7 +21575,10 @@
                 var doc = printDoc;
                 var imgs = doc ? Array.prototype.slice.call(doc.images || []) : [];
                 if (!imgs.length) {
-                    window.setTimeout(triggerPrint, 200);
+                    var emptyFonts = (printDoc.fonts && printDoc.fonts.ready) ? printDoc.fonts.ready : Promise.resolve();
+                    Promise.resolve(emptyFonts).catch(function () { return null; }).then(function () {
+                        window.setTimeout(triggerPrint, 200);
+                    });
                     return;
                 }
                 var pending = imgs.length;
@@ -21541,7 +21586,10 @@
                 var finish = function () {
                     if (finished) return;
                     finished = true;
-                    window.setTimeout(triggerPrint, 100);
+                    var fontsReady = (printDoc.fonts && printDoc.fonts.ready) ? printDoc.fonts.ready : Promise.resolve();
+                    Promise.resolve(fontsReady).catch(function () { return null; }).then(function () {
+                        window.setTimeout(triggerPrint, 100);
+                    });
                 };
                 var onOne = function () {
                     pending -= 1;
@@ -24454,6 +24502,9 @@
                     $('body').prepend($mount);
                 }
                 $mount.attr('id', 'qPreviewPrintArea').addClass('q-preview-doc').html(html).show();
+                if (window.CrmQuotationCover && typeof CrmQuotationCover.syncToggle === 'function') {
+                    CrmQuotationCover.syncToggle();
+                }
 
                 // Notify parent Leads modal that preview content is ready.
                 try {

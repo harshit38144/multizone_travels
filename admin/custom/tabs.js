@@ -194,13 +194,21 @@
     return tabIdentityKey(path)
   }
 
+  function isCreditCardFilterPage (file) {
+    return /^credit_cards\//.test(pathFileKey(file))
+  }
+
   function canonicalPathForTab (path) {
     var clean = String(path || '').split('#')[0]
     var file = pathFileKey(clean)
-    if (!isMultiInstancePage(file)) {
-      return file
+    if (isMultiInstancePage(file)) {
+      return clean
     }
-    return clean
+    // Keep credit-card query filters so dashboard KPI links open the matching page state.
+    if (isCreditCardFilterPage(file) && clean.indexOf('?') >= 0) {
+      return clean
+    }
+    return file
   }
 
   /** Prefer matching an open Edit Quotation tab by quotation id (path or live iframe). */
@@ -672,10 +680,10 @@
 
   function openTab (path, title, options) {
     options = options || {}
-    var norm = normalizePath(path) || normalizePath(toAbsoluteUrl(path))
-    if (!norm) return null
+    var requested = normalizePath(path) || normalizePath(toAbsoluteUrl(path))
+    if (!requested) return null
 
-    norm = canonicalPathForTab(norm)
+    var norm = canonicalPathForTab(requested)
     var id = tabIdFromPath(norm)
     var existing = findExistingTabForPath(norm)
     if (existing) {
@@ -689,8 +697,16 @@
         } else if (norm !== existing.path && nextParams.id) {
           existing.path = norm
         }
+      } else if (isCreditCardFilterPage(requested) && existing.path !== norm) {
+        existing.path = norm
+        var pane = findPaneEl(existing.id)
+        var iframe = pane && pane.querySelector('iframe.mz-tab-frame')
+        if (iframe) {
+          iframe.setAttribute('data-mz-restoring', '1')
+          iframe.src = toFrameSrc(existing.path)
+        }
       }
-      // Re-activate only — do not reload the iframe
+      // Re-activate only — do not reload the iframe unless a filtered credit-card URL changed
       activateTab(existing.id, {
         pushHistory: options.pushHistory !== false,
         skipFrameSync: true

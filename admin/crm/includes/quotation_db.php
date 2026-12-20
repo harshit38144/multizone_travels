@@ -55,6 +55,9 @@ function crmEnsureQuotationTables(mysqli $conn)
         'status' => "VARCHAR(20) NOT NULL DEFAULT 'published'",
         'wizard_step' => 'TINYINT UNSIGNED NOT NULL DEFAULT 1',
         'no_of_infants' => 'INT DEFAULT 0',
+        'cover_page_id' => 'INT UNSIGNED NOT NULL DEFAULT 0',
+        'cover_page_image' => "VARCHAR(255) NOT NULL DEFAULT ''",
+        'cover_page_design' => 'LONGTEXT NULL',
     ];
     foreach ($cols as $col => $ddl) {
         $chk = $conn->query("SHOW COLUMNS FROM `crm_quotations` LIKE '" . $conn->real_escape_string($col) . "'");
@@ -2215,6 +2218,9 @@ function crmQuotationRowToPrefill(array $quotation): array
         'version' => max(1, (int) ($quotation['version'] ?? 1)),
         'status' => (string) ($quotation['status'] ?? 'published'),
         'wizard_step' => max(1, min(6, (int) ($quotation['wizard_step'] ?? 1))),
+        'cover_page_id' => max(0, (int) ($quotation['cover_page_id'] ?? 0)),
+        'cover_page_image' => (string) ($quotation['cover_page_image'] ?? ''),
+        'cover_page_design' => (string) ($quotation['cover_page_design'] ?? ''),
     ];
 }
 

@@ -91,6 +91,50 @@
             gap: 8px;
             flex: 0 0 auto;
         }
+        #leadQuotationPreviewModal .qp-cover-toggle {
+            height: 40px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 0 14px;
+            border: 1.5px solid #d7dbe2;
+            border-radius: 10px;
+            background: #fff;
+            color: #1f2937;
+            font-weight: 600;
+            line-height: 1;
+            margin-right: auto;
+        }
+        #leadQuotationPreviewModal .qp-cover-toggle:hover,
+        #leadQuotationPreviewModal .qp-cover-toggle.is-on {
+            border-color: #c4121a;
+            color: #c4121a;
+            background: #fff5f5;
+        }
+        #leadQuotationPreviewModal .qp-cover-check {
+            width: 16px;
+            height: 16px;
+            border: 1.5px solid #9ca3af;
+            border-radius: 4px;
+            background: #fff;
+            position: relative;
+            flex: 0 0 16px;
+        }
+        #leadQuotationPreviewModal .qp-cover-toggle.is-on .qp-cover-check {
+            border-color: #c4121a;
+            background: #c4121a;
+        }
+        #leadQuotationPreviewModal .qp-cover-toggle.is-on .qp-cover-check::after {
+            content: "";
+            position: absolute;
+            left: 4px;
+            top: 1px;
+            width: 5px;
+            height: 9px;
+            border: solid #fff;
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg);
+        }
         #leadQuotationPreviewModal .qp-btn-close {
             border: 1.5px solid #c4121a;
             color: #c4121a;

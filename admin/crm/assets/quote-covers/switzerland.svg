@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 594" role="img" aria-label="Switzerland cover">
+  <defs>
+    <linearGradient id="chSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7ec4f0"/>
+      <stop offset="0.45" stop-color="#c5e7fb"/>
+      <stop offset="1" stop-color="#eef8ff"/>
+    </linearGradient>
+    <linearGradient id="chLake" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4aa3c8"/>
+      <stop offset="0.55" stop-color="#2d7fa6"/>
+      <stop offset="1" stop-color="#1d6286"/>
+    </linearGradient>
+    <linearGradient id="chPeak" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7fbff"/>
+      <stop offset="0.35" stop-color="#d5e2ee"/>
+      <stop offset="1" stop-color="#8ea4b8"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="594" fill="url(#chSky)"/>
+  <ellipse cx="78" cy="84" rx="46" ry="14" fill="#ffffff" opacity="0.7"/>
+  <ellipse cx="340" cy="70" rx="40" ry="13" fill="#ffffff" opacity="0.62"/>
+  <path d="M0 292 L78 176 L128 248 L198 118 L268 236 L332 168 L420 286 L420 360 L0 360 Z" fill="#7f97ab"/>
+  <path d="M198 118 L232 188 L198 176 L164 196 Z" fill="#f4f8fb"/>
+  <path d="M78 176 L104 214 L78 206 L54 220 Z" fill="#f4f8fb"/>
+  <path d="M332 168 L356 206 L332 198 L310 214 Z" fill="#eef4f8"/>
+  <path d="M0 318 L90 250 L150 300 L230 214 L310 292 L420 246 L420 360 L0 360 Z" fill="url(#chPeak)" opacity="0.92"/>
+  <path d="M0 348 C80 332 150 356 230 340 C300 326 360 348 420 334 L420 594 L0 594 Z" fill="url(#chLake)"/>
+  <g opacity="0.22" fill="#d7eef8">
+    <path d="M40 400 C90 392 140 408 190 398"/>
+    <ellipse cx="120" cy="430" rx="70" ry="8"/>
+    <ellipse cx="280" cy="470" rx="90" ry="10"/>
+  </g>
+  <g opacity="0.28">
+    <path d="M0 360 L90 318 L150 352 L230 292 L310 348 L420 318 L420 430 L0 430 Z" fill="#d5e4ef"/>
+  </g>
+  <path d="M0 430 C70 448 120 470 160 520 L0 594 Z" fill="#3f8a4a"/>
+  <path d="M420 424 C360 448 320 486 292 540 L420 594 Z" fill="#357a42"/>
+  <g fill="#2f6d38">
+    <path d="M48 470 L62 430 L76 470 Z"/>
+    <path d="M78 486 L94 438 L110 486 Z"/>
+    <path d="M330 478 L346 432 L362 478 Z"/>
+    <path d="M362 494 L380 444 L398 494 Z"/>
+  </g>
+  <g>
+    <rect x="168" y="392" width="86" height="46" rx="2" fill="#f3efe6"/>
+    <path d="M160 394 L211 360 L262 394 Z" fill="#8d4b32"/>
+    <rect x="184" y="406" width="16" height="16" fill="#7ea7bd"/>
+    <rect x="220" y="406" width="16" height="16" fill="#7ea7bd"/>
+    <rect x="202" y="414" width="16" height="24" fill="#6b3f2c"/>
+  </g>
+  <g>
+    <rect x="196" y="248" width="28" height="20" rx="2" fill="#d62828"/>
+    <rect x="207" y="252" width="6" height="12" fill="#ffffff"/>
+    <rect x="202" y="256" width="16" height="4" fill="#ffffff"/>
+  </g>
+</svg>

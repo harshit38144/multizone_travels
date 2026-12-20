@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 594" role="img" aria-label="Travel cover">
+  <defs>
+    <linearGradient id="clSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3b7b0"/>
+      <stop offset="0.4" stop-color="#f8ddd6"/>
+      <stop offset="1" stop-color="#fff7f5"/>
+    </linearGradient>
+    <linearGradient id="clSea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d4656a"/>
+      <stop offset="1" stop-color="#9e3038"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="594" fill="url(#clSky)"/>
+  <circle cx="300" cy="150" r="36" fill="#ffe4c8"/>
+  <path d="M0 300 C80 270 150 312 230 286 C300 264 360 300 420 278 L420 594 L0 594 Z" fill="url(#clSea)"/>
+  <path d="M0 292 L70 210 L130 268 L200 176 L280 250 L350 196 L420 270 L420 340 L0 340 Z" fill="#c4545c" opacity="0.55"/>
+  <path d="M0 430 C90 450 150 490 180 560 L0 594 Z" fill="#8f2a34"/>
+  <path d="M420 424 C350 452 310 500 286 560 L420 594 Z" fill="#7d2430"/>
+</svg>

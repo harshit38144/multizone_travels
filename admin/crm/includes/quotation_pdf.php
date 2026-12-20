@@ -6,12 +6,14 @@
  */
 
 require_once __DIR__ . '/quotation_db.php';
+require_once __DIR__ . '/quote_service_icons_db.php';
+require_once __DIR__ . '/quote_cover_db.php';
 
 const CRM_QUOTATION_PDF_MAX_BYTES = 30 * 1024 * 1024;
 /** Absolute floor — blank multi-page Chrome shells are typically ~15–25KB. */
 const CRM_QUOTATION_PDF_MIN_BYTES = 40000;
 /** Bump when print/PDF markup rendering changes (forces stale PDFs to regenerate). */
-const CRM_QUOTATION_PDF_RENDER_REV = 'icons-svg-v7-meal-legend';
+const CRM_QUOTATION_PDF_RENDER_REV = 'cover-design-v18';
 
 function crmQuotationPdfRenderHtmlPath(string $token): string
 {
@@ -259,8 +261,31 @@ function crmQuotationPdfContentToken(array $row): string
         hash('sha256', (string) ($row['inclusion'] ?? '')),
         hash('sha256', (string) ($row['exclusion'] ?? '')),
         hash('sha256', (string) ($row['terms_json'] ?? $row['terms_conditions'] ?? '')),
+        (string) ((int) ($row['cover_page_id'] ?? 0)),
+        (string) ($row['cover_page_image'] ?? ''),
+        hash('sha256', (string) ($row['cover_page_design'] ?? '')),
+        crmQuoteCoverDesignFingerprint(),
+        crmQuoteServiceIconsFingerprint(),
     ];
     return hash('sha256', implode('|', $parts));
+}
+
+function crmQuotationPdfInvalidateVersion(mysqli $conn, int $quotationId, int $version): void
+{
+    if ($quotationId <= 0 || $version <= 0) {
+        return;
+    }
+    $pdf = crmQuotationPdfLoadRow($conn, $quotationId, $version);
+    if (!$pdf) {
+        return;
+    }
+    crmQuotationPdfDeleteFile($pdf);
+    $stmt = $conn->prepare('DELETE FROM `crm_quotation_pdfs` WHERE `quotation_id` = ? AND `version` = ? LIMIT 1');
+    if ($stmt) {
+        $stmt->bind_param('ii', $quotationId, $version);
+        $stmt->execute();
+        $stmt->close();
+    }
 }
 
 /**

@@ -23,7 +23,7 @@ if (strpos($scriptPath, '/crm/') !== false || preg_match('#/crm/[^/]+\.php$#', $
 // Menu Groups
 $eticketsPages = ['etickets', 'eticketslist', 'e-ticket-master'];
 $crmPages = ['crm_leads', 'crm_lead_add', 'crm_lead_intake_pending', 'crm_tasks_followups'];
-$mastersPages = ['crm_lead_source_master', 'crm_hotel_master', 'crm_hotel_create', 'crm_airline_master', 'crm_airline_create', 'crm_cruise_master', 'crm_cruise_create', 'crm_cruise_view', 'crm_vehicle_master', 'crm_vehicle_create', 'crm_vehicle_view', 'crm_addon_service_master', 'crm_addon_service_view', 'crm_sightseeing_master', 'crm_sightseeing_create', 'crm_sightseeing_destination', 'crm_sightseeing_view', 'crm_testimonial_master', 'crm_testimonial_create', 'crm_quotation_terms_master', 'crm_quotation_templates', 'geo_import'];
+$mastersPages = ['crm_lead_source_master', 'crm_hotel_master', 'crm_hotel_create', 'crm_airline_master', 'crm_airline_create', 'crm_cruise_master', 'crm_cruise_create', 'crm_cruise_view', 'crm_vehicle_master', 'crm_vehicle_create', 'crm_vehicle_view', 'crm_addon_service_master', 'crm_addon_service_view', 'crm_sightseeing_master', 'crm_sightseeing_create', 'crm_sightseeing_destination', 'crm_sightseeing_view', 'crm_testimonial_master', 'crm_testimonial_create', 'crm_quotation_terms_master', 'crm_quotation_templates', 'crm_quote_cover_pages', 'geo_import'];
 $quotationsPages = ['crm_quotation-generator-list', 'crm_quotation_generator'];
 $bookingsPages = ['crm_bookings', 'crm_booking_add', 'crm_hotel_bookings'];
 $giftingPages = ['crm_gifting_inventory', 'crm_gifting_issue'];
@@ -48,6 +48,7 @@ $creditCardPages = [
   'cc_payments',
   'cc_payment_entry',
   'cc_payment_history',
+  'cc_card_ledger',
   'cc_rewards',
   'cc_due_calendar',
   'cc_reports',
@@ -659,6 +660,13 @@ $crmParentPages = array_merge(
                     <p>Quotation Templates</p>
                   </a>
                 </li>
+                <li class="nav-item">
+                  <a href="crm/quote_cover_pages.php"
+                    class="nav-link <?= ($page === 'crm_quote_cover_pages') ? 'active' : '' ?>">
+                    <i class="far fa-file-alt nav-icon"></i>
+                    <p>Quote Cover Pages</p>
+                  </a>
+                </li>
               </ul>
             </li>
 
@@ -830,6 +838,12 @@ $crmParentPages = array_merge(
                   </a>
                 </li>
               </ul>
+            </li>
+            <li class="nav-item">
+              <a href="credit_cards/card_ledger.php" class="nav-link <?= ($page === 'cc_card_ledger') ? 'active' : '' ?>">
+                <i class="nav-icon fas fa-book"></i>
+                <p>Card Ledger</p>
+              </a>
             </li>
             <li class="nav-item">
               <a href="credit_cards/rewards.php" class="nav-link <?= ($page === 'cc_rewards') ? 'active' : '' ?>">

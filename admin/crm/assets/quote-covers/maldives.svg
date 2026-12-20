@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 594" role="img" aria-label="Maldives cover">
+  <defs>
+    <linearGradient id="mvSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fd4f5"/>
+      <stop offset="0.42" stop-color="#d7f3ff"/>
+      <stop offset="1" stop-color="#f7fdff"/>
+    </linearGradient>
+    <linearGradient id="mvSea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3ec6d4"/>
+      <stop offset="0.45" stop-color="#1494ad"/>
+      <stop offset="1" stop-color="#0b6f88"/>
+    </linearGradient>
+    <linearGradient id="mvRoof" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c9a36a"/>
+      <stop offset="1" stop-color="#8d6a3d"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="594" fill="url(#mvSky)"/>
+  <ellipse cx="70" cy="78" rx="54" ry="18" fill="#ffffff" opacity="0.72"/>
+  <ellipse cx="108" cy="72" rx="36" ry="14" fill="#ffffff" opacity="0.55"/>
+  <ellipse cx="330" cy="96" rx="48" ry="16" fill="#ffffff" opacity="0.62"/>
+  <ellipse cx="292" cy="90" rx="28" ry="12" fill="#ffffff" opacity="0.45"/>
+  <path d="M0 318 C70 300 140 332 210 312 C280 292 350 324 420 304 L420 594 L0 594 Z" fill="url(#mvSea)"/>
+  <path d="M0 318 C70 300 140 332 210 312 C280 292 350 324 420 304" fill="none" stroke="#e8fbff" stroke-width="3" opacity="0.55"/>
+  <g opacity="0.28">
+    <ellipse cx="86" cy="390" rx="70" ry="10" fill="#7fe3ee"/>
+    <ellipse cx="250" cy="430" rx="90" ry="12" fill="#7fe3ee"/>
+    <ellipse cx="150" cy="500" rx="110" ry="14" fill="#67d5e2"/>
+  </g>
+  <g>
+    <rect x="28" y="292" width="7" height="78" rx="2" fill="#8a6232"/>
+    <rect x="78" y="286" width="7" height="86" rx="2" fill="#8a6232"/>
+    <rect x="128" y="294" width="7" height="74" rx="2" fill="#8a6232"/>
+    <path d="M18 292 L86 258 L154 292 Z" fill="url(#mvRoof)"/>
+    <rect x="26" y="292" width="120" height="42" rx="2" fill="#f4efe6"/>
+    <rect x="40" y="302" width="18" height="18" rx="1" fill="#7eb7c9"/>
+    <rect x="68" y="302" width="18" height="18" rx="1" fill="#7eb7c9"/>
+    <rect x="96" y="302" width="18" height="18" rx="1" fill="#7eb7c9"/>
+    <rect x="124" y="300" width="16" height="28" fill="#d9c4a2"/>
+  </g>
+  <g>
+    <rect x="168" y="286" width="7" height="92" rx="2" fill="#8a6232"/>
+    <rect x="222" y="280" width="7" height="100" rx="2" fill="#8a6232"/>
+    <rect x="276" y="290" width="7" height="86" rx="2" fill="#8a6232"/>
+    <path d="M156 286 L228 248 L300 286 Z" fill="url(#mvRoof)"/>
+    <rect x="164" y="286" width="128" height="46" rx="2" fill="#f7f1e6"/>
+    <rect x="180" y="298" width="20" height="18" rx="1" fill="#6eafc4"/>
+    <rect x="212" y="298" width="20" height="18" rx="1" fill="#6eafc4"/>
+    <rect x="244" y="298" width="20" height="18" rx="1" fill="#6eafc4"/>
+    <rect x="270" y="296" width="16" height="30" fill="#d2bc98"/>
+  </g>
+  <path d="M34 348 C90 360 150 372 210 386 C250 396 292 410 338 432" fill="none" stroke="#c4a06a" stroke-width="8" stroke-linecap="round"/>
+  <path d="M34 348 C90 360 150 372 210 386 C250 396 292 410 338 432" fill="none" stroke="#ead7b0" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#1f7a45">
+    <path d="M18 250 C8 210 22 176 8 148 C36 168 42 206 28 246 Z"/>
+    <path d="M18 248 C42 214 78 204 96 176 C70 214 52 236 22 252 Z"/>
+    <path d="M20 252 C-8 228 -18 196 -8 168 C16 196 28 224 24 254 Z"/>
+    <path d="M402 236 C414 196 398 164 414 136 C384 158 378 198 394 234 Z"/>
+    <path d="M400 234 C376 202 342 194 324 166 C350 202 370 226 398 238 Z"/>
+    <path d="M398 238 C424 214 432 182 422 154 C400 184 388 212 396 240 Z"/>
+  </g>
+  <g fill="#2f9a55">
+    <path d="M338 548 C318 520 326 486 312 462 C344 480 356 516 344 550 Z"/>
+    <path d="M344 546 C372 518 404 516 416 488 C388 520 370 540 348 552 Z"/>
+    <path d="M36 560 C22 536 28 508 16 488 C42 504 50 532 40 562 Z"/>
+  </g>
+  <rect x="0" y="0" width="420" height="210" fill="#ffffff" opacity="0.08"/>
+</svg>

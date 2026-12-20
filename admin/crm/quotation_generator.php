@@ -6,6 +6,8 @@ require_once __DIR__ . '/includes/lead_db.php';
 require_once __DIR__ . '/includes/supplier_db.php';
 require_once __DIR__ . '/includes/quotation_terms_db.php';
 require_once __DIR__ . '/includes/quotation_itinerary_static_images.php';
+require_once __DIR__ . '/includes/quote_service_icons_db.php';
+require_once __DIR__ . '/includes/quote_cover_db.php';
 require_once __DIR__ . '/../mail/includes/mail_db.php';
 require_once __DIR__ . '/../mail/includes/mail_service.php';
 
@@ -88,6 +90,20 @@ if ($quotation) {
         $prefill['id'] = $editId;
         $prefill['current_version'] = $currentQuotationVersion;
         $prefill['editing_from_version'] = $viewVersion;
+    }
+}
+
+if (!empty($prefill['cover_page_id'])) {
+    crmEnsureQuoteCoverPagesTable($conn);
+    $coverIdForDesign = (int) $prefill['cover_page_id'];
+    if ($isArchivedView) {
+        $archivedDesign = crmQuoteCoverDecodeDesign($quotation['cover_page_design'] ?? '');
+        $prefill['cover_page_design'] = $archivedDesign ? crmQuoteCoverEncodeDesign($archivedDesign) : '';
+    } else {
+        $liveDesign = crmQuoteCoverGetDesignJson($conn, $coverIdForDesign);
+        $prefill['cover_page_design'] = $liveDesign !== ''
+            ? $liveDesign
+            : (string) ($prefill['cover_page_design'] ?? '');
     }
 }
 
@@ -247,8 +263,19 @@ if ($qPreviewOnly && !headers_sent()) {
     header('Expires: 0');
 }
 
+$qGuestInitial = '';
+if (is_array($leadRow) && !empty($leadRow['payload_json'])) {
+    $qLeadPayload = json_decode((string) $leadRow['payload_json'], true);
+    if (is_array($qLeadPayload)) {
+        $qGuestInitial = trim((string) ($qLeadPayload['customer_initial'] ?? ''));
+    }
+}
+
 $qPreviewMeta = [
     'logo' => 'img/MZ_LOGO_1.jpeg',
+    'cover_logo' => 'img/awer.png',
+    'service_icons' => (crmEnsureQuoteServiceIconsTable($conn) ? crmQuoteServiceIconMap($conn) : []),
+    'guest_initial' => $qGuestInitial,
     // Keep under admin/img (same deploy root as logo). Root ../images/Capture1.PNG
     // works locally but often missing / case-mismatched on Linux production.
     'trust_badge' => 'img/19-years-of-trust.png',
@@ -306,6 +333,10 @@ $qWizardSteps = [
     <base href="../">
     <title><?= htmlspecialchars($pageTitle) ?></title>
     <?php include __DIR__ . '/../includes/header-links.php'; ?>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Dancing+Script:wght@600;700&family=Great+Vibes&family=Lora:ital,wght@0,600;0,700;1,600&family=Merriweather:wght@700&family=Montserrat:wght@500;600;700&family=Oswald:wght@500;600&family=Pacifico&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@500;600;700&family=Roboto:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="crm/assets/quotation_cover_design.css?v=3">
     <link rel="stylesheet" href="plugins/jquery-ui/jquery-ui.min.css">
     <style>
         :root {
@@ -13587,6 +13618,526 @@ $qWizardSteps = [
             opacity: 0.75;
         }
 
+        #qPreviewModal .qp-modal-footer {
+            flex-wrap: nowrap;
+        }
+
+        #qPreviewModal .qp-cover-toggle {
+            height: 40px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin-right: auto;
+            padding: 0 12px;
+            border: 1.5px solid #d7dbe2;
+            border-radius: 10px;
+            background: #fff;
+            color: #1f2937;
+            font-weight: 600;
+            line-height: 1;
+        }
+
+        #qPreviewModal .qp-cover-toggle:hover,
+        #qPreviewModal .qp-cover-toggle.is-on {
+            border-color: #c4121a;
+            color: #c4121a;
+            background: #fff5f5;
+        }
+
+        #qPreviewModal .qp-cover-check {
+            width: 16px;
+            height: 16px;
+            border: 1.5px solid #9ca3af;
+            border-radius: 4px;
+            background: #fff;
+            position: relative;
+            flex: 0 0 16px;
+        }
+
+        #qPreviewModal .qp-cover-toggle.is-on .qp-cover-check {
+            border-color: #c4121a;
+            background: #c4121a;
+        }
+
+        #qPreviewModal .qp-cover-toggle.is-on .qp-cover-check::after {
+            content: "";
+            position: absolute;
+            left: 4px;
+            top: 1px;
+            width: 5px;
+            height: 9px;
+            border: solid #fff;
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg);
+        }
+
+        #qCoverSelectModal {
+            z-index: 1080;
+        }
+
+        .modal-backdrop.q-cover-backdrop {
+            z-index: 1070;
+        }
+
+        .q-cover-dialog {
+            max-width: 860px;
+        }
+
+        .q-cover-modal {
+            border: 0;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 22px 50px rgba(15, 23, 42, 0.22);
+        }
+
+        .q-cover-modal-header {
+            background: #c4121a;
+            color: #fff;
+            border: 0;
+        }
+
+        .q-cover-modal-close {
+            color: #fff;
+            opacity: 0.9;
+            text-shadow: none;
+        }
+
+        .q-cover-modal-body {
+            background: #f6f7f9;
+            max-height: min(68vh, 640px);
+            overflow: auto;
+        }
+
+        .q-cover-search-wrap {
+            position: relative;
+            margin-bottom: 14px;
+        }
+
+        .q-cover-search-wrap i {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #9ca3af;
+        }
+
+        .q-cover-search-wrap .form-control {
+            padding-left: 34px;
+            border-radius: 10px;
+            border-color: #e5e7eb;
+        }
+
+        .q-cover-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .q-cover-card {
+            display: block;
+            width: 100%;
+            border: 2px solid transparent;
+            border-radius: 12px;
+            background: #fff;
+            overflow: hidden;
+            cursor: pointer;
+            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08), 0 2px 4px rgba(15, 23, 42, 0.04);
+            position: relative;
+            text-align: left;
+            padding: 0;
+        }
+
+        .q-cover-card.is-selected {
+            border-color: #c4121a;
+            box-shadow: 0 0 0 1px #c4121a, 0 10px 22px rgba(196, 18, 26, 0.16);
+        }
+
+        .q-cover-card-check {
+            display: none;
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #c4121a;
+            color: #fff;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            z-index: 2;
+        }
+
+        .q-cover-card.is-selected .q-cover-card-check {
+            display: inline-flex;
+        }
+
+        .q-cover-card-art {
+            display: block;
+            position: relative;
+            aspect-ratio: 210 / 297;
+            background: #f3f4f6;
+            overflow: hidden;
+        }
+
+        .q-cover-card-art img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            object-position: center;
+            display: block;
+            background: #fff;
+        }
+
+        .q-cover-card-meta {
+            display: block;
+            padding: 8px 8px 10px;
+        }
+
+        .q-cover-card-name {
+            display: block;
+            font-weight: 700;
+            color: #111827;
+            font-size: 0.82rem;
+            line-height: 1.25;
+        }
+
+        .q-cover-card-dest {
+            display: block;
+            color: #6b7280;
+            font-size: 0.74rem;
+            margin-top: 2px;
+        }
+
+        .q-cover-empty,
+        .q-cover-loading {
+            text-align: center;
+            color: #6b7280;
+            padding: 28px 12px;
+        }
+
+        .q-cover-empty-icon {
+            width: 52px;
+            height: 52px;
+            margin: 0 auto 10px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #fff1f2;
+            color: #c4121a;
+        }
+
+        .q-cover-empty h6 {
+            color: #111827;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        .q-cover-modal-footer {
+            background: #fff;
+            border-top: 1px solid #eceff3;
+        }
+
+        .q-cover-cancel {
+            border: 1.5px solid #d1d5db;
+            background: #fff;
+            color: #374151;
+            font-weight: 600;
+        }
+
+        .q-cover-apply {
+            background: #c4121a;
+            border-color: #c4121a;
+            color: #fff;
+            font-weight: 600;
+        }
+
+        .q-cover-apply:disabled {
+            opacity: 0.55;
+        }
+
+        .q-preview-cover-page {
+            position: relative;
+            width: calc(100% + 24mm);
+            margin: -8mm -12mm 8mm;
+            height: 297mm;
+            background: #fff;
+            overflow: hidden;
+            page-break-after: always;
+            break-after: page;
+        }
+
+        .q-preview-cover-page img.q-preview-cover-image {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center;
+            display: block;
+            background: #dbe4ee;
+        }
+
+        .q-preview-cover-page::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background:
+                linear-gradient(180deg, rgba(8, 18, 32, 0.46) 0%, rgba(8, 18, 32, 0.18) 30%, rgba(8, 18, 32, 0) 50%, rgba(6, 12, 22, 0.2) 66%, rgba(4, 8, 16, 0.74) 86%, rgba(3, 6, 12, 0.9) 100%);
+        }
+
+        .q-cover-stage {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 26px 28px 18px;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .q-cover-top,
+        .q-cover-bottom {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+        }
+
+        .q-cover-logo {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: transparent;
+            border: 0;
+            border-radius: 0;
+            padding: 16px 28px;
+            box-shadow: none;
+            overflow: visible;
+        }
+
+        .q-cover-logo::before {
+            content: "";
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 148%;
+            height: 168%;
+            transform: translate(-50%, -50%);
+            background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.62) 36%, rgba(255, 255, 255, 0.22) 60%, rgba(255, 255, 255, 0) 78%);
+            filter: blur(16px);
+            -webkit-filter: blur(16px);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .q-cover-logo img {
+            position: relative;
+            z-index: 1;
+            display: block;
+            height: 58px;
+            width: auto;
+            max-width: 210px;
+            object-fit: contain;
+            background: transparent;
+        }
+
+        .q-cover-kicker {
+            margin-top: 16px;
+            color: #fff;
+            font-family: "Playfair Display", Georgia, serif;
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            text-shadow: 0 2px 10px rgba(15, 23, 42, 0.35);
+            max-width: 92%;
+        }
+
+        .q-cover-dest {
+            margin-top: 2px;
+            color: #fff;
+            font-family: "Great Vibes", "Segoe Script", cursive;
+            font-size: 72px;
+            line-height: 1.02;
+            text-shadow: 0 3px 14px rgba(15, 23, 42, 0.38);
+            max-width: 92%;
+            overflow-wrap: anywhere;
+        }
+
+        .q-cover-dest.is-md { font-size: 56px; }
+        .q-cover-dest.is-sm { font-size: 44px; }
+        .q-cover-dest.is-xs { font-size: 34px; }
+
+        .q-cover-duration {
+            margin-top: 4px;
+            color: #fff;
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-shadow: 0 2px 8px rgba(15, 23, 42, 0.35);
+        }
+
+        .q-cover-guest-bar {
+            width: 88%;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            align-items: stretch;
+            padding: 14px 6px;
+            border-radius: 22px;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            background: rgba(10, 16, 26, 0.64);
+            box-shadow: 0 16px 32px rgba(0, 0, 0, 0.28);
+            color: #fff;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+
+        .q-cover-guest-bar[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .q-cover-guest-bar[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
+
+        .q-cover-guest-col {
+            padding: 2px 12px;
+            min-width: 0;
+        }
+
+        .q-cover-guest-col + .q-cover-guest-col {
+            border-left: 1px solid rgba(255, 255, 255, 0.28);
+        }
+
+        .q-cover-guest-label {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            color: rgba(255, 255, 255, 0.78);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+        }
+
+        .q-cover-guest-label svg {
+            width: 13px;
+            height: 13px;
+            fill: #fff;
+            flex: 0 0 auto;
+        }
+
+        .q-cover-guest-value {
+            margin-top: 4px;
+            color: #fff;
+            font-family: "Playfair Display", Georgia, serif;
+            font-size: 18px;
+            font-weight: 700;
+            line-height: 1.25;
+        }
+
+        .q-cover-services {
+            margin-top: 16px;
+            width: 92%;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            gap: 12px 16px;
+        }
+
+        .q-cover-svc {
+            width: 72px;
+            text-align: center;
+        }
+
+        .q-cover-svc-ico {
+            width: 42px;
+            height: 42px;
+            margin: 0 auto 6px;
+            border-radius: 10px;
+            background: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 8px 14px rgba(0, 0, 0, 0.24);
+        }
+
+        .q-cover-svc-ico svg {
+            width: 20px;
+            height: 20px;
+            fill: #1d4ed8;
+        }
+
+        .q-cover-svc-ico img {
+            display: block;
+            width: 30px;
+            height: 30px;
+            object-fit: contain;
+        }
+
+        .q-cover-svc-label {
+            display: block;
+            color: #fff;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.2;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+        }
+
+        .q-cover-foot {
+            margin-top: 12px;
+            color: #fff;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-shadow: 0 2px 8px rgba(15, 23, 42, 0.45);
+        }
+
+        .q-cover-change-btn {
+            position: absolute;
+            right: 14px;
+            top: 14px;
+            z-index: 3;
+            border: 0;
+            border-radius: 999px;
+            background: #c4121a;
+            color: #fff;
+            font-weight: 600;
+            font-size: 12px;
+            padding: 7px 12px;
+            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
+        }
+
+        .q-preview-cover-page.q-cover-designed {
+            background: #0b1220;
+            height: auto;
+            aspect-ratio: 794 / 1123;
+        }
+
+        .q-preview-cover-page.q-cover-designed::before {
+            display: none;
+        }
+
+        .q-preview-cover-page.q-cover-designed .qcd-canvas {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 794px;
+            height: 1123px;
+            transform-origin: 0 0;
+            overflow: hidden;
+            background: #0b1220;
+        }
+
+        @media (max-width: 767px) {
+            .q-cover-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
         /* Download — Uiverse button (scoped to preview modal) */
         #qPreviewModal .qp-dl-btn {
             --qp-dl-main-focus: #2d8cf0;
@@ -19549,7 +20100,7 @@ $qWizardSteps = [
         body.q-preview-only .main-header,
         body.q-preview-only .main-sidebar,
         body.q-preview-only .main-footer,
-        body.q-preview-only .modal-backdrop,
+        body.q-preview-only .modal-backdrop:not(.q-cover-backdrop),
         body.q-preview-only .q-city-create-modal,
         body.q-preview-only .q-day-ai-modal,
         body.q-preview-only .q-extra-cost-modal,
@@ -19813,6 +20364,8 @@ $qWizardSteps = [
 
                     <form id="quotationForm" autocomplete="off" onsubmit="return false;" data-save-url="crm/ajax/save_quotation.php" data-show-draft="<?= $showSaveDraft ? '1' : '0' ?>" data-autosave="<?= (!$isArchivedView && !$qPreviewOnly) ? '1' : '0' ?>" data-quotation-status="<?= htmlspecialchars((string) ($quotation['status'] ?? ($prefill['status'] ?? '')), ENT_QUOTES, 'UTF-8') ?>">
                         <input type="hidden" name="id" id="q_id" value="<?= $quotation ? (int) ($quotation['id'] ?? $editId) : '' ?>">
+                        <input type="hidden" name="cover_page_id" id="q_cover_page_id" value="<?= (int) ($prefill['cover_page_id'] ?? 0) ?>">
+                        <input type="hidden" name="cover_page_image" id="q_cover_page_image" value="<?= htmlspecialchars((string) ($prefill['cover_page_image'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
                         <input type="hidden" name="lead_id" id="q_lead_id" value="<?= (int) ($prefill['lead_id'] ?? ($quotation['lead_id'] ?? 0)) ?>">
                         <?php if ($isArchivedView && $viewVersion > 0) { ?>
                             <input type="hidden" name="edit_from_version" id="q_edit_from_version" value="<?= (int) $viewVersion ?>">
@@ -21141,6 +21694,11 @@ $qWizardSteps = [
                     <button type="button" class="btn btn-success btn-sm d-none" id="qPreviewSaveBtn" disabled>
                         <i class="fas fa-save mr-1"></i>Save Changes
                     </button>
+                    <button type="button" class="btn qp-cover-toggle btn-sm" id="qCoverPageToggle" aria-pressed="false" title="Add a cover page">
+                        <span class="qp-cover-check" aria-hidden="true"></span>
+                        <i class="far fa-file-alt" aria-hidden="true"></i>
+                        <span class="qp-cover-toggle-label">Add Cover Page</span>
+                    </button>
                     <button type="button" class="btn qp-btn-save btn-sm" id="qSaveBtn">
                         <i class="fas fa-save mr-1"></i>Save Quotation
                     </button>
@@ -21182,6 +21740,36 @@ $qWizardSteps = [
                         </span>
                         Print
                     </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="qCoverSelectModal" tabindex="-1" role="dialog" aria-labelledby="qCoverSelectModalLabel" aria-hidden="true" data-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-lg q-cover-dialog" role="document">
+            <div class="modal-content q-cover-modal">
+                <div class="modal-header q-cover-modal-header">
+                    <h5 class="modal-title mb-0" id="qCoverSelectModalLabel"><i class="far fa-file-alt mr-2"></i>Select Cover Page</h5>
+                    <button type="button" class="close q-cover-modal-close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body q-cover-modal-body">
+                    <div class="q-cover-search-wrap">
+                        <i class="fas fa-search" aria-hidden="true"></i>
+                        <input type="search" id="qCoverSearch" class="form-control" placeholder="Search by name or destination" autocomplete="off">
+                    </div>
+                    <div id="qCoverGrid" class="q-cover-grid" aria-live="polite"></div>
+                    <div id="qCoverEmpty" class="q-cover-empty" hidden>
+                        <div class="q-cover-empty-icon"><i class="far fa-file-alt"></i></div>
+                        <h6>No Cover Pages Found</h6>
+                        <p>Create a quotation cover page in Masters, then select it here.</p>
+                    </div>
+                    <div id="qCoverLoading" class="q-cover-loading">Loading cover pages…</div>
+                </div>
+                <div class="modal-footer q-cover-modal-footer">
+                    <button type="button" class="btn q-cover-cancel" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn q-cover-apply" id="qCoverApplyBtn" disabled>Apply Cover Page</button>
                 </div>
             </div>
         </div>
@@ -21250,6 +21838,7 @@ $qWizardSteps = [
     <?php } ?>
     <script>
         var QUOTATION_PREFILL = <?= json_encode($prefill, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: 'null' ?>;
+        var Q_COVER_LOCKED = <?= !empty($isArchivedView) ? 'true' : 'false' ?>;
         var QUOTATION_DESTINATIONS = <?= json_encode($destinations, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '[]' ?>;
         var QUOTATION_PREVIEW_META = <?= json_encode($qPreviewMeta, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}' ?>;
         var Q_SUPPLIER_MAIL_CATALOG = <?= json_encode($qSupplierMailCatalog, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '[]' ?>;
@@ -21277,7 +21866,9 @@ $qWizardSteps = [
     <script src="crm/assets/vendor/html2pdf.bundle.min.js?v=1"></script>
     <script src="crm/assets/airport_timezones.js?v=3"></script>
     <script src="crm/assets/hotel_form_modal.js?v=7"></script>
-    <script src="crm/assets/quotation_generator.js?v=475" charset="utf-8"></script>
+    <script src="crm/assets/quotation_cover_design.js?v=8" charset="utf-8"></script>
+    <script src="crm/assets/quotation_cover.js?v=11" charset="utf-8"></script>
+    <script src="crm/assets/quotation_generator.js?v=479" charset="utf-8"></script>
     <script src="crm/assets/quotation_flight_search.js?v=41"></script>
     <script src="crm/assets/quotation_itinerary_images.js?v=9"></script>
     <script src="crm/assets/quotation_supplier_mail.js?v=26"></script>

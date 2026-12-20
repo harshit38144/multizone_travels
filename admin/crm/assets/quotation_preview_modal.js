@@ -160,6 +160,12 @@
                 $('#leadQPreviewFrame').removeClass('d-none');
                 return;
             }
+            if (data.type === 'mz-quotation-cover-state') {
+                var $coverBtn = $('#leadQPreviewCoverBtn');
+                $coverBtn.toggleClass('is-on', !!data.enabled).attr('aria-pressed', data.enabled ? 'true' : 'false');
+                $coverBtn.prop('disabled', !!data.locked);
+                return;
+            }
             if (data.type !== 'mz-quotation-preview-state') {
                 return;
             }
@@ -209,6 +215,11 @@
         $('#leadQPreviewPrintBtn').on('click.crmQPreview', function (e) {
             e.preventDefault();
             callFrameAction('qPrintPreviewOnly', 'mz-quotation-preview-print', 'Could not print preview. Please try again.');
+        });
+
+        $('#leadQPreviewCoverBtn').on('click.crmQPreview', function (e) {
+            e.preventDefault();
+            callFrameAction('qToggleQuotationCover', 'mz-quotation-cover-toggle', 'Could not update the cover page. Please try again.');
         });
 
         $('#leadQPreviewDownloadBtn').on('click.crmQPreview', function (e) {

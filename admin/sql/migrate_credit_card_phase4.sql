@@ -1,0 +1,65 @@
+-- Credit Card Management — Phase 4 payment entry
+-- Non-destructive. Safe to run more than once.
+
+DELIMITER $$
+
+DROP PROCEDURE IF EXISTS cc_add_column_if_missing $$
+CREATE PROCEDURE cc_add_column_if_missing(
+  IN p_table VARCHAR(64),
+  IN p_column VARCHAR(64),
+  IN p_definition TEXT
+)
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = p_table
+      AND COLUMN_NAME = p_column
+  ) THEN
+    SET @cc_sql = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_column, '` ', p_definition);
+    PREPARE cc_stmt FROM @cc_sql;
+    EXECUTE cc_stmt;
+    DEALLOCATE PREPARE cc_stmt;
+  END IF;
+END $$
+
+DROP PROCEDURE IF EXISTS cc_add_index_if_missing $$
+CREATE PROCEDURE cc_add_index_if_missing(
+  IN p_table VARCHAR(64),
+  IN p_index VARCHAR(64),
+  IN p_definition TEXT
+)
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = p_table
+      AND INDEX_NAME = p_index
+  ) THEN
+    SET @cc_sql = CONCAT('ALTER TABLE `', p_table, '` ADD ', p_definition);
+    PREPARE cc_stmt FROM @cc_sql;
+    EXECUTE cc_stmt;
+    DEALLOCATE PREPARE cc_stmt;
+  END IF;
+END $$
+
+DELIMITER ;
+
+CALL cc_add_column_if_missing('credit_card_payments', 'paid_from_account', 'VARCHAR(120) DEFAULT NULL AFTER `payment_method`');
+CALL cc_add_column_if_missing('credit_card_payments', 'receipt_file', 'VARCHAR(255) DEFAULT NULL AFTER `notes`');
+CALL cc_add_column_if_missing('credit_card_payments', 'receipt_original_name', 'VARCHAR(180) DEFAULT NULL AFTER `receipt_file`');
+CALL cc_add_column_if_missing('credit_card_payments', 'idempotency_key', 'VARCHAR(64) DEFAULT NULL AFTER `receipt_original_name`');
+CALL cc_add_index_if_missing('credit_card_payments', 'uniq_cc_payment_idempotency', 'UNIQUE KEY `uniq_cc_payment_idempotency` (`org_id`, `idempotency_key`)');
+
+UPDATE `credit_card_bills`
+SET `status` = CASE
+  WHEN `pending_amount` <= 0 THEN 'paid'
+  WHEN `paid_amount` > 0 THEN 'partial'
+  ELSE 'unpaid'
+END
+WHERE `status` = 'overdue';
+
+DROP PROCEDURE IF EXISTS cc_add_column_if_missing;
+DROP PROCEDURE IF EXISTS cc_add_index_if_missing;

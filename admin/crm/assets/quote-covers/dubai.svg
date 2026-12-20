@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 594" role="img" aria-label="Dubai cover">
+  <defs>
+    <linearGradient id="dbSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3c27a"/>
+      <stop offset="0.38" stop-color="#f6d7a4"/>
+      <stop offset="0.72" stop-color="#f8e7c8"/>
+      <stop offset="1" stop-color="#fff6e8"/>
+    </linearGradient>
+    <linearGradient id="dbSea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d7a15a"/>
+      <stop offset="0.5" stop-color="#b8793d"/>
+      <stop offset="1" stop-color="#8d5428"/>
+    </linearGradient>
+    <linearGradient id="dbGlass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f4d7a4"/>
+      <stop offset="1" stop-color="#c9894a"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="594" fill="url(#dbSky)"/>
+  <circle cx="318" cy="168" r="42" fill="#ffe7b0" opacity="0.85"/>
+  <circle cx="318" cy="168" r="28" fill="#fff4d2"/>
+  <path d="M0 332 L420 318 L420 594 L0 594 Z" fill="url(#dbSea)"/>
+  <g fill="#6d4528" opacity="0.92">
+    <rect x="36" y="268" width="28" height="70"/>
+    <rect x="70" y="246" width="22" height="92"/>
+    <rect x="98" y="258" width="34" height="80"/>
+    <rect x="140" y="214" width="26" height="124"/>
+    <rect x="174" y="236" width="20" height="102"/>
+    <path d="M214 338 L226 128 L238 338 Z"/>
+    <rect x="222" y="118" width="8" height="22"/>
+    <rect x="248" y="228" width="30" height="110"/>
+    <rect x="286" y="250" width="24" height="88"/>
+    <rect x="318" y="236" width="36" height="102"/>
+    <rect x="362" y="262" width="26" height="76"/>
+  </g>
+  <g fill="url(#dbGlass)" opacity="0.35">
+    <rect x="42" y="276" width="6" height="8"/>
+    <rect x="54" y="276" width="6" height="8"/>
+    <rect x="76" y="256" width="5" height="8"/>
+    <rect x="108" y="268" width="6" height="8"/>
+    <rect x="148" y="226" width="5" height="8"/>
+    <rect x="256" y="240" width="6" height="8"/>
+    <rect x="328" y="248" width="6" height="8"/>
+  </g>
+  <g opacity="0.28" fill="#f6d7a4">
+    <rect x="36" y="348" width="28" height="54"/>
+    <rect x="70" y="348" width="22" height="70"/>
+    <rect x="98" y="348" width="34" height="60"/>
+    <rect x="140" y="348" width="26" height="92"/>
+    <path d="M214 348 L226 520 L238 348 Z"/>
+    <rect x="248" y="348" width="30" height="80"/>
+    <rect x="318" y="348" width="36" height="74"/>
+  </g>
+  <path d="M0 318 C40 250 70 210 92 188" fill="none" stroke="#f0c27a" stroke-width="18" opacity="0.0"/>
+  <path d="M348 86 C390 120 412 168 420 214" fill="none" stroke="#f3c98a" stroke-width="16" opacity="0.35"/>
+  <g fill="#2f7a3e">
+    <path d="M18 250 C6 214 20 176 8 146 C38 168 44 208 28 248 Z"/>
+    <path d="M20 248 C46 216 80 206 98 178 C72 216 52 238 24 252 Z"/>
+    <path d="M400 228 C414 190 396 156 414 128 C382 152 376 194 392 226 Z"/>
+    <path d="M398 226 C372 196 338 188 320 160 C348 196 368 220 396 232 Z"/>
+  </g>
+</svg>

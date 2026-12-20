@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../includes/quotation_db.php';
+require_once __DIR__ . '/../includes/quotation_pdf.php';
+require_once __DIR__ . '/../includes/quote_cover_db.php';
 require_once __DIR__ . '/../includes/lead_db.php';
 require_once __DIR__ . '/../includes/hotel_db.php';
 
@@ -139,6 +141,55 @@ try {
     $quotationTotal = (float) ($_POST['quotation_total'] ?? 0);
     $withoutItinerary = !empty($_POST['without_itinerary']) ? 1 : 0;
     $hideGstNote = !empty($_POST['hide_gst_note']) ? 1 : 0;
+    $coverPageId = max(0, (int) ($_POST['cover_page_id'] ?? 0));
+    $coverPageImage = trim((string) ($_POST['cover_page_image'] ?? ''));
+    crmEnsureQuoteCoverPagesTable($conn);
+    if ($coverPageId > 0) {
+        $coverRow = crmQuoteCoverFind($conn, $coverPageId);
+        if ($coverRow) {
+            $coverPageImage = crmQuoteCoverPublicImage((string) ($coverRow['image_path'] ?? ''));
+        } else {
+            $coverPageImage = crmQuoteCoverPublicImage($coverPageImage);
+            if ($coverPageImage === '') {
+                $coverPageId = 0;
+            }
+        }
+    } else {
+        $coverPageImage = '';
+    }
+
+    $persistQuotationCover = static function (mysqli $conn, int $quotationId, int $coverPageId, string $coverPageImage): array {
+        $prevId = 0;
+        $prevImage = '';
+        $prevDesign = '';
+        $version = 1;
+        $coverDesign = $coverPageId > 0 ? crmQuoteCoverGetDesignJson($conn, $coverPageId) : '';
+        $prevStmt = $conn->prepare('SELECT `version`, `cover_page_id`, `cover_page_image`, `cover_page_design` FROM `crm_quotations` WHERE `id` = ? LIMIT 1');
+        if ($prevStmt) {
+            $prevStmt->bind_param('i', $quotationId);
+            if ($prevStmt->execute()) {
+                $prevRes = $prevStmt->get_result();
+                $prevRow = $prevRes ? $prevRes->fetch_assoc() : null;
+                if ($prevRow) {
+                    $version = max(1, (int) ($prevRow['version'] ?? 1));
+                    $prevId = (int) ($prevRow['cover_page_id'] ?? 0);
+                    $prevImage = (string) ($prevRow['cover_page_image'] ?? '');
+                    $prevDesign = (string) ($prevRow['cover_page_design'] ?? '');
+                }
+            }
+            $prevStmt->close();
+        }
+        $upd = $conn->prepare('UPDATE `crm_quotations` SET `cover_page_id` = ?, `cover_page_image` = ?, `cover_page_design` = ? WHERE `id` = ? LIMIT 1');
+        if ($upd) {
+            $upd->bind_param('issi', $coverPageId, $coverPageImage, $coverDesign, $quotationId);
+            $upd->execute();
+            $upd->close();
+        }
+        return [
+            'version' => $version,
+            'changed' => $prevId !== $coverPageId || $prevImage !== $coverPageImage || $prevDesign !== $coverDesign,
+        ];
+    };
 
     $createdById = (int) ($_SESSION['id'] ?? 0);
     $createdByName = isset($_SESSION['name']) ? trim((string) $_SESSION['name']) : '';
@@ -362,6 +413,8 @@ try {
             }
             $stmt->close();
 
+            $coverSave = $persistQuotationCover($conn, $id, $coverPageId, $coverPageImage);
+
             if ($leadIdPost > 0) {
                 $linkStmt = $conn->prepare('UPDATE `crm_quotations` SET `lead_id` = ? WHERE `id` = ? AND (`lead_id` IS NULL OR `lead_id` = 0)');
                 if ($linkStmt) {
@@ -403,6 +456,10 @@ try {
                 $conn->rollback();
             }
             quotationJson(false, $txnEx->getMessage());
+        }
+
+        if (!empty($coverSave['changed'])) {
+            crmQuotationPdfInvalidateVersion($conn, $id, (int) ($coverSave['version'] ?? $version ?? 1));
         }
 
         if ($isAutosave) {
@@ -520,6 +577,8 @@ try {
         }
         $newId = (int) $stmt->insert_id;
         $stmt->close();
+
+        $persistQuotationCover($conn, $newId, $coverPageId, $coverPageImage);
 
         // Lead stage New Lead → Quoted only after a successful publish (not draft/autosave).
         if ($leadIdPost > 0 && !$isAutosave && !$isDraftSave) {

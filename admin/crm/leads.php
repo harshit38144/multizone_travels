@@ -698,7 +698,7 @@ foreach ($destinationLookup as $destId => $destName) {
     <link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min.css">
     <link rel="stylesheet" href="crm/assets/quotation_supplier_mail.css?v=5">
     <link rel="stylesheet" href="crm/assets/quotation_share.css?v=1">
-    <link rel="stylesheet" href="crm/assets/quotation_preview_modal.css?v=4">
+    <link rel="stylesheet" href="crm/assets/quotation_preview_modal.css?v=5">
     <style>
         .swal2-popup.leads-swal-popup {
             width: 22rem !important;
@@ -9841,7 +9841,7 @@ foreach ($destinationLookup as $destId => $destName) {
 </script>
 <script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
 <script src="crm/assets/quotation_supplier_mail.js?v=26"></script>
-<script src="crm/assets/quotation_preview_modal.js?v=5"></script>
+<script src="crm/assets/quotation_preview_modal.js?v=6"></script>
 <script src="crm/assets/quotation_share.js?v=3"></script>
 <script>
 (function () {

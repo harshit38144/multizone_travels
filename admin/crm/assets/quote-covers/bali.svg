@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 594" role="img" aria-label="Bali cover">
+  <defs>
+    <linearGradient id="blSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b9dff4"/>
+      <stop offset="0.42" stop-color="#e7f4fb"/>
+      <stop offset="1" stop-color="#f7fbf4"/>
+    </linearGradient>
+    <linearGradient id="blLake" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7fbfb4"/>
+      <stop offset="0.5" stop-color="#4e9a92"/>
+      <stop offset="1" stop-color="#2f756f"/>
+    </linearGradient>
+    <linearGradient id="blHill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7ea36a"/>
+      <stop offset="1" stop-color="#4f7744"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="594" fill="url(#blSky)"/>
+  <ellipse cx="90" cy="78" rx="50" ry="15" fill="#ffffff" opacity="0.66"/>
+  <ellipse cx="320" cy="92" rx="42" ry="13" fill="#ffffff" opacity="0.55"/>
+  <path d="M0 286 C70 246 120 268 180 238 C240 208 300 246 420 214 L420 360 L0 360 Z" fill="url(#blHill)"/>
+  <path d="M0 318 C90 292 160 330 250 304 C320 284 370 312 420 296 L420 380 L0 380 Z" fill="#6d945c" opacity="0.85"/>
+  <path d="M0 352 C80 338 150 364 230 348 C310 332 360 356 420 342 L420 594 L0 594 Z" fill="url(#blLake)"/>
+  <g opacity="0.25" fill="#d7f3ee">
+    <ellipse cx="120" cy="420" rx="70" ry="8"/>
+    <ellipse cx="280" cy="470" rx="90" ry="10"/>
+  </g>
+  <g>
+    <rect x="248" y="292" width="54" height="18" fill="#3d342c"/>
+    <path d="M236 292 L275 268 L314 292 Z" fill="#2b2622"/>
+    <rect x="256" y="262" width="38" height="14" fill="#3d342c"/>
+    <path d="M246 262 L275 240 L304 262 Z" fill="#2b2622"/>
+    <rect x="262" y="236" width="26" height="12" fill="#3d342c"/>
+    <path d="M254 236 L275 216 L296 236 Z" fill="#2b2622"/>
+    <rect x="266" y="214" width="18" height="10" fill="#3d342c"/>
+    <path d="M260 214 L275 198 L290 214 Z" fill="#2b2622"/>
+    <rect x="270" y="196" width="10" height="10" fill="#c9a15a"/>
+    <rect x="268" y="310" width="14" height="28" fill="#5a4638"/>
+  </g>
+  <g opacity="0.28">
+    <rect x="248" y="368" width="54" height="14" fill="#243f3c"/>
+    <path d="M236 368 L275 390 L314 368 Z" fill="#1c3331"/>
+  </g>
+  <g fill="#2f7a3c">
+    <path d="M16 248 C4 206 22 168 8 136 C42 160 48 206 28 246 Z"/>
+    <path d="M18 246 C48 210 88 200 108 168 C78 210 56 234 22 250 Z"/>
+    <path d="M402 230 C416 188 396 150 416 120 C382 146 376 192 394 228 Z"/>
+    <path d="M400 228 C370 196 332 188 312 156 C344 196 366 222 398 234 Z"/>
+  </g>
+  <g fill="#3d9448">
+    <path d="M28 560 C10 528 22 492 8 466 C44 488 54 528 36 562 Z"/>
+    <path d="M390 548 C408 516 396 482 412 454 C376 478 366 518 384 552 Z"/>
+  </g>
+  <g>
+    <circle cx="338" cy="528" r="16" fill="#e23b4a"/>
+    <circle cx="356" cy="518" r="13" fill="#f05a62"/>
+    <circle cx="348" cy="540" r="12" fill="#c92f3e"/>
+    <circle cx="348" cy="526" r="5" fill="#f6d36b"/>
+  </g>
+</svg>

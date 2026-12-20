@@ -32,6 +32,11 @@
                             title="Quotation Preview" src="about:blank"></iframe>
                     </div>
                     <div class="modal-footer qp-modal-footer">
+                        <button type="button" class="btn qp-cover-toggle btn-sm" id="leadQPreviewCoverBtn" aria-pressed="false" title="Add a cover page">
+                            <span class="qp-cover-check" aria-hidden="true"></span>
+                            <i class="far fa-file-alt" aria-hidden="true"></i>
+                            <span class="qp-cover-toggle-label">Add Cover Page</span>
+                        </button>
                         <a href="#" class="Btn lead-q-preview-edit-btn" id="leadQPreviewEditBtn" title="Open full quotation editor">
                             Edit
                             <svg viewBox="0 0 512 512" class="svg" aria-hidden="true" focusable="false">
