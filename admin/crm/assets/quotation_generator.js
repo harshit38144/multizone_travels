@@ -21201,11 +21201,10 @@
          * Print passes allowClientFallback:false so the UI is not frozen by a heavy canvas capture.
          */
         var qPersistPdfInFlight = null;
-        var qPersistPdfInFlightKey = '';
         function qPersistQuotationPdf(opts) {
             opts = opts || {};
             var silent = !!opts.silent;
-            var allowClientFallback = opts.allowClientFallback === true;
+            var allowClientFallback = opts.allowClientFallback !== false;
             var ids = opts.ids || qGetQuotationPdfIds();
             var html = opts.html || '';
             var filename = opts.filename || buildQuotationExportFilename({ withExt: true });
@@ -21216,10 +21215,6 @@
             }
             if (!html && !clientPdfBlob) {
                 return Promise.reject(new Error('Nothing to save as PDF.'));
-            }
-            var persistKey = String(ids.id) + ':' + String(ids.version || 0);
-            if (qPersistPdfInFlight && qPersistPdfInFlightKey === persistKey) {
-                return qPersistPdfInFlight;
             }
 
             var postOnce = function (blob) {
@@ -21419,17 +21414,14 @@
                 return null;
             });
 
-            qPersistPdfInFlightKey = persistKey;
             qPersistPdfInFlight = job.then(function (res) {
-                if (qPersistPdfInFlightKey === persistKey) {
+                if (qPersistPdfInFlight === job) {
                     qPersistPdfInFlight = null;
-                    qPersistPdfInFlightKey = '';
                 }
                 return res;
             }, function (err) {
-                if (qPersistPdfInFlightKey === persistKey) {
+                if (qPersistPdfInFlight === job) {
                     qPersistPdfInFlight = null;
-                    qPersistPdfInFlightKey = '';
                 }
                 throw err;
             });
@@ -22424,7 +22416,7 @@
                     if (!(status && status.success && status.exists && status.fresh) || status.invalid_blank) {
                         return { reused: false, status: status || null };
                     }
-                    if (status.byte_size && parseInt(status.byte_size, 10) < 8000) {
+                    if (status.byte_size && parseInt(status.byte_size, 10) < 40000) {
                         return { reused: false, status: status };
                     }
                     if (status.version) {
@@ -22601,7 +22593,7 @@
                     html: html,
                     filename: filename,
                     silent: false,
-                    allowClientFallback: false
+                    allowClientFallback: true
                 }).then(function (persistRes) {
                     if (!persistRes || persistRes.success === false) {
                         throw new Error((persistRes && persistRes.message) || 'Could not prepare the saved quotation PDF.');
@@ -22611,7 +22603,7 @@
             };
             return qFetchQuotationPdfStatus(ids).then(function (status) {
                 var fresh = status && status.success && status.exists && status.fresh && !status.invalid_blank;
-                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 8000;
+                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 40000;
                 if (fresh && !tooSmall && !previewDirtyNow) {
                     if (status.version) {
                         ids.version = parseInt(status.version, 10) || ids.version;
@@ -23307,7 +23299,7 @@
                     // Preview DOM may be hidden after save — still try server status/reuse path first.
                     return qFetchQuotationPdfStatus(ids).then(function (status) {
                         if (status && status.success && status.exists && !status.invalid_blank
-                            && !(status.byte_size && parseInt(status.byte_size, 10) < 8000)) {
+                            && !(status.byte_size && parseInt(status.byte_size, 10) < 40000)) {
                             if (status.version) {
                                 ids.version = parseInt(status.version, 10) || ids.version;
                             }
@@ -23318,7 +23310,7 @@
                             html: '',
                             filename: filename,
                             silent: false,
-                            allowClientFallback: false
+                            allowClientFallback: true
                         }).then(function (res) {
                             if (!res || res.success === false) {
                                 throw new Error((res && res.message) || 'Could not prepare the saved quotation PDF. Open Preview once, then try again.');
@@ -23335,7 +23327,7 @@
                     html: built.html,
                     filename: filename,
                     silent: false,
-                    allowClientFallback: false
+                    allowClientFallback: true
                 }).then(function (res) {
                     if (!res || res.success === false) {
                         throw new Error((res && res.message) || 'Could not prepare the saved quotation PDF.');
@@ -23347,7 +23339,7 @@
                 });
             };
             return qFetchQuotationPdfStatus(ids).then(function (status) {
-                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 8000;
+                var tooSmall = status && status.byte_size && parseInt(status.byte_size, 10) < 40000;
                 if (status && status.success && status.exists && status.fresh && !status.invalid_blank && !tooSmall) {
                     if (status.version) {
                         ids.version = parseInt(status.version, 10) || ids.version;
