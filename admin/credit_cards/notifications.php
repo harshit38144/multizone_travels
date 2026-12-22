@@ -242,25 +242,6 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     });
   });
 
-  if (window.MZ_EMBED && window.parent && window.parent !== window) {
-    document.addEventListener('click', function (event) {
-      var link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
-      if (!link || link.getAttribute('target') === '_blank') return;
-      var href = String(link.getAttribute('href') || '');
-      if (href.indexOf('credit_cards/') !== 0 || href.indexOf('credit_cards/notifications.php') === 0) return;
-      try {
-        var url = new URL(link.href, window.location.href);
-        var path = String(url.pathname || '');
-        var adminIdx = path.toLowerCase().indexOf('/admin/');
-        path = (adminIdx >= 0 ? path.slice(adminIdx + 7) : path.replace(/^\/+/, '')) + String(url.search || '');
-        path = path.replace(/([?&])mz_embed=1&?/, '$1').replace(/[?&]$/, '');
-        if (!path) return;
-        event.preventDefault();
-        window.parent.postMessage({ type: 'mz-tabs-open', path: path, title: String(link.textContent || '').replace(/\s+/g, ' ').trim() }, '*');
-      } catch (err) {}
-    });
-  }
-
   render();
 })(jQuery);
 </script>

@@ -49,3 +49,6 @@ uploads/
 composer.lock
 
 *.zip
+
+# Local statement PDFs used for extraction testing
+/*.pdf

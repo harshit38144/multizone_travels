@@ -1,5 +1,8 @@
 RewriteEngine On
 
+# Statement PDFs placed in the project root are not public downloads.
+RewriteRule ^[^/]+\.pdf$ - [F,NC,L]
+
 # /plink.php/?t=... must run plink.php (WhatsApp link form).
 RewriteRule ^plink\.php/$ plink.php [L,QSA]
 RewriteRule ^payment_return\.php/$ payment_return.php [L,QSA]

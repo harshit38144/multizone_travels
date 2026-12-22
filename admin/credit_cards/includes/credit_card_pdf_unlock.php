@@ -391,19 +391,121 @@ function ccPdfReadObjectAt(string $data, int $offset): ?array
     ];
 }
 
-function ccPdfInflate(string $data, string $dict): ?string
+function ccPdfDecodeParms(string $dict): string
 {
-    if (strpos($dict, '/FlateDecode') === false && strpos($dict, '/Fl') === false) {
+    if (preg_match('/\/DecodeParms\s*<<(.{0,500})>>/s', $dict, $m)) {
+        return $m[1];
+    }
+    if (preg_match('/\/DP\s*<<(.{0,500})>>/s', $dict, $m)) {
+        return $m[1];
+    }
+    return '';
+}
+
+function ccPdfApplyPredictor(string $data, string $dict): ?string
+{
+    $parms = ccPdfDecodeParms($dict);
+    $source = $parms !== '' ? $parms : $dict;
+    if (!preg_match('/\/Predictor\s+(\d+)/', $source, $m)) {
         return $data;
     }
-    if (strpos($dict, '/Predictor') !== false) {
+    $predictor = (int) $m[1];
+    if ($predictor <= 1) {
+        return $data;
+    }
+    $colors = 1;
+    $bits = 8;
+    $columns = 1;
+    if (preg_match('/\/Colors\s+(\d+)/', $source, $n)) {
+        $colors = max(1, (int) $n[1]);
+    }
+    if (preg_match('/\/BitsPerComponent\s+(\d+)/', $source, $n)) {
+        $bits = max(1, (int) $n[1]);
+    }
+    if (preg_match('/\/Columns\s+(\d+)/', $source, $n)) {
+        $columns = max(1, (int) $n[1]);
+    }
+    $bpp = max(1, (int) ceil(($colors * $bits) / 8));
+    $rowLen = (int) ceil(($columns * $colors * $bits) / 8);
+    if ($rowLen < 1) {
         return null;
+    }
+    if ($predictor === 2) {
+        if ($bits !== 8) {
+            return null;
+        }
+        $out = '';
+        $len = strlen($data);
+        for ($i = 0; $i + $rowLen <= $len; $i += $rowLen) {
+            $row = substr($data, $i, $rowLen);
+            for ($c = $bpp; $c < $rowLen; $c++) {
+                $row[$c] = chr((ord($row[$c]) + ord($row[$c - $bpp])) & 255);
+            }
+            $out .= $row;
+        }
+        return $out;
+    }
+    if ($predictor < 10 || $predictor > 15) {
+        return null;
+    }
+    $out = '';
+    $prev = str_repeat("\0", $rowLen);
+    $pos = 0;
+    $len = strlen($data);
+    while ($pos < $len) {
+        $filter = ord($data[$pos]);
+        $pos++;
+        $row = substr($data, $pos, $rowLen);
+        if (strlen($row) < $rowLen) {
+            return null;
+        }
+        $pos += $rowLen;
+        $decoded = '';
+        for ($i = 0; $i < $rowLen; $i++) {
+            $raw = ord($row[$i]);
+            $left = $i >= $bpp ? ord($decoded[$i - $bpp]) : 0;
+            $up = ord($prev[$i]);
+            $upLeft = $i >= $bpp ? ord($prev[$i - $bpp]) : 0;
+            if ($filter === 0) {
+                $val = $raw;
+            } elseif ($filter === 1) {
+                $val = ($raw + $left) & 255;
+            } elseif ($filter === 2) {
+                $val = ($raw + $up) & 255;
+            } elseif ($filter === 3) {
+                $val = ($raw + intdiv($left + $up, 2)) & 255;
+            } elseif ($filter === 4) {
+                $p = $left + $up - $upLeft;
+                $pa = abs($p - $left);
+                $pb = abs($p - $up);
+                $pc = abs($p - $upLeft);
+                $pred = ($pa <= $pb && $pa <= $pc) ? $left : (($pb <= $pc) ? $up : $upLeft);
+                $val = ($raw + $pred) & 255;
+            } else {
+                return null;
+            }
+            $decoded .= chr($val);
+        }
+        $out .= $decoded;
+        $prev = $decoded;
+    }
+    return $out;
+}
+
+function ccPdfInflate(string $data, string $dict): ?string
+{
+    $flate = strpos($dict, '/FlateDecode') !== false || preg_match('/\/Filter\s*\/Fl\b/', $dict);
+    if (!$flate) {
+        return $data;
     }
     $out = @gzuncompress($data);
     if ($out === false) {
         $out = @gzinflate($data);
     }
-    return $out === false ? null : $out;
+    if ($out === false) {
+        return null;
+    }
+    return ccPdfApplyPredictor($out, $dict);
 }
 
 function ccPdfDecodeXrefStream(array $obj, string $decoded): array
@@ -560,6 +662,9 @@ function ccPdfLoadDocument(string $data): array
             $trailer['Root'] = $parsedTrailer['Root'];
         }
         foreach ($sectionObjects as $num => $meta) {
+            if (!empty($objects[$num]['xref_stream'])) {
+                continue;
+            }
             if (isset($objects[$num]) && empty($objects[$num]['xref_stream'])) {
                 continue;
             }
@@ -604,7 +709,7 @@ function ccPdfLoadDocument(string $data): array
             $objects[$num]['stream'] = substr($data, (int) $obj['stream_at'], $length);
         }
     }
-    return ['objects' => $objects, 'trailer' => $trailer];
+    return ['objects' => $objects, 'trailer' => $trailer, 'raw' => $data];
 }
 
 function ccPdfDictString(string $dict, string $key): ?string
@@ -829,7 +934,25 @@ function ccPdfExpandObjectStreams(array &$objects, string $fileKey, array $enc):
             'body' => $body,
             'stream' => null,
             'is_stream' => false,
+            'from_objstm' => true,
         ];
+    }
+}
+
+function ccPdfRefreshStreamLengths(array &$doc): void
+{
+    $raw = (string) ($doc['raw'] ?? '');
+    if ($raw === '') {
+        return;
+    }
+    foreach ($doc['objects'] as $num => $obj) {
+        if (empty($obj['is_stream']) || !empty($obj['compressed']) || !isset($obj['stream_at'])) {
+            continue;
+        }
+        $length = ccPdfParseLength((string) ($obj['dict'] ?? ''), $doc['objects']);
+        if ($length >= 0) {
+            $doc['objects'][$num]['stream'] = substr($raw, (int) $obj['stream_at'], $length);
+        }
     }
 }
 
@@ -837,6 +960,9 @@ function ccPdfWriteUnlocked(array $doc, string $fileKey, array $enc, string $des
 {
     $objects = $doc['objects'];
     ccPdfExpandObjectStreams($objects, $fileKey, $enc);
+    $doc['objects'] = $objects;
+    ccPdfRefreshStreamLengths($doc);
+    $objects = $doc['objects'];
     $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
     $offsets = [];
     ksort($objects);
@@ -860,7 +986,9 @@ function ccPdfWriteUnlocked(array $doc, string $fileKey, array $enc, string $des
             if ($dec === null) {
                 throw new RuntimeException('The PDF stream could not be decrypted.');
             }
-            $dict = ccPdfRewriteStrings((string) $obj['dict'], $fileKey, $num, $gen, $methodStr, (int) $enc['key_len']);
+            $dict = !empty($obj['from_objstm'])
+                ? (string) $obj['dict']
+                : ccPdfRewriteStrings((string) $obj['dict'], $fileKey, $num, $gen, $methodStr, (int) $enc['key_len']);
             if (preg_match('/\/Length\s+\d+\s+\d+\s+R/', $dict)) {
                 $dict = preg_replace('/\/Length\s+\d+\s+\d+\s+R/', '/Length ' . strlen($dec), $dict, 1);
             } else {
@@ -868,7 +996,9 @@ function ccPdfWriteUnlocked(array $doc, string $fileKey, array $enc, string $des
             }
             $pdf .= $num . ' ' . $gen . " obj\n" . trim($dict) . "\nstream\n" . $dec . "\nendstream\nendobj\n";
         } else {
-            $body = ccPdfRewriteStrings((string) ($obj['body'] ?? ''), $fileKey, $num, $gen, $methodStr, (int) $enc['key_len']);
+            $body = !empty($obj['from_objstm'])
+                ? (string) ($obj['body'] ?? '')
+                : ccPdfRewriteStrings((string) ($obj['body'] ?? ''), $fileKey, $num, $gen, $methodStr, (int) $enc['key_len']);
             $pdf .= $num . ' ' . $gen . " obj\n" . trim($body) . "\nendobj\n";
         }
     }
@@ -900,12 +1030,28 @@ function ccPdfWriteUnlocked(array $doc, string $fileKey, array $enc, string $des
     }
 }
 
-function ccPdfUnlockWithPython(string $src, string $password, string $dest): bool
+function ccPdfPythonBinary(): string
 {
-    $python = 'C:\\Python314\\python.exe';
-    if (!is_file($python)) {
-        $python = 'python';
+    $candidates = [
+        'C:\\Python314\\python.exe',
+        'C:\\Python313\\python.exe',
+        'C:\\Python312\\python.exe',
+        'python',
+    ];
+    foreach ($candidates as $candidate) {
+        if ($candidate === 'python' || is_file($candidate)) {
+            return $candidate;
+        }
     }
+    return 'python';
+}
+
+function ccPdfUnlockWithPython(string $src, string $password, string $dest): array
+{
+    if (!function_exists('proc_open')) {
+        return ['ok' => false, 'status' => 'unavailable'];
+    }
+    $python = ccPdfPythonBinary();
     $script = <<<'PY'
 import sys
 from pypdf import PdfReader, PdfWriter
@@ -916,6 +1062,8 @@ if reader.is_encrypted:
     result = reader.decrypt(password)
     if result == 0:
         sys.exit(2)
+if len(reader.pages) < 1:
+    sys.exit(3)
 writer = PdfWriter()
 writer.append(reader)
 with open(dest, "wb") as fh:
@@ -923,12 +1071,17 @@ with open(dest, "wb") as fh:
 PY;
     $tmp = tempnam(sys_get_temp_dir(), 'ccpdf');
     if ($tmp === false) {
-        return false;
+        return ['ok' => false, 'status' => 'failed'];
     }
-    file_put_contents($tmp, $script);
-    $cmd = escapeshellarg($python) . ' ' . escapeshellarg($tmp) . ' ' . escapeshellarg($src) . ' ' . escapeshellarg($dest);
+    $scriptPath = $tmp . '.py';
+    @unlink($tmp);
+    if (@file_put_contents($scriptPath, $script) === false) {
+        return ['ok' => false, 'status' => 'failed'];
+    }
+    $cmd = escapeshellarg($python) . ' ' . escapeshellarg($scriptPath) . ' ' . escapeshellarg($src) . ' ' . escapeshellarg($dest);
     $spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
     $proc = @proc_open($cmd, $spec, $pipes, null, null, ['bypass_shell' => true]);
+    $status = 'failed';
     $ok = false;
     if (is_resource($proc)) {
         fwrite($pipes[0], $password);
@@ -937,71 +1090,179 @@ PY;
         stream_get_contents($pipes[2]);
         fclose($pipes[1]);
         fclose($pipes[2]);
-        $ok = proc_close($proc) === 0 && is_file($dest) && filesize($dest) > 8;
+        $code = proc_close($proc);
+        if ($code === 0 && is_file($dest) && filesize($dest) > 8) {
+            $ok = true;
+            $status = 'ok';
+        } elseif ($code === 2) {
+            $status = 'wrong_password';
+        } elseif ($code === 3) {
+            $status = 'no_content';
+        }
+    } else {
+        $status = 'unavailable';
     }
-    @unlink($tmp);
-    return $ok;
+    @unlink($scriptPath);
+    return ['ok' => $ok, 'status' => $status];
+}
+
+function ccPdfUnlockedFileIsValid(string $path): bool
+{
+    if (!is_file($path)) {
+        return false;
+    }
+    $written = (string) file_get_contents($path);
+    if (strpos($written, '%PDF-') !== 0 || strpos($written, '/Root') === false) {
+        return false;
+    }
+    if (!preg_match('/trailer\s*<<(.*?)>>\s*startxref/s', $written, $m)) {
+        return false;
+    }
+    return !preg_match('/\/Encrypt\b/', $m[1]);
+}
+
+function ccPdfHasPageObjects(string $path): bool
+{
+    $written = is_file($path) ? (string) file_get_contents($path) : '';
+    return (bool) preg_match('/\/Type\s*\/Page\b/', $written);
+}
+
+function ccPdfProcessingMessage(Throwable $e): string
+{
+    $message = $e->getMessage();
+    if (stripos($message, 'unsupported') !== false) {
+        return 'Unsupported PDF format.';
+    }
+    if (stripos($message, 'password') !== false) {
+        return 'The PDF could not be processed.';
+    }
+    if (stripos($message, 'trailer') !== false || stripos($message, 'cross-reference') !== false || stripos($message, 'damaged') !== false || stripos($message, 'incomplete') !== false) {
+        return 'PDF file is damaged or incomplete.';
+    }
+    if (stripos($message, 'decrypt') !== false || stripos($message, 'decoded') !== false || stripos($message, 'stream') !== false) {
+        return 'The PDF could not be processed.';
+    }
+    if (stripos($message, 'saved') !== false) {
+        return 'The PDF could not be prepared for reading.';
+    }
+    return 'The PDF could not be processed.';
 }
 
 function ccBillOcrUnlockPdf(string $src, string $password, string $dest): array
 {
     if (!is_file($src)) {
-        return ['ok' => false, 'message' => 'The uploaded PDF could not be read.'];
+        return ['ok' => false, 'message' => 'PDF file is damaged or incomplete.'];
     }
     $data = file_get_contents($src);
-    if ($data === false || strpos($data, '%PDF') !== 0) {
-        return ['ok' => false, 'message' => 'The uploaded PDF is invalid.'];
+    if ($data === false || $data === '') {
+        return ['ok' => false, 'message' => 'PDF file is damaged or incomplete.'];
+    }
+    if (strpos($data, '%PDF') !== 0) {
+        return ['ok' => false, 'message' => 'Unsupported PDF format.'];
+    }
+    if (!preg_match('/startxref\s+\d+/', $data) || strpos($data, '%%EOF') === false) {
+        return ['ok' => false, 'message' => 'PDF file is damaged or incomplete.'];
     }
     if (!preg_match('/\/Encrypt\s+(\d+\s+\d+\s+R|<<)/', $data)) {
+        $parsedPages = null;
+        try {
+            $plain = ccPdfLoadDocument($data);
+            if (empty($plain['trailer']['Root'])) {
+                return ['ok' => false, 'message' => 'PDF file is damaged or incomplete.'];
+            }
+            $parsedPages = false;
+            foreach ($plain['objects'] as $obj) {
+                $body = (string) ($obj['body'] ?? $obj['dict'] ?? '');
+                if (preg_match('/\/Type\s*\/Page\b/', $body)) {
+                    $parsedPages = true;
+                    break;
+                }
+                if (!empty($obj['compressed'])) {
+                    $parsedPages = null;
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            $parsedPages = null;
+        }
         if (!@copy($src, $dest)) {
             return ['ok' => false, 'message' => 'The PDF could not be prepared for reading.'];
+        }
+        if ($parsedPages === false && !ccPdfHasPageObjects($dest)) {
+            @unlink($dest);
+            return ['ok' => false, 'message' => 'No readable content found.'];
         }
         return ['ok' => true, 'encrypted' => false];
     }
 
     $password = (string) $password;
+    $authenticated = false;
+    $processingError = '';
     try {
         $doc = ccPdfLoadDocument($data);
         $enc = ccPdfParseEncrypt($doc['objects'], $doc['trailer']);
         $fileId = (string) ($doc['trailer']['ID'] ?? '');
         $key = ccPdfResolveFileKey($password, $enc, $fileId);
-        if ($key === null && $password !== '') {
-            $key = ccPdfResolveFileKey('', $enc, $fileId) !== null ? null : null;
-        }
-        if ($key === null) {
-            if (ccPdfUnlockWithPython($src, $password, $dest)) {
-                return ['ok' => true, 'encrypted' => true];
+        if ($key !== null) {
+            $authenticated = true;
+            ccPdfWriteUnlocked($doc, $key, $enc, $dest);
+            if (!ccPdfUnlockedFileIsValid($dest)) {
+                throw new RuntimeException('The unlocked PDF is invalid.');
             }
-            if ($password === '') {
-                return [
-                    'ok' => false,
-                    'needs_password' => true,
-                    'message' => 'This PDF is password protected. Enter the statement password to extract billing details.',
-                ];
+            if (!ccPdfHasPageObjects($dest)) {
+                @unlink($dest);
+                return ['ok' => false, 'message' => 'No readable content found.'];
             }
-            return [
-                'ok' => false,
-                'needs_password' => true,
-                'message' => 'The PDF password is incorrect. Enter the statement password and try again.',
-            ];
-        }
-        ccPdfWriteUnlocked($doc, $key, $enc, $dest);
-        $written = is_file($dest) ? (string) file_get_contents($dest) : '';
-        if (strpos($written, '%PDF-') !== 0 || strpos($written, '/Root') === false || preg_match('/\/Encrypt\s+(\d+\s+\d+\s+R|<<)/', $written)) {
-            throw new RuntimeException('The unlocked PDF is invalid.');
-        }
-        return ['ok' => true, 'encrypted' => true];
-    } catch (Throwable $e) {
-        if (ccPdfUnlockWithPython($src, $password, $dest)) {
             return ['ok' => true, 'encrypted' => true];
         }
+    } catch (Throwable $e) {
+        $processingError = ccPdfProcessingMessage($e);
+        if (is_file($dest)) {
+            @unlink($dest);
+        }
+    }
+
+    $python = ccPdfUnlockWithPython($src, $password, $dest);
+    if (!empty($python['ok']) && is_file($dest) && strpos((string) file_get_contents($dest, false, null, 0, 5), '%PDF') === 0) {
+        if (!ccPdfHasPageObjects($dest)) {
+            @unlink($dest);
+            return ['ok' => false, 'message' => 'No readable content found.'];
+        }
+        return ['ok' => true, 'encrypted' => true];
+    }
+    if (is_file($dest) && empty($python['ok'])) {
+        @unlink($dest);
+    }
+
+    if (($python['status'] ?? '') === 'wrong_password' || (!$authenticated && $processingError === '')) {
         if ($password === '') {
             return [
                 'ok' => false,
                 'needs_password' => true,
-                'message' => 'This PDF is password protected. Enter the statement password to extract billing details.',
+                'message' => 'Password required.',
             ];
         }
-        return ['ok' => false, 'message' => 'The password-protected PDF could not be unlocked. Check the password and try again.'];
+        return [
+            'ok' => false,
+            'needs_password' => true,
+            'message' => 'Incorrect PDF password.',
+        ];
     }
+    if (($python['status'] ?? '') === 'no_content') {
+        return ['ok' => false, 'message' => 'No readable content found.'];
+    }
+    if ($processingError !== '') {
+        return ['ok' => false, 'message' => $processingError];
+    }
+    if (($python['status'] ?? '') === 'unavailable') {
+        return ['ok' => false, 'message' => 'PDF processing library is unavailable.'];
+    }
+    if ($password === '') {
+        return [
+            'ok' => false,
+            'needs_password' => true,
+            'message' => 'Password required.',
+        ];
+    }
+    return ['ok' => false, 'message' => 'The PDF could not be processed.'];
 }

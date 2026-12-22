@@ -85,9 +85,8 @@ if (!empty($_FILES['bills']) && is_array($_FILES['bills']['name'] ?? null)) {
 }
 
 if (!$files) {
-    $postMax = ini_get('post_max_size');
     ccBillExtractJson(false, empty($_FILES)
-        ? ('No file was received. The file may exceed the server limit (post_max_size=' . $postMax . ').')
+        ? 'File exceeds the supported size limit.'
         : 'Choose a bill screenshot or PDF to upload.');
 }
 if (count($files) > ccBillOcrMaxFiles()) {
@@ -142,7 +141,7 @@ if ($totalBytes > 20 * 1024 * 1024) {
     foreach ($unlockTemps as $tempPath) {
         @unlink($tempPath);
     }
-    ccBillExtractJson(false, 'The combined upload is too large. Use smaller screenshots or a single PDF.');
+    ccBillExtractJson(false, 'File exceeds the supported size limit.');
 }
 
 @ini_set('memory_limit', '512M');
@@ -153,7 +152,7 @@ if (empty($ocr['ok'])) {
     foreach ($unlockTemps as $tempPath) {
         @unlink($tempPath);
     }
-    ccBillExtractJson(false, (string) ($ocr['error'] ?? 'The bill could not be read. Please try a clearer screenshot or PDF.'));
+    ccBillExtractJson(false, (string) ($ocr['error'] ?? 'AI extraction failed. Please try again.'));
 }
 
 $data = is_array($ocr['data'] ?? null) ? $ocr['data'] : ccBillOcrEmptyResult();

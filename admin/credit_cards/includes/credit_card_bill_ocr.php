@@ -245,8 +245,8 @@ function ccBillOcrStripImageMetadata(string $path, string $mime): void
 function ccBillOcrValidateUpload(array $file): array
 {
     $errors = [
-        UPLOAD_ERR_INI_SIZE => 'The file is larger than the server upload limit.',
-        UPLOAD_ERR_FORM_SIZE => 'The file is too large.',
+        UPLOAD_ERR_INI_SIZE => 'File exceeds the supported size limit.',
+        UPLOAD_ERR_FORM_SIZE => 'File exceeds the supported size limit.',
         UPLOAD_ERR_PARTIAL => 'The upload was interrupted. Please try again.',
         UPLOAD_ERR_NO_FILE => 'Choose a bill screenshot or PDF to upload.',
         UPLOAD_ERR_NO_TMP_DIR => 'Server upload folder is missing.',
@@ -265,7 +265,7 @@ function ccBillOcrValidateUpload(array $file): array
         return ['ok' => false, 'message' => 'The uploaded file is empty.'];
     }
     if ($size > ccBillOcrMaxBytes()) {
-        return ['ok' => false, 'message' => 'Each bill file must be smaller than 8 MB.'];
+        return ['ok' => false, 'message' => 'File exceeds the supported size limit.'];
     }
     $name = (string) ($file['name'] ?? 'bill');
     $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
@@ -629,8 +629,12 @@ function ccBillOcrCallGemini(array $preparedDocs): array
     }
 
     $public = function_exists('qdocPublicError') ? qdocPublicError($lastError, $lastCode) : $lastError;
-    if (stripos($lastError, 'password') !== false || stripos($lastError, 'encrypted') !== false || stripos($lastError, 'malformed') !== false) {
-        $public = 'This PDF could not be read. If it is password protected, enter the statement password and try again.';
+    if ($lastCode === 0 && (stripos($lastError, 'timed out') !== false || stripos($lastError, 'timeout') !== false)) {
+        $public = 'Document processing timed out.';
+    } elseif (stripos($lastError, 'password') !== false || stripos($lastError, 'encrypted') !== false) {
+        $public = 'The PDF could not be prepared for reading.';
+    } elseif ($public === '' || stripos((string) $lastError, 'malformed') !== false) {
+        $public = 'AI extraction failed. Please try again.';
     }
     return [
         'ok' => false,

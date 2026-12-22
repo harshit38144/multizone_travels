@@ -1382,11 +1382,16 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
   }
 
   function startLoadingMessages() {
-    var messages = [
+    var messages = extractHasPdf() ? [
+      'Reading PDF...',
+      'Verifying document access...',
+      'Processing statement pages...',
+      'Extracting billing details...',
+      'Filling form details...'
+    ] : [
       'Reading bill document...',
       'Extracting billing details...',
-      'Matching credit card...',
-      'Filling billing information...'
+      'Filling form details...'
     ];
     var idx = 0;
     setExtractLoading(true, messages[0]);
@@ -1667,12 +1672,13 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     var start = function () {
       extractBusy = true;
       showExtractError('');
+      var pdfPassword = $('#ccBillExtractPassword').val() || '';
       startLoadingMessages();
       var fd = new FormData();
       fd.append('action', 'extract');
       fd.append('csrf_token', csrf);
       if (extractHasPdf()) {
-        fd.append('pdf_password', $('#ccBillExtractPassword').val() || '');
+        fd.append('pdf_password', pdfPassword);
       }
       extractFiles.forEach(function (item) {
         fd.append('bills[]', item.file, item.file.name || 'bill.png');
@@ -1703,7 +1709,7 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
         stopLoadingMessages();
         extractBusy = false;
         var msg = 'The bill could not be read.';
-        if (textStatus === 'timeout') msg = 'Timed out while reading the bill. Try a smaller file.';
+        if (textStatus === 'timeout') msg = 'Document processing timed out.';
         else if (xhr && xhr.responseJSON && xhr.responseJSON.message) msg = xhr.responseJSON.message;
         else if (xhr && xhr.status === 401) msg = 'Session expired. Please sign in again.';
         else if (xhr && xhr.status === 413) msg = 'The file is too large for the server.';

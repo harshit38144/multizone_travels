@@ -110,31 +110,21 @@ $ccBodyClass = $ccBodyClass ?? '';
   if (!(window.MZ_EMBED && window.parent && window.parent !== window)) return;
 
   document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     var link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
     if (!link || link.getAttribute('target') === '_blank') return;
     var href = String(link.getAttribute('href') || '');
-    if (href.indexOf('credit_cards/') !== 0) return;
-    if (/\/ajax\//i.test(href) || href.indexOf('credit_cards/ajax/') === 0) return;
+    if (!href || href === '#' || href.indexOf('javascript:') === 0) return;
 
     var path = creditCardPathFromHref(link.href);
-    if (!path) return;
+    if (!path || path.indexOf('credit_cards/') !== 0) return;
+    if (/^credit_cards\/ajax\//i.test(path.split('?')[0])) return;
 
     var file = path.split('?')[0].split('/').pop().toLowerCase();
     if (file === currentCreditCardFile()) return;
 
-    var title = String(
-      link.getAttribute('data-mz-tab-title') ||
-      link.getAttribute('title') ||
-      link.getAttribute('aria-label') ||
-      link.textContent ||
-      ''
-    ).replace(/\s+/g, ' ').trim();
-    if (!title || title === 'Back' || title === 'Back to Dashboard') {
-      title = file === 'dashboard.php' ? 'Dashboard' : '';
-    }
-
     event.preventDefault();
-    window.parent.postMessage({ type: 'mz-tabs-open', path: path, title: title }, '*');
+    window.parent.postMessage({ type: 'mz-tabs-open', path: path, title: 'Credit Card' }, '*');
   });
 })();
 </script>

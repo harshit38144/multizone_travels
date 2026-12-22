@@ -136,9 +136,15 @@
     var file = (qIdx === -1 ? path : path.slice(0, qIdx)).replace(/^\/+/, '').toLowerCase()
     var aliases = {
       'crm/city_master.php': 'crm/hotel_master.php',
-      'crm/city_create.php': 'crm/hotel_master.php'
+      'crm/city_create.php': 'crm/hotel_master.php',
+      'credit_cards/bills.php': 'credit_cards/bill_entry.php',
+      'credit_cards/payments.php': 'credit_cards/payment_entry.php'
     }
     if (aliases[file]) {
+      if (file.indexOf('credit_cards/') === 0) {
+        var aliasQuery = qIdx === -1 ? '' : path.slice(qIdx)
+        return aliases[file] + aliasQuery + hash
+      }
       return aliases[file] + hash
     }
     return path + hash
@@ -177,10 +183,28 @@
    * - Most admin pages → one tab per PHP file (Leads, Bookings, …).
    * - quotation_generator.php → one tab per quotation id (or lead_id / blank create).
    */
+  var CREDIT_CARD_TAB_ID = 'credit_cards_module'
+  var CREDIT_CARD_TAB_TITLE = 'Credit Card'
+
+  function isCreditCardModulePath (path) {
+    return /^credit_cards\/[^/]+\.php$/i.test(pathFileKey(path))
+  }
+
+  function creditCardTabId (id) {
+    var value = String(id || '')
+    if (value === CREDIT_CARD_TAB_ID || value.indexOf('credit_cards/') === 0) {
+      return CREDIT_CARD_TAB_ID
+    }
+    return value
+  }
+
   function tabIdentityKey (path) {
     var clean = String(path || '').split('#')[0]
     var file = pathFileKey(clean)
     if (!file) return clean
+    if (isCreditCardModulePath(file)) {
+      return CREDIT_CARD_TAB_ID
+    }
     if (!isMultiInstancePage(file)) {
       return file
     }
@@ -413,6 +437,10 @@
 
     var framePath = readFramePath(iframe)
     if (framePath) {
+      if (tab.id === CREDIT_CARD_TAB_ID && isCreditCardModulePath(framePath)) {
+        framePath = canonicalPathForTab(framePath)
+        tab.title = CREDIT_CARD_TAB_TITLE
+      }
       if (framePath !== tab.path) {
         tab.path = framePath
         persist()
@@ -507,6 +535,22 @@
     }
 
     var framePath = readFramePath(iframe)
+    if (framePath && tab.id === CREDIT_CARD_TAB_ID && isCreditCardModulePath(framePath)) {
+      var modulePath = canonicalPathForTab(framePath)
+      if (modulePath && modulePath !== tab.path) {
+        tab.path = modulePath
+        persist()
+        if (state.activeId === tab.id) replaceHistory(tab)
+      }
+      tab.title = CREDIT_CARD_TAB_TITLE
+      var moduleBtn = findTabButtonEl(tab.id)
+      var moduleTitle = moduleBtn && moduleBtn.querySelector('.mz-tab-title')
+      if (moduleTitle) moduleTitle.textContent = CREDIT_CARD_TAB_TITLE
+      if (state.activeId === tab.id) {
+        document.title = CREDIT_CARD_TAB_TITLE + ' — Multizone Travels'
+      }
+      return
+    }
     if (framePath && !sameTabPage(framePath, tab.path)) {
       var frameTitle = ''
       try {
@@ -526,6 +570,16 @@
 
   function syncTabTitleFromFrame (tab, iframe) {
     if (tab.pinned) return
+    if (tab.id === CREDIT_CARD_TAB_ID) {
+      tab.title = CREDIT_CARD_TAB_TITLE
+      var creditBtn = findTabButtonEl(tab.id)
+      var creditTitle = creditBtn && creditBtn.querySelector('.mz-tab-title')
+      if (creditTitle) creditTitle.textContent = CREDIT_CARD_TAB_TITLE
+      if (state.activeId === tab.id) {
+        document.title = CREDIT_CARD_TAB_TITLE + ' — Multizone Travels'
+      }
+      return
+    }
     try {
       // Only rename when the iframe is still on this tab's page (same PHP file)
       var framePath = readFramePath(iframe)
@@ -689,6 +743,23 @@
     var id = tabIdFromPath(norm)
     var existing = findExistingTabForPath(norm)
     if (existing) {
+      if (existing.id === CREDIT_CARD_TAB_ID) {
+        existing.title = CREDIT_CARD_TAB_TITLE
+        if (options.creditCardNavigate && existing.path !== norm) {
+          existing.path = norm
+          var creditPane = findPaneEl(existing.id)
+          var creditFrame = creditPane && creditPane.querySelector('iframe.mz-tab-frame')
+          if (creditFrame) {
+            creditFrame.setAttribute('data-mz-restoring', '1')
+            creditFrame.src = toFrameSrc(existing.path)
+          }
+        }
+        activateTab(existing.id, {
+          pushHistory: options.pushHistory !== false,
+          skipFrameSync: true
+        })
+        return existing
+      }
       if (title && !existing.pinned) existing.title = title
       // Prefer a concrete quotation id path when reopening / after save
       if (isMultiInstancePage(norm)) {
@@ -730,7 +801,7 @@
     var tab = {
       id: id,
       path: norm,
-      title: title || titleFromPath(norm),
+      title: id === CREDIT_CARD_TAB_ID ? CREDIT_CARD_TAB_TITLE : (title || titleFromPath(norm)),
       pinned: !!options.pinned
     }
     state.tabs.push(tab)
@@ -896,6 +967,22 @@
         var id = tabIdFromPath(path)
         if (findTab(id)) {
           var ex = findTab(id)
+          if (id === CREDIT_CARD_TAB_ID) {
+            ex.title = CREDIT_CARD_TAB_TITLE
+            if (saved.activeId && creditCardTabId(saved.activeId) === CREDIT_CARD_TAB_ID &&
+                creditCardTabId(t.id || path) === CREDIT_CARD_TAB_ID &&
+                String(t.id || '') === String(saved.activeId) &&
+                ex.path !== path) {
+              ex.path = path
+              var restoredPane = findPaneEl(ex.id)
+              var restoredFrame = restoredPane && restoredPane.querySelector('iframe.mz-tab-frame')
+              if (restoredFrame) {
+                restoredFrame.setAttribute('data-mz-restoring', '1')
+                restoredFrame.src = toFrameSrc(ex.path)
+              }
+            }
+            return
+          }
           // Prefer Hotels title over legacy "City Master" / "Hotel Master" duplicates
           if (t.title && t.title !== 'City Master' && t.title !== 'Cities') {
             ex.title = t.title
@@ -906,6 +993,9 @@
         }
         if (t.pinned) return // dashboard already added
         var title = t.title
+        if (id === CREDIT_CARD_TAB_ID) {
+          title = CREDIT_CARD_TAB_TITLE
+        }
         if (title === 'City Master' || title === 'Cities') {
           title = titleFromPath(path)
         }
@@ -920,7 +1010,7 @@
       })
       if (saved.mru && Array.isArray(saved.mru)) {
         state.mru = saved.mru
-          .map(function (id) { return tabIdFromPath(canonicalizeTabPath(id) || id) })
+          .map(function (id) { return creditCardTabId(tabIdFromPath(canonicalizeTabPath(id) || id) || id) })
           .filter(function (id) { return !!findTab(id) })
         // de-dupe MRU
         state.mru = state.mru.filter(function (id, idx, arr) {
@@ -931,14 +1021,17 @@
 
     var activate = openParam || (saved && saved.activeId) || tabIdFromPath(cfg.dashboardUrl)
     if (saved && saved.activeId && !openParam) {
-      activate = tabIdFromPath(canonicalizeTabPath(saved.activeId) || saved.activeId)
+      activate = creditCardTabId(tabIdFromPath(canonicalizeTabPath(saved.activeId) || saved.activeId) || saved.activeId)
     }
     if (openParam) {
       var openTitle = titleFromPath(openParam)
       if (/quotation_generator\.php$/i.test(pathFileKey(openParam))) {
         openTitle = 'Edit Quotation'
       }
-      openTab(openParam, openTitle, { pushHistory: false })
+      if (isCreditCardModulePath(openParam)) {
+        openTitle = CREDIT_CARD_TAB_TITLE
+      }
+      openTab(openParam, openTitle, { pushHistory: false, creditCardNavigate: true })
       activate = tabIdFromPath(openParam)
     }
 
@@ -971,17 +1064,26 @@
   }
 
   function onPopState (e) {
+    var params = new URLSearchParams(window.location.search)
+    var open = params.get('open')
+    var historyPath = open ? (normalizePath(toAbsoluteUrl(open)) || normalizePath(open) || open) : ''
+    if (historyPath) historyPath = canonicalPathForTab(historyPath)
+
+    // Credit Card pages share one tab, so browser history must reload that tab's iframe.
+    if (historyPath && isCreditCardModulePath(historyPath)) {
+      openTab(historyPath, CREDIT_CARD_TAB_TITLE, { pushHistory: false, creditCardNavigate: true })
+      return
+    }
+
     var id = e.state && e.state.mzTabId
+    if (id) id = creditCardTabId(id)
     if (id && findTab(id)) {
       activateTab(id, { pushHistory: false })
       return
     }
     // Fallback: read ?open=
-    var params = new URLSearchParams(window.location.search)
-    var open = params.get('open')
-    if (open) {
-      var path = normalizePath(toAbsoluteUrl(open)) || open
-      openTab(path, titleFromPath(path), { pushHistory: false })
+    if (historyPath) {
+      openTab(historyPath, titleFromPath(historyPath), { pushHistory: false })
     }
   }
 
@@ -1030,7 +1132,14 @@
       if (!data || typeof data !== 'object') return
 
       if (data.type === 'mz-tabs-open') {
-        if (data.path) openTab(data.path, data.title || titleFromPath(data.path), { pushHistory: true })
+        if (data.path) {
+          var openPath = normalizePath(data.path) || data.path
+          if (isCreditCardModulePath(openPath)) {
+            openTab(openPath, CREDIT_CARD_TAB_TITLE, { pushHistory: true, creditCardNavigate: true })
+          } else {
+            openTab(data.path, data.title || titleFromPath(data.path), { pushHistory: true })
+          }
+        }
         return
       }
 
