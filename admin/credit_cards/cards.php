@@ -93,7 +93,7 @@ ob_start();
 <div class="cc-list-page">
     <div class="cc-list-head">
         <div class="cc-list-head-left">
-            <a href="credit_cards/dashboard.php" class="cc-list-back" title="Back to Dashboard" aria-label="Back to Dashboard">
+            <a href="credit_cards/dashboard.php" class="cc-list-back" title="Back to Dashboard" aria-label="Back to Dashboard" data-mz-tab-title="Dashboard">
                 <i class="fas fa-arrow-left"></i>
             </a>
             <div>

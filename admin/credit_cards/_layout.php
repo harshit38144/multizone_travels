@@ -87,6 +87,57 @@ $ccBodyClass = $ccBodyClass ?? '';
     </div>
 </div>
 <?php include __DIR__ . '/../includes/footer-links.php'; ?>
+<script>
+(function () {
+  function currentCreditCardFile() {
+    var path = String(window.location.pathname || '').replace(/\\/g, '/');
+    return (path.split('/').pop() || '').toLowerCase();
+  }
+
+  function creditCardPathFromHref(href) {
+    try {
+      var url = new URL(href, window.location.href);
+      var path = String(url.pathname || '');
+      var adminIdx = path.toLowerCase().indexOf('/admin/');
+      path = (adminIdx >= 0 ? path.slice(adminIdx + 7) : path.replace(/^\/+/, '')) + String(url.search || '');
+      path = path.replace(/([?&])mz_embed=1&?/, '$1').replace(/[?&]$/, '');
+      return path;
+    } catch (err) {
+      return '';
+    }
+  }
+
+  if (!(window.MZ_EMBED && window.parent && window.parent !== window)) return;
+
+  document.addEventListener('click', function (event) {
+    var link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link || link.getAttribute('target') === '_blank') return;
+    var href = String(link.getAttribute('href') || '');
+    if (href.indexOf('credit_cards/') !== 0) return;
+    if (/\/ajax\//i.test(href) || href.indexOf('credit_cards/ajax/') === 0) return;
+
+    var path = creditCardPathFromHref(link.href);
+    if (!path) return;
+
+    var file = path.split('?')[0].split('/').pop().toLowerCase();
+    if (file === currentCreditCardFile()) return;
+
+    var title = String(
+      link.getAttribute('data-mz-tab-title') ||
+      link.getAttribute('title') ||
+      link.getAttribute('aria-label') ||
+      link.textContent ||
+      ''
+    ).replace(/\s+/g, ' ').trim();
+    if (!title || title === 'Back' || title === 'Back to Dashboard') {
+      title = file === 'dashboard.php' ? 'Dashboard' : '';
+    }
+
+    event.preventDefault();
+    window.parent.postMessage({ type: 'mz-tabs-open', path: path, title: title }, '*');
+  });
+})();
+</script>
 <?php if (!empty($ccExtraFooter)) { echo $ccExtraFooter; } ?>
 </body>
 </html>

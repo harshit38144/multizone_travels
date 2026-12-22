@@ -12,6 +12,7 @@ if (!isset($_SESSION['role']) || (string) $_SESSION['role'] !== '1') {
 }
 require_once __DIR__ . '/../connection.php';
 require_once __DIR__ . '/includes/credit_card_bills_db.php';
+require_once __DIR__ . '/includes/credit_card_bill_ocr.php';
 
 ccEnsureCreditCardTables($conn);
 $ccCsrf = ccCsrfToken();
@@ -93,7 +94,7 @@ ob_start();
 <div class="cc-bill-page">
     <div class="cc-bill-head">
         <div class="cc-bill-head-left">
-            <a href="credit_cards/dashboard.php" class="cc-bill-back" title="Back" aria-label="Back">
+            <a href="credit_cards/dashboard.php" class="cc-bill-back" title="Back to Dashboard" aria-label="Back to Dashboard" data-mz-tab-title="Dashboard">
                 <i class="fas fa-arrow-left"></i>
             </a>
             <div>
@@ -257,7 +258,13 @@ ob_start();
                         <div class="cc-add-bill-section-head">
                             <i class="fas fa-credit-card"></i>
                             <span>Card &amp; Billing Details</span>
+                            <button type="button" class="btn cc-bill-extract-btn" id="ccBillExtractOpenBtn">
+                                <i class="fas fa-upload"></i>
+                                <span>Upload Bill &amp; Auto Fill</span>
+                                <i class="fas fa-magic cc-bill-extract-sparkle" aria-hidden="true"></i>
+                            </button>
                         </div>
+                        <div class="cc-bill-match-banner d-none" id="ccBillMatchBanner"></div>
                         <div class="cc-add-bill-grid">
                             <div class="cc-add-bill-field">
                                 <label for="ccBillCardSearch">Select Card <span class="req">*</span></label>
@@ -332,6 +339,13 @@ ob_start();
                                     <i class="fas fa-file-pdf"></i>
                                     <input type="file" class="form-control cc-bill-file" id="ccBillStatement" name="statement" accept="application/pdf,.pdf">
                                 </div>
+                                <div class="cc-bill-extract-attach d-none" id="ccBillExtractAttachWrap">
+                                    <label class="cc-bill-extract-attach-label">
+                                        <input type="checkbox" id="ccBillAttachExtractedPdf" checked>
+                                        Attach the extracted PDF as the bill statement
+                                    </label>
+                                    <div class="cc-bill-extract-attach-name" id="ccBillExtractPdfName"></div>
+                                </div>
                             </div>
                             <div class="cc-add-bill-field cc-add-bill-field-full">
                                 <label for="ccBillNotes">Notes <span class="opt">(Optional)</span></label>
@@ -353,6 +367,53 @@ ob_start();
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="ccBillExtractModal" tabindex="-1" role="dialog" aria-labelledby="ccBillExtractModalTitle" aria-hidden="true" data-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered cc-bill-extract-dialog" role="document">
+        <div class="modal-content cc-bill-extract-content">
+            <div class="cc-bill-extract-header">
+                <div>
+                    <h5 class="cc-bill-extract-title" id="ccBillExtractModalTitle">Upload Bill &amp; Auto Fill</h5>
+                    <p class="cc-bill-extract-sub">Upload or paste your credit card bill to automatically fill billing details.</p>
+                </div>
+                <button type="button" class="cc-bill-extract-close" data-dismiss="modal" aria-label="Close"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="cc-bill-extract-body">
+                <div class="cc-bill-extract-drop" id="ccBillExtractDrop" tabindex="0" role="button" aria-label="Upload or paste a bill">
+                    <div class="cc-bill-extract-drop-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+                    <div class="cc-bill-extract-drop-title">Drop file here or click to browse</div>
+                    <div class="cc-bill-extract-drop-help">Upload or paste your credit card bill to automatically fill billing details.</div>
+                    <div class="cc-bill-extract-drop-meta">PNG, JPG, JPEG, WebP, PDF · Ctrl+V / Cmd+V · up to 5 files</div>
+                </div>
+                <input type="file" id="ccBillExtractFile" accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf" multiple hidden>
+                <div class="cc-bill-extract-preview" id="ccBillExtractPreview"></div>
+                <div class="cc-bill-extract-password d-none" id="ccBillExtractPasswordWrap">
+                    <label for="ccBillExtractPassword">PDF password</label>
+                    <input type="password" class="form-control" id="ccBillExtractPassword" maxlength="128" autocomplete="off" placeholder="Enter the statement password">
+                    <div class="cc-bill-extract-password-help">Required only when the uploaded PDF asks for a password. The password is used to open the file and is not stored.</div>
+                </div>
+                <div class="cc-bill-extract-privacy">
+                    Bill images are sent to the configured AI document service for extraction only. Full card numbers, CVV, PIN and OTP are never stored.
+                </div>
+                <label class="cc-bill-extract-consent">
+                    <input type="checkbox" id="ccBillExtractConsent">
+                    I confirm this statement may be processed by the external AI service to extract billing details.
+                </label>
+                <div class="alert alert-danger d-none mb-0" id="ccBillExtractError"></div>
+                <div class="cc-bill-extract-loading d-none" id="ccBillExtractLoading">
+                    <div class="cc-bill-extract-spinner" aria-hidden="true"></div>
+                    <div class="cc-bill-extract-loading-text" id="ccBillExtractLoadingText">Reading bill document...</div>
+                </div>
+            </div>
+            <div class="cc-bill-extract-footer">
+                <button type="button" class="btn cc-add-bill-cancel" data-dismiss="modal" id="ccBillExtractCancel">Cancel</button>
+                <button type="button" class="btn cc-add-bill-save" id="ccBillExtractRunBtn" disabled>
+                    <i class="fas fa-magic"></i> Extract Details
+                </button>
+            </div>
         </div>
     </div>
 </div>
@@ -679,6 +740,105 @@ $ccExtraHead = '<link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min
     background: #fff1f2; color: #e11d2e; border-radius: 10px;
     padding: .55rem .75rem; font-size: .88rem; font-weight: 750; margin-bottom: .85rem;
 }
+#ccAddBillModal .cc-bill-extract-btn {
+    margin-left: auto; height: 30px; padding: 0 .65rem; border-radius: 8px;
+    border: 1px solid #fecdd3; background: #fff; color: #be123c;
+    font-size: .72rem; font-weight: 700; display: inline-flex; align-items: center; gap: .35rem;
+    white-space: nowrap;
+}
+#ccAddBillModal .cc-bill-extract-btn:hover { background: #fff1f2; color: #9f1239; }
+#ccAddBillModal .cc-bill-extract-sparkle { font-size: .68rem; color: #e11d2e; }
+#ccAddBillModal.is-view .cc-bill-extract-btn,
+#ccAddBillModal.is-edit .cc-bill-extract-btn { display: none; }
+#ccAddBillModal .cc-bill-match-banner {
+    margin: -.35rem 0 .85rem; padding: .65rem .75rem; border-radius: 10px;
+    background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: .8rem;
+}
+#ccAddBillModal .cc-bill-match-banner.is-warn { background: #fff7ed; }
+#ccAddBillModal .cc-bill-match-choice {
+    display: block; width: 100%; text-align: left; margin-top: .4rem;
+    border: 1px solid #fdba74; background: #fff; border-radius: 8px; padding: .4rem .55rem;
+    color: #9a3412; font-weight: 650;
+}
+#ccAddBillModal .cc-autofill-wrap { position: relative; }
+#ccAddBillModal .is-autofilled:not(.is-autofill-settled) .form-control,
+#ccAddBillModal .is-autofilled:not(.is-autofill-settled) .cc-add-bill-input,
+#ccAddBillModal .cc-bill-card-combo.is-autofilled:not(.is-autofill-settled) .cc-add-bill-input {
+    background: #ecfdf5 !important;
+    transition: background .35s ease;
+}
+#ccAddBillModal .cc-autofill-badge {
+    display: inline-block; margin-left: .35rem; padding: .05rem .35rem;
+    border-radius: 999px; background: #d1fae5; color: #047857;
+    font-size: .62rem; font-weight: 750; letter-spacing: .02em;
+}
+#ccAddBillModal .cc-bill-extract-attach { margin-top: .4rem; font-size: .75rem; color: #047857; }
+#ccAddBillModal .cc-bill-extract-attach-label { display: flex; align-items: center; gap: .35rem; margin: 0; font-weight: 650; }
+#ccAddBillModal .cc-bill-extract-attach-name { color: #64748b; margin-top: .15rem; }
+
+#ccBillExtractModal { z-index: 1065; }
+#ccBillExtractModal .cc-bill-extract-dialog { max-width: 560px; width: calc(100% - 1.25rem); }
+#ccBillExtractModal .cc-bill-extract-content { border: 0; border-radius: 18px; overflow: hidden; }
+#ccBillExtractModal .cc-bill-extract-header {
+    display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start;
+    padding: 1rem 1.1rem; background: linear-gradient(135deg, #e11d2e, #9f1239); color: #fff;
+}
+#ccBillExtractModal .cc-bill-extract-title { margin: 0; font-size: 1.05rem; font-weight: 750; }
+#ccBillExtractModal .cc-bill-extract-sub { margin: .25rem 0 0; font-size: .78rem; opacity: .92; }
+#ccBillExtractModal .cc-bill-extract-close {
+    width: 32px; height: 32px; border: 0; border-radius: 8px; background: rgba(255,255,255,.16); color: #fff;
+}
+#ccBillExtractModal .cc-bill-extract-body { position: relative; padding: 1rem 1.1rem; background: #fff; }
+#ccBillExtractModal .cc-bill-extract-drop {
+    border: 1.5px dashed #fda4af; border-radius: 14px; padding: 1.15rem .9rem; text-align: center;
+    background: #fff7f8; cursor: pointer;
+}
+#ccBillExtractModal .cc-bill-extract-drop.is-drag { background: #ffe4e6; border-color: #e11d2e; }
+#ccBillExtractModal .cc-bill-extract-drop-icon { color: #e11d2e; font-size: 1.6rem; margin-bottom: .35rem; }
+#ccBillExtractModal .cc-bill-extract-drop-title { font-weight: 750; color: #0f172a; }
+#ccBillExtractModal .cc-bill-extract-drop-help { color: #475569; font-size: .82rem; margin-top: .2rem; }
+#ccBillExtractModal .cc-bill-extract-drop-meta { color: #94a3b8; font-size: .72rem; margin-top: .35rem; }
+#ccBillExtractModal .cc-bill-extract-preview { display: grid; gap: .5rem; margin-top: .75rem; }
+#ccBillExtractModal .cc-bill-extract-file {
+    display: grid; grid-template-columns: 48px 1fr auto; gap: .6rem; align-items: center;
+    border: 1px solid #e7ebf1; border-radius: 10px; padding: .45rem .55rem;
+}
+#ccBillExtractModal .cc-bill-extract-thumb {
+    width: 48px; height: 48px; border-radius: 8px; overflow: hidden; background: #f8fafc;
+    display: flex; align-items: center; justify-content: center; color: #e11d2e;
+}
+#ccBillExtractModal .cc-bill-extract-thumb img { width: 100%; height: 100%; object-fit: cover; }
+#ccBillExtractModal .cc-bill-extract-file-name { font-size: .8rem; font-weight: 700; color: #0f172a; word-break: break-word; }
+#ccBillExtractModal .cc-bill-extract-file-size { font-size: .72rem; color: #64748b; }
+#ccBillExtractModal .cc-bill-extract-file-actions { display: flex; gap: .3rem; }
+#ccBillExtractModal .cc-bill-extract-file-actions button {
+    border: 1px solid #e2e8f0; background: #fff; border-radius: 7px; width: 30px; height: 30px; color: #475569;
+}
+#ccBillExtractModal .cc-bill-extract-password { margin-top: .75rem; }
+#ccBillExtractModal .cc-bill-extract-password label { display: block; margin: 0 0 .3rem; font-size: .78rem; font-weight: 700; color: #334155; }
+#ccBillExtractModal .cc-bill-extract-password .form-control { height: 40px; border-radius: 10px; border-color: #fecdd3; }
+#ccBillExtractModal .cc-bill-extract-password-help { margin-top: .3rem; font-size: .72rem; color: #64748b; }
+#ccBillExtractModal .cc-bill-extract-privacy { margin-top: .75rem; font-size: .74rem; color: #64748b; }
+#ccBillExtractModal .cc-bill-extract-consent { display: flex; gap: .4rem; align-items: flex-start; margin: .55rem 0 0; font-size: .78rem; color: #334155; }
+#ccBillExtractModal .cc-bill-extract-loading {
+    position: absolute; inset: 0; background: rgba(255,255,255,.92);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7rem; z-index: 2;
+}
+#ccBillExtractModal .cc-bill-extract-spinner {
+    width: 34px; height: 34px; border-radius: 50%; border: 3px solid #fecdd3; border-top-color: #e11d2e;
+    animation: ccBillExtractSpin .8s linear infinite;
+}
+#ccBillExtractModal .cc-bill-extract-loading-text { font-size: .86rem; font-weight: 700; color: #0f172a; }
+#ccBillExtractModal .cc-bill-extract-footer {
+    display: flex; justify-content: flex-end; gap: .55rem; padding: .85rem 1.1rem 1rem; border-top: 1px solid #eef2f7;
+}
+@keyframes ccBillExtractSpin { to { transform: rotate(360deg); } }
+@media (max-width: 575.98px) {
+    #ccAddBillModal .cc-add-bill-section-head { flex-wrap: wrap; }
+    #ccAddBillModal .cc-bill-extract-btn { width: 100%; justify-content: center; margin-left: 0; }
+    #ccBillExtractModal .cc-bill-extract-footer { flex-direction: column-reverse; }
+    #ccBillExtractModal .cc-add-bill-cancel, #ccBillExtractModal .cc-add-bill-save { width: 100%; }
+}
 #ccAddBillModal .cc-add-bill-grid {
     display: grid; grid-template-columns: 1fr 1fr; gap: .85rem .9rem;
 }
@@ -784,6 +944,8 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
         'summary' => $summary,
         'current_month' => $currentMonth,
         'endpoint' => 'credit_cards/ajax/bills.php',
+        'extract_endpoint' => 'credit_cards/ajax/bill_extract.php',
+        'ocr_available' => ccBillOcrAvailable(),
         'page_size' => 10,
     ], JSON_UNESCAPED_UNICODE) . ';</script>' . "\n" . <<<'JS'
 <script>
@@ -793,12 +955,22 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
   var cards = Array.isArray(boot.cards) ? boot.cards.slice() : [];
   var csrf = String(boot.csrf || '');
   var endpoint = String(boot.endpoint || 'credit_cards/ajax/bills.php');
+  var extractEndpoint = String(boot.extract_endpoint || 'credit_cards/ajax/bill_extract.php');
+  var ocrAvailable = !!boot.ocr_available;
   var pageSize = parseInt(boot.page_size, 10) || 10;
   var currentMonth = String(boot.current_month || '');
   var currentPage = 1;
   var modalMode = 'add';
   var saving = false;
   var cardHighlight = -1;
+  var extractFiles = [];
+  var extractBusy = false;
+  var extractToken = '';
+  var extractPdfName = '';
+  var extractBound = false;
+  var extractReplaceIndex = -1;
+  var loadingTimer = null;
+  var autofillFadeTimer = null;
 
   function notify(type, title, text) {
     if (window.Swal && typeof window.Swal.fire === 'function') {
@@ -988,6 +1160,10 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     var cardId = parseInt($('#ccBillCardId').val(), 10) || 0;
     var month = String($('#ccBillMonthModal').val() || '');
     if (!cardId || !month || modalMode === 'view') return;
+    if ($('#ccBillDate').closest('.cc-add-bill-field').hasClass('is-autofilled')
+      || $('#ccDueDate').closest('.cc-add-bill-field').hasClass('is-autofilled')) {
+      return;
+    }
     request('suggest_dates', { card_id: cardId, bill_month: month }).done(function (res) {
       if (!res || !res.success) return;
       $('#ccBillDate').val(isoToDmy(res.bill_date));
@@ -997,7 +1173,7 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
 
   function setModalMode(mode) {
     modalMode = mode;
-    $('#ccAddBillModal').toggleClass('is-view', mode === 'view');
+    $('#ccAddBillModal').toggleClass('is-view', mode === 'view').toggleClass('is-edit', mode === 'edit');
     $('#ccAddBillModalTitle').text(mode === 'edit' ? 'Edit Monthly Bill' : (mode === 'view' ? 'View Monthly Bill' : 'Add Monthly Bill'));
     $('.cc-add-bill-sub').text(mode === 'view' ? 'Review the saved monthly bill details.' : (mode === 'edit' ? 'Update this monthly bill. Existing payments stay unchanged.' : 'Create a new monthly bill for a credit card.'));
     $('#ccSaveBillLabel').text(mode === 'edit' ? 'Update Bill' : 'Save Bill');
@@ -1006,6 +1182,7 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
   }
 
   function resetBillForm() {
+    discardExtractToken();
     var form = document.getElementById('ccAddBillForm');
     if (form) form.reset();
     $('#ccBillId').val('');
@@ -1019,6 +1196,7 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     $('#ccRewardPoints').val('');
     $('#ccBillNotes').val('');
     closeCardMenu();
+    clearExtractUi();
     setModalMode('add');
   }
 
@@ -1057,7 +1235,7 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
   }
 
   $('#ccAddBillBtn').on('click', function () { resetBillForm(); });
-  $('#ccAddBillModal').on('hidden.bs.modal', function () { closeCardMenu(); resetBillForm(); });
+  $('#ccAddBillModal').on('hidden.bs.modal', function () { closeCardMenu(); discardExtractToken(); resetBillForm(); });
   $('#ccBillSearch').on('input', function () { currentPage = 1; applyFilters(); });
   $('#ccBillMonth, #ccBillBank, #ccBillStatus').on('change', function () { currentPage = 1; applyFilters(); });
   $('#ccBillPager').on('click', '[data-page]', function () {
@@ -1120,6 +1298,10 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     formData.append('reward_points', $('#ccRewardPoints').val() || '0');
     formData.append('notes', $('#ccBillNotes').val() || '');
     if (file) formData.append('statement', file);
+    if (!file && extractToken && $('#ccBillAttachExtractedPdf').is(':checked')) {
+      formData.append('extract_token', extractToken);
+      formData.append('attach_extracted_pdf', '1');
+    }
 
     saving = true;
     $('#ccSaveBillBtn').prop('disabled', true);
@@ -1130,6 +1312,7 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
           return;
         }
         refreshBills(res.bills || [], res.summary, res.cards);
+        extractToken = '';
         $('#ccAddBillModal').modal('hide');
         notify('success', modalMode === 'edit' ? 'Bill updated' : 'Bill saved', res.message || 'Monthly bill saved.');
       })
@@ -1172,6 +1355,472 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     });
   });
 
+  function formatFileSize(bytes) {
+    var size = Number(bytes || 0);
+    if (size < 1024) return size + ' B';
+    if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+    return (size / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function extractModalOpen() {
+    return $('#ccBillExtractModal').hasClass('show');
+  }
+
+  function showExtractError(message) {
+    var $err = $('#ccBillExtractError');
+    if (!message) {
+      $err.addClass('d-none').text('');
+      return;
+    }
+    $err.removeClass('d-none').text(message);
+  }
+
+  function setExtractLoading(on, text) {
+    $('#ccBillExtractLoading').toggleClass('d-none', !on);
+    if (text) $('#ccBillExtractLoadingText').text(text);
+    $('#ccBillExtractRunBtn, #ccBillExtractCancel, #ccBillExtractDrop, #ccBillExtractPassword').prop('disabled', !!on);
+  }
+
+  function startLoadingMessages() {
+    var messages = [
+      'Reading bill document...',
+      'Extracting billing details...',
+      'Matching credit card...',
+      'Filling billing information...'
+    ];
+    var idx = 0;
+    setExtractLoading(true, messages[0]);
+    if (loadingTimer) window.clearInterval(loadingTimer);
+    loadingTimer = window.setInterval(function () {
+      idx = Math.min(messages.length - 1, idx + 1);
+      $('#ccBillExtractLoadingText').text(messages[idx]);
+    }, 1800);
+  }
+
+  function stopLoadingMessages() {
+    if (loadingTimer) {
+      window.clearInterval(loadingTimer);
+      loadingTimer = null;
+    }
+    setExtractLoading(false);
+  }
+
+  function discardExtractToken() {
+    if (!extractToken) return;
+    var token = extractToken;
+    extractToken = '';
+    extractPdfName = '';
+    $.ajax({
+      url: extractEndpoint,
+      method: 'POST',
+      dataType: 'json',
+      data: { action: 'discard', csrf_token: csrf, extract_token: token }
+    });
+  }
+
+  function clearExtractUi() {
+    extractFiles.forEach(function (item) {
+      if (item.url) URL.revokeObjectURL(item.url);
+    });
+    extractFiles = [];
+    extractReplaceIndex = -1;
+    extractPdfName = '';
+    $('#ccBillExtractPreview').empty();
+    $('#ccBillExtractFile').val('');
+    $('#ccBillExtractConsent').prop('checked', false);
+    $('#ccBillExtractPassword').val('');
+    $('#ccBillExtractPasswordWrap').addClass('d-none');
+    $('#ccBillExtractRunBtn').prop('disabled', true);
+    showExtractError('');
+    stopLoadingMessages();
+    $('#ccBillMatchBanner').addClass('d-none').empty();
+    $('#ccBillExtractAttachWrap').addClass('d-none');
+    $('#ccBillExtractPdfName').text('');
+    $('#ccBillAttachExtractedPdf').prop('checked', true);
+    $('#ccAddBillModal .cc-autofill-badge').remove();
+    $('#ccAddBillModal .is-autofilled').removeClass('is-autofilled is-autofill-settled');
+    $('#ccBillCardCombo').removeClass('is-autofilled is-autofill-settled');
+    if (autofillFadeTimer) {
+      window.clearTimeout(autofillFadeTimer);
+      autofillFadeTimer = null;
+    }
+  }
+
+  function renderExtractPreview() {
+    var html = '';
+    extractFiles.forEach(function (item, index) {
+      var isPdf = /\.pdf$/i.test(item.file.name) || item.file.type === 'application/pdf';
+      var thumb = isPdf
+        ? '<i class="fas fa-file-pdf"></i>'
+        : '<img src="' + item.url + '" alt="">';
+      html += '<div class="cc-bill-extract-file" data-index="' + index + '">' +
+        '<div class="cc-bill-extract-thumb">' + thumb + '</div>' +
+        '<div><div class="cc-bill-extract-file-name">' + escapeHtml(item.file.name || 'bill') + '</div>' +
+        '<div class="cc-bill-extract-file-size">' + formatFileSize(item.file.size) + '</div></div>' +
+        '<div class="cc-bill-extract-file-actions">' +
+          '<button type="button" class="cc-bill-extract-replace" title="Replace" data-index="' + index + '"><i class="fas fa-sync-alt"></i></button>' +
+          '<button type="button" class="cc-bill-extract-remove" title="Remove" data-index="' + index + '"><i class="fas fa-times"></i></button>' +
+        '</div></div>';
+    });
+    $('#ccBillExtractPreview').html(html);
+    $('#ccBillExtractRunBtn').prop('disabled', extractBusy || !extractFiles.length);
+    syncExtractPasswordUi();
+  }
+
+  function extractHasPdf() {
+    return extractFiles.some(function (item) {
+      return /\.pdf$/i.test(item.file.name) || item.file.type === 'application/pdf';
+    });
+  }
+
+  function syncExtractPasswordUi(forceShow) {
+    var show = !!forceShow || extractHasPdf();
+    $('#ccBillExtractPasswordWrap').toggleClass('d-none', !show);
+    if (!show) $('#ccBillExtractPassword').val('');
+  }
+
+  function isAllowedExtractFile(file) {
+    if (!file) return false;
+    var name = String(file.name || '').toLowerCase();
+    var type = String(file.type || '').toLowerCase();
+    var okExt = /\.(png|jpe?g|webp|pdf)$/.test(name) || name === 'image.png' || name === '';
+    var okType = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf', ''].indexOf(type) !== -1;
+    return (okExt || okType) && file.size > 0 && file.size <= 8 * 1024 * 1024;
+  }
+
+  function addExtractFiles(fileList, replaceIndex) {
+    var incoming = Array.prototype.slice.call(fileList || []);
+    if (!incoming.length) return;
+    if (typeof replaceIndex === 'number' && replaceIndex >= 0) {
+      var replacement = incoming[0];
+      if (!isAllowedExtractFile(replacement)) {
+        showExtractError('Use PNG, JPG, JPEG, WebP or PDF files smaller than 8 MB.');
+        return;
+      }
+      if (extractFiles[replaceIndex] && extractFiles[replaceIndex].url) {
+        URL.revokeObjectURL(extractFiles[replaceIndex].url);
+      }
+      extractFiles[replaceIndex] = {
+        file: replacement,
+        url: replacement.type.indexOf('image/') === 0 ? URL.createObjectURL(replacement) : ''
+      };
+      extractReplaceIndex = -1;
+      showExtractError('');
+      renderExtractPreview();
+      return;
+    }
+    incoming.forEach(function (file) {
+      if (extractFiles.length >= 5) return;
+      if (!isAllowedExtractFile(file)) {
+        showExtractError('Use PNG, JPG, JPEG, WebP or PDF files smaller than 8 MB.');
+        return;
+      }
+      var duplicate = extractFiles.some(function (item) {
+        return item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified;
+      });
+      if (duplicate) return;
+      extractFiles.push({
+        file: file,
+        url: String(file.type || '').indexOf('image/') === 0 ? URL.createObjectURL(file) : ''
+      });
+    });
+    if (extractFiles.length) showExtractError('');
+    renderExtractPreview();
+  }
+
+  function fileFromClipboard(e) {
+    var data = (e.originalEvent || e).clipboardData;
+    if (!data) return [];
+    var files = [];
+    if (data.files && data.files.length) {
+      files = Array.prototype.slice.call(data.files);
+    } else if (data.items) {
+      for (var i = 0; i < data.items.length; i++) {
+        if (data.items[i].kind === 'file') {
+          var pasted = data.items[i].getAsFile();
+          if (pasted) files.push(pasted);
+        }
+      }
+    }
+    return files;
+  }
+
+  function fieldHasManualValue(selector) {
+    var value = String($(selector).val() || '').trim();
+    if (!value) return false;
+    if (selector === '#ccBillMonthModal' && value === currentMonth) return false;
+    return true;
+  }
+
+  function billFormHasManualValues() {
+    return !!(
+      String($('#ccBillCardId').val() || '') ||
+      fieldHasManualValue('#ccBillMonthModal') ||
+      fieldHasManualValue('#ccBillDate') ||
+      fieldHasManualValue('#ccDueDate') ||
+      fieldHasManualValue('#ccTotalBillAmt') ||
+      fieldHasManualValue('#ccMinimumDue') ||
+      fieldHasManualValue('#ccRewardPoints')
+    );
+  }
+
+  function markAutofilled($field) {
+    var $wrap = $field.closest('.cc-add-bill-field');
+    $wrap.addClass('is-autofilled').removeClass('is-autofill-settled');
+    $wrap.find('.cc-autofill-badge').remove();
+    $wrap.find('label').first().append('<span class="cc-autofill-badge">Auto-filled</span>');
+  }
+
+  function scheduleAutofillFade() {
+    if (autofillFadeTimer) window.clearTimeout(autofillFadeTimer);
+    autofillFadeTimer = window.setTimeout(function () {
+      $('#ccAddBillModal .is-autofilled').addClass('is-autofill-settled');
+      $('#ccBillCardCombo.is-autofilled').addClass('is-autofill-settled');
+      autofillFadeTimer = null;
+    }, 6000);
+  }
+
+  function ensureMonthOption(month) {
+    if (!month) return;
+    if ($('#ccBillMonthModal option[value="' + month + '"]').length) return;
+    var parts = String(month).split('-');
+    var label = month;
+    if (parts.length === 2) {
+      var dt = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+      label = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    }
+    $('#ccBillMonthModal').append($('<option></option>').val(month).text(label));
+  }
+
+  function applyExtractedCard(card) {
+    if (!card) return;
+    selectCard(card, false);
+    $('#ccBillCardCombo').addClass('is-autofilled').removeClass('is-autofill-settled');
+    markAutofilled($('#ccBillCardSearch'));
+  }
+
+  function renderMatchBanner(match) {
+    var $banner = $('#ccBillMatchBanner');
+    $banner.addClass('d-none').empty();
+    if (!match || match.status === 'exact') return;
+    if (match.status === 'multiple') {
+      var html = '<strong>Multiple matching cards found.</strong> Select the correct card.';
+      (match.matches || []).forEach(function (card) {
+        html += '<button type="button" class="cc-bill-match-choice" data-card-id="' + card.id + '">' + escapeHtml(card.label || card.card_name) + '</button>';
+      });
+      $banner.removeClass('d-none').html(html);
+      return;
+    }
+    $banner.removeClass('d-none').html('<strong>No matching card was found.</strong> Select the card manually. A new card will not be created.');
+  }
+
+  function applyExtractedData(payload) {
+    var data = payload.data || {};
+    if (Array.isArray(payload.cards)) cards = payload.cards.slice();
+    if (data.bill_month) {
+      ensureMonthOption(data.bill_month);
+      $('#ccBillMonthModal').val(data.bill_month);
+      markAutofilled($('#ccBillMonthModal'));
+    }
+    if (data.bill_date) {
+      $('#ccBillDate').val(isoToDmy(data.bill_date));
+      markAutofilled($('#ccBillDate'));
+    }
+    if (data.due_date) {
+      $('#ccDueDate').val(isoToDmy(data.due_date));
+      markAutofilled($('#ccDueDate'));
+    }
+    if (data.total_bill_amount != null) {
+      $('#ccTotalBillAmt').val(formatInrInput(data.total_bill_amount));
+      markAutofilled($('#ccTotalBillAmt'));
+    }
+    if (data.minimum_amount_due != null) {
+      $('#ccMinimumDue').val(formatInrInput(data.minimum_amount_due));
+      markAutofilled($('#ccMinimumDue'));
+    }
+    if (data.reward_points_earned != null) {
+      $('#ccRewardPoints').val(String(data.reward_points_earned));
+      markAutofilled($('#ccRewardPoints'));
+    }
+    var match = payload.match || {};
+    if (match.status === 'exact' && match.selected) {
+      applyExtractedCard(match.selected);
+    } else {
+      renderMatchBanner(match);
+    }
+    extractToken = String(payload.extract_token || '');
+    extractPdfName = String(payload.pdf_name || '');
+    if (extractToken) {
+      $('#ccBillExtractAttachWrap').removeClass('d-none');
+      $('#ccBillExtractPdfName').text(extractPdfName || 'Extracted statement.pdf');
+      $('#ccBillAttachExtractedPdf').prop('checked', true);
+    }
+    scheduleAutofillFade();
+  }
+
+  function runBillExtract() {
+    if (extractBusy || !extractFiles.length) return;
+    if (!$('#ccBillExtractConsent').is(':checked')) {
+      showExtractError('Confirm external AI processing before extracting bill details.');
+      return;
+    }
+    var start = function () {
+      extractBusy = true;
+      showExtractError('');
+      startLoadingMessages();
+      var fd = new FormData();
+      fd.append('action', 'extract');
+      fd.append('csrf_token', csrf);
+      if (extractHasPdf()) {
+        fd.append('pdf_password', $('#ccBillExtractPassword').val() || '');
+      }
+      extractFiles.forEach(function (item) {
+        fd.append('bills[]', item.file, item.file.name || 'bill.png');
+      });
+      $.ajax({
+        url: extractEndpoint,
+        method: 'POST',
+        data: fd,
+        processData: false,
+        contentType: false,
+        dataType: 'json',
+        timeout: 180000
+      }).done(function (res) {
+        stopLoadingMessages();
+        extractBusy = false;
+        if (!res || !res.success) {
+          if (res && res.needs_password) syncExtractPasswordUi(true);
+          showExtractError((res && res.message) || 'The bill could not be read.');
+          renderExtractPreview();
+          if (res && res.needs_password) $('#ccBillExtractPassword').trigger('focus');
+          return;
+        }
+        applyExtractedData(res);
+        $('#ccBillExtractPassword').val('');
+        $('#ccBillExtractModal').modal('hide');
+        notify(res.partial ? 'warning' : 'success', res.partial ? 'Review extracted details' : 'Bill details extracted', res.message);
+      }).fail(function (xhr, textStatus) {
+        stopLoadingMessages();
+        extractBusy = false;
+        var msg = 'The bill could not be read.';
+        if (textStatus === 'timeout') msg = 'Timed out while reading the bill. Try a smaller file.';
+        else if (xhr && xhr.responseJSON && xhr.responseJSON.message) msg = xhr.responseJSON.message;
+        else if (xhr && xhr.status === 401) msg = 'Session expired. Please sign in again.';
+        else if (xhr && xhr.status === 413) msg = 'The file is too large for the server.';
+        showExtractError(msg);
+        renderExtractPreview();
+      });
+    };
+
+    if (billFormHasManualValues()) {
+      confirmAction('Overwrite entered values?', 'Some bill fields already have values. Extracted details will replace them.', 'Overwrite').then(function (result) {
+        if (result && (result.isConfirmed || result.value === true)) start();
+      });
+      return;
+    }
+    start();
+  }
+
+  function bindExtractUi() {
+    if (extractBound) return;
+    extractBound = true;
+
+    $('#ccBillExtractOpenBtn').on('click', function () {
+      if (modalMode !== 'add') return;
+      if (!ocrAvailable) {
+        notify('error', 'AI reading unavailable', 'Configure the Gemini key used by quotation document upload.');
+        return;
+      }
+      extractFiles.forEach(function (item) {
+        if (item.url) URL.revokeObjectURL(item.url);
+      });
+      extractFiles = [];
+      renderExtractPreview();
+      showExtractError('');
+      $('#ccBillExtractConsent').prop('checked', false);
+      $('#ccBillExtractModal').modal('show');
+    });
+    $('#ccBillExtractModal').on('shown.bs.modal', function () {
+      $('.modal-backdrop').last().css('z-index', 1060);
+    }).on('hidden.bs.modal', function () {
+      stopLoadingMessages();
+      extractBusy = false;
+      extractFiles.forEach(function (item) {
+        if (item.url) URL.revokeObjectURL(item.url);
+      });
+      extractFiles = [];
+      renderExtractPreview();
+      if ($('#ccAddBillModal').hasClass('show')) {
+        $('body').addClass('modal-open');
+      }
+    });
+    $('#ccBillExtractDrop').on('click', function () {
+      extractReplaceIndex = -1;
+      $('#ccBillExtractFile').trigger('click');
+    }).on('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        $('#ccBillExtractFile').trigger('click');
+      }
+    }).on('dragenter dragover', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      $(this).addClass('is-drag');
+    }).on('dragleave drop', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      $(this).removeClass('is-drag');
+      if (e.type === 'drop') {
+        var dt = e.originalEvent && e.originalEvent.dataTransfer;
+        addExtractFiles(dt && dt.files);
+      }
+    });
+    $('#ccBillExtractFile').on('change', function () {
+      addExtractFiles(this.files, extractReplaceIndex);
+      this.value = '';
+    });
+    $('#ccBillExtractPreview').on('click', '.cc-bill-extract-remove', function () {
+      var index = parseInt($(this).attr('data-index'), 10);
+      if (extractFiles[index] && extractFiles[index].url) URL.revokeObjectURL(extractFiles[index].url);
+      extractFiles.splice(index, 1);
+      renderExtractPreview();
+    }).on('click', '.cc-bill-extract-replace', function () {
+      extractReplaceIndex = parseInt($(this).attr('data-index'), 10);
+      $('#ccBillExtractFile').trigger('click');
+    });
+    $('#ccBillExtractRunBtn').on('click', runBillExtract);
+    $('#ccBillExtractPassword').on('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runBillExtract();
+      }
+    });
+    $(document).on('paste.ccBillExtract', function (e) {
+      if (!extractModalOpen()) return;
+      var files = fileFromClipboard(e);
+      if (!files.length) return;
+      e.preventDefault();
+      addExtractFiles(files);
+    });
+    $('#ccBillMatchBanner').on('click', '.cc-bill-match-choice', function () {
+      var card = findCard($(this).data('card-id'));
+      if (!card) return;
+      applyExtractedCard(card);
+      $('#ccBillMatchBanner').addClass('d-none').empty();
+    });
+    $('#ccAddBillForm').on('input change', 'input, select, textarea', function () {
+      var $field = $(this);
+      $field.closest('.cc-add-bill-field').removeClass('is-autofilled is-autofill-settled').find('.cc-autofill-badge').remove();
+      if ($field.is('#ccBillCardSearch')) $('#ccBillCardCombo').removeClass('is-autofilled is-autofill-settled');
+    });
+    $('#ccBillStatement').on('change', function () {
+      if (this.files && this.files[0]) {
+        $('#ccBillAttachExtractedPdf').prop('checked', false);
+      }
+    });
+  }
+
+  bindExtractUi();
   applyFilters();
 })(jQuery);
 </script>

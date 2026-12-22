@@ -110,6 +110,7 @@ ob_start();
             </div>
         </div>
         <div class="cc-ph-head-actions">
+            <a href="credit_cards/dashboard.php" class="btn cc-ph-tool" data-mz-tab-title="Dashboard"><i class="fas fa-tachometer-alt"></i> Back to Dashboard</a>
             <button type="button" class="btn cc-ph-tool" id="ccPhExcelBtn"><i class="fas fa-file-excel"></i> Excel Export</button>
             <button type="button" class="btn cc-ph-tool" id="ccPhPdfBtn"><i class="fas fa-file-pdf"></i> PDF Export</button>
             <button type="button" class="btn cc-ph-tool" id="ccPhPrintBtn"><i class="fas fa-print"></i> Print</button>

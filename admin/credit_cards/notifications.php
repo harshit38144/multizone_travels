@@ -36,7 +36,7 @@ ob_start();
 <div class="cc-nt-page">
     <div class="cc-nt-head">
         <div class="cc-nt-head-left">
-            <a href="credit_cards/dashboard.php" class="cc-nt-back" title="Back" aria-label="Back"><i class="fas fa-arrow-left"></i></a>
+            <a href="credit_cards/dashboard.php" class="cc-nt-back" title="Back to Dashboard" aria-label="Back to Dashboard" data-mz-tab-title="Dashboard"><i class="fas fa-arrow-left"></i></a>
             <div>
                 <h1 class="cc-nt-title">Notifications</h1>
                 <nav class="cc-nt-crumb" aria-label="Breadcrumb">

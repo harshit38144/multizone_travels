@@ -69,7 +69,7 @@ ob_start();
 <div class="cc-led-page">
     <div class="cc-led-head">
         <div class="cc-led-head-left">
-            <a href="credit_cards/dashboard.php" class="cc-led-back" title="Back" aria-label="Back"><i class="fas fa-arrow-left"></i></a>
+            <a href="credit_cards/dashboard.php" class="cc-led-back" title="Back to Dashboard" aria-label="Back to Dashboard" data-mz-tab-title="Dashboard"><i class="fas fa-arrow-left"></i></a>
             <div>
                 <h1 class="cc-led-title">Card Ledger</h1>
                 <nav class="cc-led-crumb" aria-label="Breadcrumb">

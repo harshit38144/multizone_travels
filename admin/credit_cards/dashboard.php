@@ -12,6 +12,7 @@ if (!isset($_SESSION['role']) || (string) $_SESSION['role'] !== '1') {
 }
 require_once __DIR__ . '/../connection.php';
 require_once __DIR__ . '/includes/credit_card_dashboard_db.php';
+require_once __DIR__ . '/includes/credit_card_nav.php';
 
 ccEnsureCreditCardTables($conn);
 $filters = ccDashboardFiltersFromRequest($_GET);
@@ -28,6 +29,7 @@ if ($filters['fy'] !== '' && !in_array($filters['fy'], $years, true)) {
 $dateFromLabel = $filters['date_from'] !== '' ? ccFormatDateDmy($filters['date_from']) : '';
 $dateToLabel = $filters['date_to'] !== '' ? ccFormatDateDmy($filters['date_to']) : '';
 $isEmbed = isset($_GET['mz_embed']) && (string) $_GET['mz_embed'] === '1';
+$ccNavItems = ccCreditCardNavItems();
 
 function ccDashEmpty($message): string
 {
@@ -51,6 +53,19 @@ ob_start();
             </a>
         </div>
     </div>
+
+    <?php if ($ccNavItems): ?>
+    <nav class="cc-nav-grid" aria-label="Credit Card modules">
+        <?php foreach ($ccNavItems as $item): ?>
+            <a class="cc-nav-card tone-<?= htmlspecialchars($item['tone'], ENT_QUOTES, 'UTF-8') ?>"
+               href="<?= htmlspecialchars($item['href'], ENT_QUOTES, 'UTF-8') ?>"
+               data-mz-tab-title="<?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?>">
+                <span class="cc-nav-icon"><i class="fas <?= htmlspecialchars($item['icon'], ENT_QUOTES, 'UTF-8') ?>"></i></span>
+                <span class="cc-nav-label"><?= htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8') ?></span>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+    <?php endif; ?>
 
     <form class="cc-dash-filters" method="get" action="credit_cards/dashboard.php">
         <?php if ($isEmbed): ?>
@@ -355,6 +370,79 @@ $ccExtraHead = <<<'CSS'
 }
 .cc-dash-actions, .cc-dash-filters { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 .cc-dash-filters { margin-bottom: .9rem; }
+
+.cc-nav-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: .5rem;
+    margin: 0 0 1rem;
+    width: 100%;
+    overflow: visible;
+}
+.cc-nav-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .38rem;
+    min-width: 0;
+    min-height: 84px;
+    padding: .55rem .3rem .5rem;
+    background: #fff;
+    border: 0;
+    border-radius: 12px;
+    color: var(--cc-text);
+    text-decoration: none;
+    box-shadow:
+        0 1px 1px rgba(15,23,42,.04),
+        0 4px 8px rgba(15,23,42,.05),
+        0 10px 18px rgba(15,23,42,.045);
+    transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, color .18s ease;
+}
+.cc-nav-card:hover,
+.cc-nav-card:focus {
+    transform: translateY(-3px);
+    background: #fff;
+    color: var(--cc-text);
+    text-decoration: none;
+    outline: none;
+    box-shadow:
+        0 2px 4px rgba(15,23,42,.06),
+        0 8px 16px rgba(15,23,42,.08),
+        0 16px 28px rgba(225,29,46,.08);
+}
+.cc-nav-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .86rem;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 1px 2px rgba(15,23,42,.06);
+}
+.cc-nav-card.tone-blue .cc-nav-icon { background: #dbeafe; color: #2563eb; }
+.cc-nav-card.tone-indigo .cc-nav-icon { background: #e0e7ff; color: #4f46e5; }
+.cc-nav-card.tone-orange .cc-nav-icon { background: #ffedd5; color: #ea580c; }
+.cc-nav-card.tone-green .cc-nav-icon { background: #dcfce7; color: #16a34a; }
+.cc-nav-card.tone-teal .cc-nav-icon { background: #ccfbf1; color: #0d9488; }
+.cc-nav-card.tone-purple .cc-nav-icon { background: #ede9fe; color: #7c3aed; }
+.cc-nav-card.tone-rose .cc-nav-icon { background: #ffe4e6; color: #e11d48; }
+.cc-nav-card.tone-amber .cc-nav-icon { background: #fef3c7; color: #d97706; }
+.cc-nav-card.tone-sky .cc-nav-icon { background: #e0f2fe; color: #0284c7; }
+.cc-nav-card.tone-red .cc-nav-icon { background: #fee2e2; color: #dc2626; }
+.cc-nav-card.tone-slate .cc-nav-icon { background: #e2e8f0; color: #475569; }
+.cc-nav-label {
+    display: block;
+    width: 100%;
+    font-size: .68rem;
+    font-weight: 650;
+    line-height: 1.2;
+    text-align: center;
+    color: #1e293b;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
 .cc-dash-select select, .cc-dash-date {
     height: 36px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff;
     padding: 0 .75rem; font-size: .82rem; color: #334155;
@@ -529,6 +617,7 @@ $ccExtraHead = <<<'CSS'
     .cc-donut-wrap { grid-template-columns: 1fr; }
 }
 @media (max-width: 767.98px) {
+    .cc-nav-grid { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
     .cc-kpi-grid, .cc-mid-grid, .cc-chart-grid, .cc-widget-grid { grid-template-columns: 1fr; }
     .cc-dash-title { font-size: 1.15rem; }
 }
@@ -571,7 +660,8 @@ $ccExtraFooter = '<script>
         path = path.replace(/([?&])mz_embed=1&?/, "$1").replace(/[?&]$/, "");
         if (!path) return;
         event.preventDefault();
-        window.parent.postMessage({ type: "mz-tabs-open", path: path, title: String(link.textContent || "").replace(/\s+/g, " ").trim() }, "*");
+        var tabTitle = String(link.getAttribute("data-mz-tab-title") || link.getAttribute("title") || link.textContent || "").replace(/\s+/g, " ").trim();
+        window.parent.postMessage({ type: "mz-tabs-open", path: path, title: tabTitle }, "*");
       } catch (err) {}
     });
   }

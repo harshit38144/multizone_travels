@@ -52,9 +52,14 @@ ob_start();
                 </nav>
             </div>
         </div>
-        <a href="credit_cards/payment_history.php" class="btn cc-pay-history-link">
-            <i class="fas fa-history mr-1"></i>Payment History
-        </a>
+        <div class="cc-pay-head-actions">
+            <a href="credit_cards/dashboard.php" class="btn cc-pay-history-link" data-mz-tab-title="Dashboard">
+                <i class="fas fa-tachometer-alt mr-1"></i>Back to Dashboard
+            </a>
+            <a href="credit_cards/payment_history.php" class="btn cc-pay-history-link">
+                <i class="fas fa-history mr-1"></i>Payment History
+            </a>
+        </div>
     </div>
 
     <div class="cc-pay-panel">
@@ -245,6 +250,7 @@ $ccExtraHead = '<link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min
 <style>
 .cc-pay-page { --cc-red:#e11d2e; --cc-border:#e7ebf1; --cc-text:#0f172a; --cc-muted:#64748b; padding:.35rem 0 1.5rem; }
 .cc-pay-head { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-bottom:1rem; }
+.cc-pay-head-actions { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
 .cc-pay-head-left { display:flex; align-items:flex-start; gap:.75rem; min-width:0; }
 .cc-pay-back { width:36px; height:36px; border-radius:8px; border:1px solid #e2e8f0; background:#fff; color:#475569; display:inline-flex; align-items:center; justify-content:center; flex:0 0 36px; margin-top:.15rem; text-decoration:none; box-shadow:0 1px 2px rgba(15,23,42,.04); }
 .cc-pay-back:hover { background:#f8fafc; color:#0f172a; }

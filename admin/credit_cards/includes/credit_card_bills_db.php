@@ -470,6 +470,7 @@ function ccBillCardOptions($conn): array
             'id' => (int) $card['id'],
             'billing_card_id' => $billing ? (int) $billing['id'] : (int) $card['id'],
             'card_name' => (string) $card['card_name'],
+            'holder_name' => (string) ($card['holder_name'] ?? ''),
             'bank_name' => (string) $card['bank_name'],
             'last4' => (string) $card['last4'],
             'card_type' => (string) $card['card_type'],

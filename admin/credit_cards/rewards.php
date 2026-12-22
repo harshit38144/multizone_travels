@@ -77,7 +77,7 @@ ob_start();
 <div class="cc-rw-page">
     <div class="cc-rw-head">
         <div class="cc-rw-head-left">
-            <a href="credit_cards/dashboard.php" class="cc-rw-back" title="Back" aria-label="Back"><i class="fas fa-arrow-left"></i></a>
+            <a href="credit_cards/dashboard.php" class="cc-rw-back" title="Back to Dashboard" aria-label="Back to Dashboard" data-mz-tab-title="Dashboard"><i class="fas fa-arrow-left"></i></a>
             <div>
                 <h1 class="cc-rw-title">Rewards</h1>
                 <nav class="cc-rw-crumb" aria-label="Breadcrumb">

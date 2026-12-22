@@ -30,7 +30,7 @@ ob_start();
 <div class="cc-rp-page">
     <div class="cc-rp-head">
         <div class="cc-rp-head-left">
-            <a href="credit_cards/dashboard.php" class="cc-rp-back" title="Back" aria-label="Back"><i class="fas fa-arrow-left"></i></a>
+            <a href="credit_cards/dashboard.php" class="cc-rp-back" title="Back to Dashboard" aria-label="Back to Dashboard" data-mz-tab-title="Dashboard"><i class="fas fa-arrow-left"></i></a>
             <div>
                 <h1 class="cc-rp-title">Reports</h1>
                 <nav class="cc-rp-crumb" aria-label="Breadcrumb">

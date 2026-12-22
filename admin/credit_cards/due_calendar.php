@@ -25,7 +25,7 @@ ob_start();
 <div class="cc-cal-page">
     <div class="cc-cal-head">
         <div class="cc-cal-head-left">
-            <a href="credit_cards/dashboard.php" class="cc-cal-back" title="Back" aria-label="Back"><i class="fas fa-arrow-left"></i></a>
+            <a href="credit_cards/dashboard.php" class="cc-cal-back" title="Back to Dashboard" aria-label="Back to Dashboard" data-mz-tab-title="Dashboard"><i class="fas fa-arrow-left"></i></a>
             <div>
                 <h1 class="cc-cal-title">Due Calendar</h1>
                 <nav class="cc-cal-crumb" aria-label="Breadcrumb">

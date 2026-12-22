@@ -620,6 +620,8 @@
   function pathsMatchSidebar (activePath, linkPath) {
     if (!activePath || !linkPath) return false
     if (linkPath === activePath) return true
+    // Credit Card module pages all live under one sidebar item that opens the dashboard.
+    if (linkPath === 'credit_cards/dashboard.php' && /^credit_cards\//.test(activePath)) return true
     // Allow query/hash variants and nested paths, but require a boundary so
     // e.g. crm/bookings.php does not match unrelated crm/* pages.
     return activePath.indexOf(linkPath + '/') === 0 || activePath.indexOf(linkPath + '?') === 0

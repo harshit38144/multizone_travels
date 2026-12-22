@@ -29,6 +29,7 @@ if (!isset($_SESSION['role']) || (string) $_SESSION['role'] !== '1') {
 require_once __DIR__ . '/../../connection.php';
 require_once __DIR__ . '/../includes/credit_card_bills_db.php';
 require_once __DIR__ . '/../includes/credit_card_notifications_db.php';
+require_once __DIR__ . '/../includes/credit_card_bill_ocr.php';
 
 if (!isset($conn) || !($conn instanceof mysqli)) {
     ccBillJson(false, 'Database connection is unavailable.');
@@ -179,6 +180,15 @@ if ($action === 'save') {
     if (empty($upload['ok'])) {
         ccBillJson(false, $upload['message'] ?? 'The statement file is invalid.');
     }
+    $extractToken = trim((string) ($_POST['extract_token'] ?? ''));
+    $attachExtracted = !empty($_POST['attach_extracted_pdf']);
+    $extractedPdf = null;
+    if (!empty($upload['skipped']) && $attachExtracted && $extractToken !== '') {
+        $extractedPdf = ccBillOcrPeekPdf($extractToken);
+        if (!$extractedPdf) {
+            ccBillJson(false, 'The extracted PDF is no longer available. Upload the statement again if you want to attach it.');
+        }
+    }
 
     $orgId = ccCurrentOrgId();
     $userId = ccCurrentUserId();
@@ -221,8 +231,10 @@ if ($action === 'save') {
         }
         $stmt->close();
 
-        if (empty($upload['skipped'])) {
-            $stored = ccStoreStatementFile($id, $upload);
+        if (empty($upload['skipped']) || $extractedPdf) {
+            $stored = empty($upload['skipped'])
+                ? ccStoreStatementFile($id, $upload)
+                : ccStoreExtractedStatementFile($id, $extractedPdf);
             if (empty($stored['ok'])) {
                 ccBillJson(false, $stored['message'] ?? 'The statement file could not be saved.');
             }
@@ -234,6 +246,9 @@ if ($action === 'save') {
             }
             if (!empty($row['statement_file']) && $row['statement_file'] !== $stored['file']) {
                 ccDeleteStatementFile($row['statement_file']);
+            }
+            if ($extractedPdf) {
+                ccBillOcrDiscardToken($extractToken);
             }
         }
 
@@ -285,8 +300,10 @@ if ($action === 'save') {
     $newId = (int) $stmt->insert_id;
     $stmt->close();
 
-    if (empty($upload['skipped'])) {
-        $stored = ccStoreStatementFile($newId, $upload);
+    if (empty($upload['skipped']) || $extractedPdf) {
+        $stored = empty($upload['skipped'])
+            ? ccStoreStatementFile($newId, $upload)
+            : ccStoreExtractedStatementFile($newId, $extractedPdf);
         if (empty($stored['ok'])) {
             $cleanup = $conn->prepare('DELETE FROM credit_card_bills WHERE id = ? AND org_id = ? LIMIT 1');
             if ($cleanup) {
@@ -301,6 +318,9 @@ if ($action === 'save') {
             $fileStmt->bind_param('ssii', $stored['file'], $stored['original_name'], $newId, $orgId);
             $fileStmt->execute();
             $fileStmt->close();
+        }
+        if ($extractedPdf) {
+            ccBillOcrDiscardToken($extractToken);
         }
     }
 
