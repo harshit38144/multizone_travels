@@ -245,10 +245,22 @@ function lcUploadProfilePhoto($field, $existing = '')
 function lcNullableDate($value)
 {
     $value = trim((string) $value);
-    if ($value === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+    if ($value === '') {
         return null;
     }
-    return $value;
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m)) {
+        return checkdate((int) $m[2], (int) $m[3], (int) $m[1]) ? $value : null;
+    }
+    if (preg_match('/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/', $value, $m)) {
+        $day = (int) $m[1];
+        $month = (int) $m[2];
+        $year = (int) $m[3];
+        if (!checkdate($month, $day, $year)) {
+            return null;
+        }
+        return sprintf('%04d-%02d-%02d', $year, $month, $day);
+    }
+    return null;
 }
 
 function lcSplitName($fullName)

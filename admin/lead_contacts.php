@@ -553,147 +553,226 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
             #lcFamilyModal .lc-tour-summary { grid-template-columns:1fr; }
         }
 
-        /* Add / Edit Contact modal (supplier-style) */
+        /* Add / Edit Contact modal */
         #lcProfileModal .lc-profile-dialog {
-            max-width: 920px; width: calc(100% - 1.5rem); margin: 1rem auto;
+            max-width: 760px; width: calc(100% - 1.5rem); margin: 1rem auto;
         }
         #lcProfileModal .lc-profile-content {
-            border: 0; border-radius: 4px; overflow: hidden;
-            box-shadow: 0 18px 50px rgba(15,23,42,.22);
+            border: 0; border-radius: 18px; overflow: hidden;
+            box-shadow: 0 22px 60px rgba(15,23,42,.28);
             max-height: calc(100vh - 2rem); display: flex; flex-direction: column;
+            font-family: inherit;
         }
         #lcProfileModal #lcProfileForm {
             min-height: 0; display: flex; flex: 1 1 auto; flex-direction: column;
         }
         #lcProfileModal .lc-profile-header {
-            display: flex; align-items: center; justify-content: space-between;
-            padding: 1.1rem 1.35rem .95rem; background: #fff; border-bottom: 1px solid #e5e7eb;
+            display: flex; align-items: center; justify-content: space-between; gap: .85rem;
+            padding: .95rem 1.15rem .85rem;
+            background: linear-gradient(90deg, #c4122a 0%, #e31b32 48%, #f03a45 100%);
+            border-bottom: 0; color: #fff;
+        }
+        #lcProfileModal .lc-profile-head-main {
+            display: flex; align-items: center; gap: .75rem; min-width: 0;
+        }
+        #lcProfileModal .lc-profile-head-icon {
+            width: 42px; height: 42px; border-radius: 10px; flex: 0 0 42px;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: rgba(255,255,255,.16); color: #fff; font-size: 1.05rem;
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,.12);
         }
         #lcProfileModal .lc-profile-header .modal-title {
-            color: #64748b; font-size: 1.15rem; font-weight: 600; letter-spacing: .01em;
+            color: #fff; font-size: 1.2rem; font-weight: 700; letter-spacing: .01em; line-height: 1.2;
         }
+        #lcProfileModal .lc-profile-head-sub {
+            margin: .15rem 0 0; color: rgba(255,255,255,.86); font-size: .74rem; font-weight: 500;
+        }
+        #lcProfileModal .lc-profile-head-actions {
+            display: flex; align-items: center; gap: .65rem; flex: 0 0 auto;
+        }
+        #lcProfileModal .lc-ai-launch {
+            display: inline-flex; flex-direction: column; align-items: flex-end; gap: .2rem;
+            border: 0; background: transparent; padding: 0; cursor: pointer;
+            outline: none; box-shadow: none;
+        }
+        #lcProfileModal .lc-ai-launch:focus,
+        #lcProfileModal .lc-ai-launch:focus-visible,
+        #lcProfileModal .lc-ai-launch:active {
+            outline: none; box-shadow: none; border: 0;
+        }
+        #lcProfileModal .lc-ai-launch-btn {
+            display: inline-flex; align-items: center; gap: .4rem;
+            background: #fff; color: #1f2937; border-radius: 999px;
+            padding: .38rem .7rem .38rem .55rem; font-size: .78rem; font-weight: 700;
+            box-shadow: 0 6px 16px rgba(127, 16, 32, .18); line-height: 1;
+        }
+        #lcProfileModal .lc-ai-launch-btn svg { width: 14px; height: 14px; color: #7c3aed; }
+        #lcProfileModal .lc-ai-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 22px; height: 16px; padding: 0 .28rem; border-radius: 999px;
+            background: #7c3aed; color: #fff; font-size: .62rem; font-weight: 800; letter-spacing: .04em;
+        }
+        #lcProfileModal .lc-ai-launch-hint {
+            color: rgba(255,255,255,.88); font-size: .64rem; font-weight: 500; white-space: nowrap;
+        }
+        #lcProfileModal .lc-ai-launch.is-busy { cursor: wait; }
+        #lcProfileModal .lc-ai-launch-hint.is-error { color: #fff; font-weight: 700; }
         #lcProfileModal .lc-profile-header .close {
-            padding: 0; margin: 0; font-size: 1.55rem; font-weight: 400;
-            color: #94a3b8; opacity: 1; text-shadow: none; line-height: 1;
+            padding: 0; margin: 0; width: 28px; height: 28px;
+            font-size: 1.45rem; font-weight: 400; color: #fff; opacity: .95;
+            text-shadow: none; line-height: 1;
         }
-        #lcProfileModal .lc-profile-header .close:hover { color: #64748b; }
+        #lcProfileModal .lc-profile-header .close:hover { color: #fff; opacity: 1; }
         #lcProfileModal .lc-profile-body {
             min-height: 0; flex: 1 1 auto; overflow-y: auto;
-            padding: 1.15rem 1.35rem 1rem; background: #fff;
+            padding: 1.05rem 1.2rem .4rem; background: #fff;
         }
-        #lcProfileModal .lc-profile-body label {
-            display: block; margin: 0 0 .35rem; color: #94a3b8;
-            font-size: .82rem; font-weight: 500;
+        #lcProfileModal .lc-field label,
+        #lcProfileModal .lc-profile-photo-label {
+            display: block; margin: 0 0 .38rem; color: #1e3a5f;
+            font-size: .84rem; font-weight: 700;
         }
+        #lcProfileModal .lc-req { color: #e11d2e; }
+        #lcProfileModal .lc-field-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: .85rem 1rem;
+        }
+        #lcProfileModal .lc-input-wrap { position: relative; }
         #lcProfileModal .lc-profile-body .form-control {
-            height: 40px; border: 1px solid #e2e8f0; border-radius: 4px;
-            color: #0f172a; font-size: .9rem; box-shadow: none; background: #fff;
+            height: 42px; border: 1px solid #e5e7eb; border-radius: 10px;
+            color: #0f172a; font-size: .9rem; line-height: 1.25; box-shadow: none; background: #fff;
+            padding: .45rem .8rem;
         }
+        #lcProfileModal .lc-profile-body .lc-input-icon > .form-control {
+            padding-top: 0 !important;
+            padding-bottom: 0 !important;
+            padding-left: 2.4rem !important;
+            padding-right: .8rem !important;
+        }
+        #lcProfileModal .lc-input-icon > i {
+            position: absolute; left: .85rem; top: 50%;
+            width: 1rem; height: 1rem; margin: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+            transform: translateY(-50%);
+            color: #94a3b8; font-size: .82rem; line-height: 1;
+            pointer-events: none; z-index: 2;
+        }
+        #lcProfileModal .lc-input-icon > i.lc-dob-icon {
+            pointer-events: auto; cursor: pointer;
+        }
+        #lcProfileModal .lc-profile-body select.form-control {
+            appearance: none; -webkit-appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%2394a3b8' d='M1.4.6 6 5.2 10.6.6 12 2 6 8 0 2z'/%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: right .85rem center; padding-right: 2rem;
+        }
+        #lcProfileModal .lc-profile-body .form-control::placeholder { color: #b0b7c3; }
         #lcProfileModal .lc-profile-body .form-control:focus {
-            border-color: #94a3b8; box-shadow: none;
+            border-color: #f0a3ab; box-shadow: 0 0 0 3px rgba(227, 27, 50, .12);
         }
-        #lcProfileModal .lc-profile-body .form-group { margin-bottom: .95rem; }
         #lcProfileModal .lc-profile-photo-row {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            margin-bottom: 1.15rem;
-            padding: .85rem 1rem;
-            border: 1px dashed #cbd5e1;
-            border-radius: 12px;
-            background: #f8fafc;
+            display: flex; align-items: center; gap: .9rem;
+            margin-bottom: 1.05rem; padding: .75rem .9rem;
+            border: 1px solid #eef2f6; border-radius: 14px; background: #f7f8fa;
         }
         #lcProfileModal .lc-profile-photo-preview {
-            width: 72px;
-            height: 72px;
-            border-radius: 50%;
-            overflow: hidden;
-            flex: 0 0 72px;
-            background: #e2e8f0;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border: 2px solid #fff;
-            box-shadow: 0 1px 4px rgba(15, 23, 42, .12);
+            width: 58px; height: 58px; border-radius: 50%; overflow: hidden; flex: 0 0 58px;
+            background: #e8edf3; display: flex; align-items: center; justify-content: center;
+            border: 2px solid #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, .1);
         }
         #lcProfileModal .lc-profile-photo-preview img.lc-profile-photo-img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            display: block;
+            width: 100%; height: 100%; object-fit: cover; display: block;
         }
-        #lcProfileModal .lc-profile-photo-placeholder {
-            color: #94a3b8;
-            font-size: 1.55rem;
-        }
+        #lcProfileModal .lc-profile-photo-placeholder { color: #94a3b8; font-size: 1.35rem; }
         #lcProfileModal .lc-profile-photo-meta { min-width: 0; flex: 1 1 auto; }
+        #lcProfileModal .lc-profile-photo-label { margin-bottom: .15rem; }
+        #lcProfileModal .lc-profile-photo-help {
+            margin: 0; color: #94a3b8; font-size: .74rem; font-weight: 500;
+        }
         #lcProfileModal .lc-profile-photo-actions {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: .35rem;
+            display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem;
         }
         #lcProfileModal .lc-profile-photo-btn {
-            cursor: pointer;
-            border-radius: 8px;
-            font-weight: 600;
+            display: inline-flex; align-items: center; gap: .4rem; cursor: pointer;
+            height: 36px; padding: 0 .85rem; border: 1px solid #e5e7eb; border-radius: 10px;
+            background: #fff; color: #334155; font-size: .82rem; font-weight: 600;
         }
-        #lcProfileModal .lc-profile-body .form-control-file {
-            font-size: .82rem; color: #64748b;
+        #lcProfileModal .lc-profile-photo-btn:hover { background: #fff; border-color: #d1d5db; }
+        #lcProfileModal .lc-profile-photo-clear {
+            border: 0; background: transparent; color: #e11d2e; font-size: .78rem; font-weight: 600; padding: 0 .2rem;
         }
-        #lcProfileModal .lc-contact-row {
-            margin: 0 0 .15rem;
+        #lcProfileModal .lc-mobile-row {
+            display: flex; align-items: center; gap: .45rem;
         }
-        #lcProfileModal .lc-contact-action-wrap {
-            display: flex; flex-direction: column;
-        }
-        #lcProfileModal .lc-contact-action-label { height: 1.15rem; }
+        #lcProfileModal .lc-mobile-row + .lc-mobile-row { margin-top: .45rem; }
+        #lcProfileModal .lc-mobile-row .lc-input-wrap { flex: 1 1 auto; min-width: 0; }
         #lcProfileModal .lc-btn-contact-action {
-            width: 40px; height: 40px; padding: 0; display: inline-flex;
-            align-items: center; justify-content: center;
-            border: 1px solid #cbd5e1; border-radius: 4px;
-            background: #fff; color: #0f172a; font-size: .95rem;
+            width: 42px; height: 42px; padding: 0; flex: 0 0 42px;
+            display: inline-flex; align-items: center; justify-content: center;
+            border: 0; border-radius: 10px; background: #e11d2e; color: #fff; font-size: .95rem;
         }
-        #lcProfileModal .lc-btn-contact-action:hover {
-            background: #f8fafc; color: #0f172a;
-        }
-        #lcProfileModal .lc-btn-contact-action.is-remove {
-            background: #e11d48; border-color: #e11d48; color: #fff;
-        }
-        #lcProfileModal .lc-btn-contact-action.is-remove:hover {
-            background: #be123c; border-color: #be123c; color: #fff;
-        }
+        #lcProfileModal .lc-btn-contact-action:hover { background: #c4122a; color: #fff; }
+        #lcProfileModal .lc-btn-contact-action.is-remove { background: #9f1239; }
         #lcProfileModal .lc-city-wrap { position: relative; }
-        #lcProfileModal .lc-city-dropdown {
-            position: absolute; z-index: 1060; left: 0; right: 0; top: 100%;
-            background: #fff; border: 1px solid #e2e8f0; border-radius: 4px;
-            max-height: 190px; overflow-y: auto; display: none;
-            box-shadow: 0 10px 25px rgba(15,23,42,.12);
+        #lcCitySearchDropdown.lc-city-dropdown {
+            position: fixed; z-index: 3000; left: 0; top: 0;
+            background: #fff; border: 1px solid #e5e7eb; border-radius: 10px;
+            max-height: 220px; overflow-y: auto; display: none;
+            box-shadow: 0 12px 28px rgba(15,23,42,.16);
         }
-        #lcProfileModal .lc-city-dropdown .item {
-            padding: .45rem .65rem; cursor: pointer; font-size: .875rem; color: #334155;
+        #lcCitySearchDropdown.lc-city-dropdown .item {
+            padding: .55rem .8rem; cursor: pointer; font-size: .86rem; color: #334155;
+            line-height: 1.35;
         }
-        #lcProfileModal .lc-city-dropdown .item:hover { background: #f1f5f9; }
+        #lcCitySearchDropdown.lc-city-dropdown .item:hover,
+        #lcCitySearchDropdown.lc-city-dropdown .item.is-active { background: #f8fafc; }
+        .ui-datepicker.lc-dob-datepicker {
+            position: fixed !important;
+            z-index: 3000 !important; width: 17.2em; padding: .45rem;
+            border: 1px solid #e5e7eb; border-radius: 12px;
+            box-shadow: 0 12px 28px rgba(15,23,42,.16); background: #fff;
+            font-size: .84rem;
+        }
+        .ui-datepicker.lc-dob-datepicker .ui-datepicker-header {
+            background: #fff; border: 0; color: #1e3a5f; font-weight: 700;
+        }
+        .ui-datepicker.lc-dob-datepicker .ui-datepicker-title select {
+            margin: 0 .15rem; border: 1px solid #e5e7eb; border-radius: 6px;
+            height: 26px; font-size: .78rem;
+        }
+        .ui-datepicker.lc-dob-datepicker td a,
+        .ui-datepicker.lc-dob-datepicker td span {
+            text-align: center; border-radius: 6px; border: 0;
+        }
+        .ui-datepicker.lc-dob-datepicker .ui-state-active,
+        .ui-datepicker.lc-dob-datepicker .ui-state-highlight {
+            background: #e11d2e; color: #fff;
+        }
+        .ui-datepicker.lc-dob-datepicker .ui-datepicker-buttonpane button {
+            border: 0; background: #f8fafc; border-radius: 6px; font-weight: 600;
+        }
         #lcProfileModal .lc-profile-footer {
-            display: flex; justify-content: flex-start; align-items: center; gap: .55rem;
-            padding: .95rem 1.35rem 1.15rem; border-top: 1px solid #e5e7eb;
-            background: #fff;
+            display: flex; justify-content: flex-end; align-items: center; gap: .55rem;
+            padding: .9rem 1.2rem 1.1rem; border-top: 1px solid #eef2f6; background: #fff;
         }
         #lcProfileModal .lc-btn-save {
-            min-width: 88px; height: 38px; padding: 0 1.1rem; border: 0; border-radius: 4px;
-            background: #1abc9c; color: #fff; font-weight: 600; font-size: .92rem;
+            min-width: 132px; height: 40px; padding: 0 1rem; border: 0; border-radius: 10px;
+            background: #d3122b; color: #fff; font-weight: 700; font-size: .9rem;
+            display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
         }
-        #lcProfileModal .lc-btn-save:hover { background: #16a085; color: #fff; }
+        #lcProfileModal .lc-btn-save:hover { background: #b91024; color: #fff; }
         #lcProfileModal .lc-btn-save:disabled { opacity: .7; }
         #lcProfileModal .lc-btn-cancel {
-            min-width: 88px; height: 38px; padding: 0 1.1rem; border-radius: 4px;
-            background: #fff; border: 1px solid #cbd5e1; color: #334155; font-weight: 500; font-size: .92rem;
+            min-width: 92px; height: 40px; padding: 0 1rem; border-radius: 10px;
+            background: #fff; border: 1px solid #e5e7eb; color: #334155; font-weight: 600; font-size: .9rem;
         }
         #lcProfileModal .lc-btn-cancel:hover { background: #f8fafc; }
         @media (max-width: 767.98px) {
             #lcProfileModal .lc-profile-dialog { width: calc(100% - 1rem); margin: .5rem auto; }
-            #lcProfileModal .lc-contact-action-wrap { align-items: flex-start; }
-            #lcProfileModal .lc-btn-contact-action { margin-top: 0; }
+            #lcProfileModal .lc-profile-header { align-items: flex-start; flex-wrap: wrap; }
+            #lcProfileModal .lc-profile-head-actions { width: 100%; justify-content: flex-end; }
+            #lcProfileModal .lc-ai-launch-hint { white-space: normal; text-align: right; }
+            #lcProfileModal .lc-field-grid { grid-template-columns: 1fr; }
+            #lcProfileModal .lc-profile-photo-row { flex-wrap: wrap; }
+            #lcProfileModal .lc-profile-photo-actions { width: 100%; justify-content: flex-start; }
         }
 
         /* Attachments modal */
@@ -1040,17 +1119,33 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
                         <input type="hidden" name="contact_source" id="lcProfileSource" value="lead">
                         <input type="hidden" name="ref_id" id="lcProfileRefId" value="">
                         <div class="modal-header lc-profile-header">
-                            <h5 class="modal-title mb-0" id="lcProfileModalTitle">Add Contact</h5>
-                            <span class="sr-only" id="lcProfileLeadName"></span>
-                            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                            <div class="lc-profile-head-main">
+                                <span class="lc-profile-head-icon" aria-hidden="true"><i class="fas fa-user-plus"></i></span>
+                                <div>
+                                    <h5 class="modal-title mb-0" id="lcProfileModalTitle">Add Contact</h5>
+                                    <p class="lc-profile-head-sub mb-0">Upload a business card or paste a screenshot</p>
+                                    <span class="sr-only" id="lcProfileLeadName"></span>
+                                </div>
+                            </div>
+                            <div class="lc-profile-head-actions">
+                                <button type="button" class="lc-ai-launch" id="lcAiLaunchBtn" aria-controls="lcAiFileInput" aria-label="Upload and auto fill">
+                                    <span class="lc-ai-launch-btn">
+                                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2 13.4 8l5.8 1.4L13.4 10.8 12 16.6 10.6 10.8 4.8 9.4 10.6 8 12 2.2zm7.2 10.3.7 2.7 2.7.7-2.7.7-.7 2.7-.7-2.7-2.7-.7 2.7-.7.7-2.7zM5.4 14.6l.6 2.2 2.2.6-2.2.6-.6 2.2-.6-2.2-2.2-.6 2.2-.6.6-2.2z"/></svg>
+                                        <span>Upload &amp; Auto Fill</span>
+                                        <span class="lc-ai-badge">AI</span>
+                                    </span>
+                                    <span class="lc-ai-launch-hint" aria-live="polite">Upload a business card or paste a screenshot</span>
+                                </button>
+                                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                            </div>
                         </div>
                         <div class="modal-body lc-profile-body">
                             <?php lcRenderPersonFields('profile'); ?>
                             <p class="small text-danger d-none mb-0 mt-2" id="lcProfileErr"></p>
                         </div>
                         <div class="modal-footer lc-profile-footer">
-                            <button type="submit" class="btn lc-btn-save" id="lcProfileSaveBtn">Save</button>
                             <button type="button" class="btn lc-btn-cancel" data-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn lc-btn-save" id="lcProfileSaveBtn"><i class="fas fa-check" aria-hidden="true"></i> <span id="lcProfileSaveLabel">Save Contact</span></button>
                         </div>
                     </form>
                 </div>
@@ -1191,7 +1286,7 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         <?php include 'includes/footer-links.php'; ?>
         <link rel="stylesheet" href="crm/assets/quotation_confirm_tour_page.css?v=2">
         <script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
-        <script src="assets/lead_contacts.js?v=29"></script>
+        <script src="assets/lead_contacts.js?v=35"></script>
     </div>
 </body>
 </html>

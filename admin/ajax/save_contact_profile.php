@@ -22,6 +22,19 @@ try {
     if ($fields['first_name'] === '') {
         lcJson(false, 'Name is required.');
     }
+    if ($fields['email'] === '' || !filter_var($fields['email'], FILTER_VALIDATE_EMAIL)) {
+        lcJson(false, 'A valid email is required.');
+    }
+    $dobPosted = trim((string) ($_POST['date_of_birth'] ?? ''));
+    if ($dobPosted !== '' && ($fields['date_of_birth'] === null || $fields['date_of_birth'] === '')) {
+        lcJson(false, 'Enter date of birth as DD/MM/YYYY.');
+    }
+    if (!empty($fields['date_of_birth']) && $fields['date_of_birth'] > date('Y-m-d')) {
+        lcJson(false, 'Date of birth cannot be a future date.');
+    }
+    if (!empty($fields['date_of_birth']) && $fields['date_of_birth'] < '1900-01-01') {
+        lcJson(false, 'Enter a valid date of birth.');
+    }
 
     $title = (string) ($fields['title'] ?? '');
     $firstName = (string) ($fields['first_name'] ?? '');

@@ -368,58 +368,186 @@
 
         $form.find('[name=title]').val(data.title || '');
         $form.find('[name=name]').val(name);
-        $form.find('[name=website]').val(data.website || '');
+        $('#lcPersonEmailInput').val(email);
         $form.find('[name=email]').val(email);
-        $form.find('[name=date_of_birth]').val(data.date_of_birth && data.date_of_birth !== '0000-00-00' ? data.date_of_birth : '');
+        setDobFields(data.date_of_birth && data.date_of_birth !== '0000-00-00' ? data.date_of_birth : '');
         $form.find('[name=gender]').val(data.gender || '');
         $form.find('[name=address]').val(data.address_line1 || '');
         $form.find('[name=city]').val(data.city || '');
         $form.find('#lcPersonMobile').val(mobileRaw);
 
-        resetContactRows(mobiles.map(function (m, idx) {
-            return {
-                name: idx === 0 ? name : '',
-                email: idx === 0 ? email : '',
-                mobile: m
-            };
+        resetContactRows(mobiles.map(function (m) {
+            return { mobile: m };
         }));
 
-        $form.find('input[type=file]').val('');
+        $form.find('#lcProfilePhotoInput').val('');
         $('#lcClearProfilePhoto').val('');
         setProfilePhotoPreview(data.profile_photo || '');
-        setPreview($form, 'pan', data.photo);
-        setPreview($form, 'aadhar', data.id_proof_front);
-        setPreview($form, 'other', data.id_proof_back);
+        resetAiUploadState();
+    }
+
+    function pad2(n) {
+        return ('0' + n).slice(-2);
+    }
+
+    function todayIso() {
+        var now = new Date();
+        return now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+    }
+
+    function isoToDisplayDob(value) {
+        var iso = displayDobToIso(value);
+        if (!iso) {
+            return '';
+        }
+        var parts = iso.split('-');
+        return parts[2] + '/' + parts[1] + '/' + parts[0];
+    }
+
+    function displayDobToIso(value) {
+        var s = String(value || '').trim();
+        if (!s || s === '0000-00-00') {
+            return '';
+        }
+        var iso = '';
+        var isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (isoMatch) {
+            iso = isoMatch[1] + '-' + isoMatch[2] + '-' + isoMatch[3];
+        } else {
+            var dmy = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+            if (!dmy) {
+                return '';
+            }
+            iso = dmy[3] + '-' + pad2(parseInt(dmy[2], 10)) + '-' + pad2(parseInt(dmy[1], 10));
+        }
+        var bits = iso.split('-');
+        var year = parseInt(bits[0], 10);
+        var month = parseInt(bits[1], 10);
+        var day = parseInt(bits[2], 10);
+        var dt = new Date(year, month - 1, day);
+        if (year < 1900 || dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+            return '';
+        }
+        if (iso > todayIso()) {
+            return '';
+        }
+        return iso;
+    }
+
+    function formatDobTyping(value) {
+        var digits = String(value || '').replace(/\D/g, '').slice(0, 8);
+        if (digits.length <= 2) {
+            return digits;
+        }
+        if (digits.length <= 4) {
+            return digits.slice(0, 2) + '/' + digits.slice(2);
+        }
+        return digits.slice(0, 2) + '/' + digits.slice(2, 4) + '/' + digits.slice(4);
+    }
+
+    function setDobFields(value) {
+        var iso = displayDobToIso(value);
+        $('#lcPersonDob').val(iso);
+        $('#lcPersonDobDisplay').val(iso ? isoToDisplayDob(iso) : '');
+        var $display = $('#lcPersonDobDisplay');
+        if ($display.hasClass('hasDatepicker')) {
+            try {
+                $display.datepicker('setDate', iso ? isoToDisplayDob(iso) : null);
+            } catch (err) {}
+        }
+    }
+
+    function initDobPicker() {
+        var $display = $('#lcPersonDobDisplay');
+        if (!$display.length || !$.fn.datepicker) {
+            return;
+        }
+        if ($display.hasClass('hasDatepicker')) {
+            try { $display.datepicker('destroy'); } catch (err) {}
+        }
+        $display.datepicker({
+            dateFormat: 'dd/mm/yy',
+            changeMonth: true,
+            changeYear: true,
+            yearRange: '1900:c',
+            maxDate: 0,
+            minDate: new Date(1900, 0, 1),
+            constrainInput: false,
+            showButtonPanel: true,
+            closeText: 'Done',
+            beforeShow: function (input, inst) {
+                inst.dpDiv.addClass('lc-dob-datepicker');
+                window.setTimeout(positionDobPicker, 0);
+            },
+            onSelect: function (dateText) {
+                setDobFields(dateText);
+            },
+            onClose: function () {
+                $('#ui-datepicker-div').removeClass('lc-dob-datepicker').css({
+                    position: '',
+                    top: '',
+                    left: '',
+                    zIndex: ''
+                });
+            }
+        });
+    }
+
+    function positionDobPicker() {
+        var input = document.getElementById('lcPersonDobDisplay');
+        var dp = document.getElementById('ui-datepicker-div');
+        if (!input || !dp || !dp.classList.contains('lc-dob-datepicker') || dp.style.display === 'none') {
+            return;
+        }
+        var body = document.querySelector('#lcProfileModal .lc-profile-body');
+        var rect = input.getBoundingClientRect();
+        if (body) {
+            var bodyRect = body.getBoundingClientRect();
+            if (rect.bottom < bodyRect.top || rect.top > bodyRect.bottom) {
+                try { $(input).datepicker('hide'); } catch (err) {}
+                return;
+            }
+        }
+        var gap = 4;
+        var dpHeight = dp.offsetHeight || 280;
+        var dpWidth = dp.offsetWidth || 260;
+        var footer = document.querySelector('#lcProfileModal .lc-profile-footer');
+        var lowerBound = window.innerHeight - 8;
+        if (footer) {
+            lowerBound = Math.min(lowerBound, footer.getBoundingClientRect().top);
+        }
+        var top = rect.bottom + gap;
+        if (lowerBound - rect.bottom < dpHeight && rect.top - dpHeight > 8) {
+            top = rect.top - dpHeight - gap;
+        }
+        var left = rect.left;
+        if (left + dpWidth > window.innerWidth - 8) {
+            left = Math.max(8, window.innerWidth - dpWidth - 8);
+        }
+        dp.style.position = 'fixed';
+        dp.style.top = Math.round(top) + 'px';
+        dp.style.left = Math.round(left) + 'px';
+        dp.style.zIndex = '3000';
     }
 
     function contactRowHtml(row, isFirst) {
         row = row || {};
         var actionClass = isFirst ? 'js-lc-contact-add' : 'js-lc-contact-remove is-remove';
         var actionIcon = isFirst ? 'fa-plus' : 'fa-minus';
-        var actionTitle = isFirst ? 'Add contact' : 'Remove contact';
+        var actionTitle = isFirst ? 'Add mobile number' : 'Remove mobile number';
         return '' +
-            '<div class="form-row lc-contact-row align-items-end">' +
-            '<div class="form-group col-md-4">' +
-            (isFirst ? '<label>Contact Name</label>' : '<label class="lc-contact-action-label">&nbsp;</label>') +
-            '<input type="text" class="form-control js-lc-c-name" placeholder="Contact name" value="' + esc(row.name || '') + '" autocomplete="off">' +
+            '<div class="lc-mobile-row lc-contact-row">' +
+            '<div class="lc-input-wrap lc-input-icon">' +
+            '<i class="fas fa-phone" aria-hidden="true"></i>' +
+            '<input type="text" class="form-control js-lc-c-mobile" placeholder="Enter mobile number" value="' + esc(row.mobile || '') + '" autocomplete="tel">' +
             '</div>' +
-            '<div class="form-group col-md-4">' +
-            (isFirst ? '<label>Email <span class="text-danger">*</span></label>' : '<label class="lc-contact-action-label">&nbsp;</label>') +
-            '<input type="email" class="form-control js-lc-c-email" placeholder="Email" value="' + esc(row.email || '') + '" autocomplete="off">' +
-            '</div>' +
-            '<div class="form-group col-md-3">' +
-            (isFirst ? '<label>Mobile No</label>' : '<label class="lc-contact-action-label">&nbsp;</label>') +
-            '<input type="text" class="form-control js-lc-c-mobile" placeholder="Mobile number" value="' + esc(row.mobile || '') + '" autocomplete="tel">' +
-            '</div>' +
-            '<div class="form-group col-md-1 lc-contact-action-wrap">' +
-            '<label class="lc-contact-action-label">&nbsp;</label>' +
             '<button type="button" class="btn lc-btn-contact-action ' + actionClass + '" title="' + actionTitle + '">' +
             '<i class="fas ' + actionIcon + '"></i></button>' +
-            '</div></div>';
+            '</div>';
     }
 
     function resetContactRows(rows) {
-        rows = rows && rows.length ? rows : [{ name: '', email: '', mobile: '' }];
+        rows = rows && rows.length ? rows : [{ mobile: '' }];
         var html = '';
         rows.forEach(function (row, idx) {
             html += contactRowHtml(row, idx === 0);
@@ -428,56 +556,361 @@
     }
 
     function syncContactRowFields() {
-        var $rows = $('#lcContactRows .lc-contact-row');
-        var $first = $rows.first();
-        var topName = $.trim($('#lcProfileForm [name=name]').val() || '');
-        var rowName = $.trim($first.find('.js-lc-c-name').val() || '');
-        var rowEmail = $.trim($first.find('.js-lc-c-email').val() || '');
-
-        if (!rowEmail) {
-            $rows.each(function () {
-                if (!rowEmail) {
-                    rowEmail = $.trim($(this).find('.js-lc-c-email').val() || '');
-                }
-            });
-        }
-
-        if (!rowName && topName) {
-            $first.find('.js-lc-c-name').val(topName);
-        }
-
+        var rowEmail = $.trim($('#lcPersonEmailInput').val() || '');
         $('#lcPersonEmail').val(rowEmail);
 
         var mobiles = [];
-        $rows.each(function () {
-            var m = $.trim($(this).find('.js-lc-c-mobile').val() || '');
+        $('#lcContactRows .js-lc-c-mobile').each(function () {
+            var m = $.trim($(this).val() || '');
             if (m) {
                 mobiles.push(m);
             }
         });
         $('#lcPersonMobile').val(mobiles.join(' / '));
+
+        var displayDob = $.trim($('#lcPersonDobDisplay').val() || '');
+        $('#lcPersonDob').val(displayDob ? displayDobToIso(displayDob) : '');
+    }
+
+    function dobValidationMessage(value) {
+        var s = $.trim(value || '');
+        if (!s) {
+            return '';
+        }
+        var isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        var dmy = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+        if (!isoMatch && !dmy) {
+            return 'Enter date of birth as DD/MM/YYYY.';
+        }
+        var iso = displayDobToIso(s);
+        if (!iso) {
+            var raw = isoMatch ? (isoMatch[1] + '-' + isoMatch[2] + '-' + isoMatch[3]) : (dmy[3] + '-' + pad2(parseInt(dmy[2], 10)) + '-' + pad2(parseInt(dmy[1], 10)));
+            if (raw > todayIso()) {
+                return 'Date of birth cannot be a future date.';
+            }
+            return 'Enter a valid date of birth.';
+        }
+        return '';
+    }
+
+    var lcAiFile = null;
+    var lcAiBusy = false;
+    var lcAiHintDefault = 'Upload a business card or paste a screenshot';
+
+    function lcAiSetMessage(kind, text) {
+        var $hint = $('#lcAiLaunchBtn .lc-ai-launch-hint');
+        $hint.removeClass('is-error');
+        if (!text) {
+            $hint.text(lcAiHintDefault);
+            return;
+        }
+        $hint.text(text);
+        if (kind === 'error') {
+            $hint.addClass('is-error');
+        }
+    }
+
+    function lcAiSetBusy(busy) {
+        lcAiBusy = !!busy;
+        $('#lcAiLaunchBtn').toggleClass('is-busy', lcAiBusy).prop('disabled', lcAiBusy);
+    }
+
+    function resetAiUploadState() {
+        lcAiFile = null;
+        lcAiSetBusy(false);
+        $('#lcAiFileInput').val('');
+        lcAiSetMessage('', '');
+    }
+
+    function lcAiAllowedFile(file) {
+        if (!file) {
+            return false;
+        }
+        var name = String(file.name || '').toLowerCase();
+        var type = String(file.type || '').toLowerCase();
+        var ext = name.indexOf('.') >= 0 ? name.split('.').pop() : '';
+        var okExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'];
+        var okType = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
+        return okExt.indexOf(ext) >= 0 || okType.indexOf(type) >= 0;
+    }
+
+    function lcAiOpenFilePicker() {
+        if (lcAiBusy) {
+            return;
+        }
+        var input = document.getElementById('lcAiFileInput');
+        if (!input) {
+            return;
+        }
+        input.value = '';
+        input.click();
+    }
+
+    function lcAiBindFile(file) {
+        if (!lcAiAllowedFile(file)) {
+            lcAiSetMessage('error', 'Supported files: JPG, PNG, WEBP, GIF, PDF.');
+            return;
+        }
+        if (file.size > 20 * 1024 * 1024) {
+            lcAiSetMessage('error', 'File size exceeds 20 MB. Please use a smaller file.');
+            return;
+        }
+        lcAiFile = file;
+        lcAiSetMessage('', '');
+        lcAiExtractCurrent();
+    }
+
+    function lcAiApplyExtracted(data) {
+        data = data || {};
+        var filled = [];
+        if (data.title) {
+            $('#lcPersonTitle').val(data.title);
+            filled.push('title');
+        }
+        if (data.name) {
+            $('#lcPersonName').val(data.name);
+            filled.push('name');
+        }
+        if (data.email) {
+            $('#lcPersonEmailInput').val(data.email);
+            filled.push('email');
+        }
+        var mobiles = Array.isArray(data.mobiles) ? data.mobiles.filter(Boolean) : [];
+        if (mobiles.length) {
+            resetContactRows(mobiles.map(function (m) { return { mobile: m }; }));
+            filled.push('mobile');
+        }
+        if (data.date_of_birth && displayDobToIso(data.date_of_birth)) {
+            setDobFields(data.date_of_birth);
+            filled.push('date of birth');
+        }
+        if (data.gender) {
+            $('#lcPersonGender').val(data.gender);
+            filled.push('gender');
+        }
+        if (data.city) {
+            $('#lcPersonCity').val(data.city);
+            filled.push('city');
+        }
+        if (data.address) {
+            $('#lcPersonAddress').val(data.address);
+            filled.push('address');
+        }
+        syncContactRowFields();
+        return filled;
+    }
+
+    function lcAiExtractCurrent() {
+        if (!lcAiFile || lcAiBusy) {
+            return;
+        }
+        var confirmed = window.confirm(
+            'This document may contain personal information. It will be sent to an external AI service to extract contact details. Continue?'
+        );
+        if (!confirmed) {
+            lcAiSetMessage('status', 'Extraction was not started.');
+            return;
+        }
+        lcAiSetBusy(true);
+        lcAiSetMessage('status', 'Reading document…');
+
+        var fd = new FormData();
+        var sendName = lcAiFile.name || 'screenshot.png';
+        fd.append('document', lcAiFile, sendName);
+        fd.append('consent', '1');
+
+        $.ajax({
+            url: 'ajax/extract_contact_document.php',
+            method: 'POST',
+            data: fd,
+            processData: false,
+            contentType: false,
+            dataType: 'json',
+            timeout: 180000
+        }).done(function (res) {
+            if (!res || !res.success) {
+                lcAiSetMessage('error', (res && res.message) || 'The document could not be read.');
+                return;
+            }
+            var filled = lcAiApplyExtracted(res.data || {});
+            if (!filled.length) {
+                lcAiSetMessage('status', res.message || 'No printed contact details were found. Enter them manually.');
+                return;
+            }
+            lcAiSetMessage('status', 'Filled ' + filled.join(', ') + '. Review and edit before saving.');
+        }).fail(function (xhr) {
+            lcAiSetMessage('error', parseFailMessage(xhr, 'Document reading failed. Please try again.'));
+        }).always(function () {
+            lcAiSetBusy(false);
+        });
+    }
+
+    function lcAiFileFromClipboard(e) {
+        var data = (e.originalEvent || e).clipboardData;
+        if (!data) {
+            return null;
+        }
+        if (data.files && data.files.length) {
+            for (var i = 0; i < data.files.length; i++) {
+                if (lcAiAllowedFile(data.files[i]) || String(data.files[i].type || '').indexOf('image/') === 0) {
+                    return data.files[i];
+                }
+            }
+        }
+        var items = data.items;
+        if (!items) {
+            return null;
+        }
+        for (var j = 0; j < items.length; j++) {
+            if (items[j].type && (items[j].type.indexOf('image/') === 0 || items[j].type === 'application/pdf')) {
+                return items[j].getAsFile();
+            }
+        }
+        return null;
     }
 
     var citySearchTimer = null;
+
+    function contactCityLabel(row) {
+        var parts = [];
+        var name = $.trim((row && row.name) || '');
+        var state = $.trim((row && row.state_name) || '');
+        var country = $.trim((row && row.country_name) || '');
+        if (name) {
+            parts.push(name);
+        }
+        if (state && state.toLowerCase() !== name.toLowerCase()) {
+            parts.push(state);
+        }
+        if (country) {
+            parts.push(country);
+        }
+        return parts.join(', ');
+    }
+
+    function rankContactCities(rows, query) {
+        var q = String(query || '').trim().toLowerCase();
+        var detailed = {};
+        (rows || []).forEach(function (row) {
+            var name = $.trim((row && row.name) || '').toLowerCase();
+            var country = $.trim((row && row.country_name) || '').toLowerCase();
+            var state = $.trim((row && row.state_name) || '');
+            if (name && state) {
+                detailed[name + '|' + country] = true;
+            }
+        });
+        var seen = {};
+        var unique = [];
+        (rows || []).forEach(function (row) {
+            var name = $.trim((row && row.name) || '').toLowerCase();
+            var country = $.trim((row && row.country_name) || '').toLowerCase();
+            var state = $.trim((row && row.state_name) || '');
+            if (name && !state && detailed[name + '|' + country]) {
+                return;
+            }
+            var label = contactCityLabel(row);
+            var key = label.toLowerCase();
+            if (!label || seen[key]) {
+                return;
+            }
+            seen[key] = true;
+            unique.push({ row: row, label: label });
+        });
+        unique.sort(function (a, b) {
+            var aName = String(a.row.name || '').toLowerCase();
+            var bName = String(b.row.name || '').toLowerCase();
+            var aExact = aName === q ? 0 : 1;
+            var bExact = bName === q ? 0 : 1;
+            if (aExact !== bExact) {
+                return aExact - bExact;
+            }
+            var aPrefix = aName.indexOf(q) === 0 ? 0 : 1;
+            var bPrefix = bName.indexOf(q) === 0 ? 0 : 1;
+            if (aPrefix !== bPrefix) {
+                return aPrefix - bPrefix;
+            }
+            return a.label.localeCompare(b.label);
+        });
+        return unique;
+    }
+
+    function hideCityDropdown() {
+        $('#lcCitySearchDropdown').hide().empty().removeClass('is-up');
+    }
+
+    function positionCityDropdown() {
+        var input = document.getElementById('lcPersonCity');
+        var dd = document.getElementById('lcCitySearchDropdown');
+        if (!input || !dd || dd.style.display === 'none') {
+            return;
+        }
+        if (dd.parentNode !== document.body) {
+            document.body.appendChild(dd);
+        }
+        var rect = input.getBoundingClientRect();
+        var body = document.querySelector('#lcProfileModal .lc-profile-body');
+        if (body) {
+            var bodyRect = body.getBoundingClientRect();
+            if (rect.bottom < bodyRect.top || rect.top > bodyRect.bottom) {
+                hideCityDropdown();
+                return;
+            }
+        }
+        var gap = 4;
+        var maxH = 220;
+        var footer = document.querySelector('#lcProfileModal .lc-profile-footer');
+        var header = document.querySelector('#lcProfileModal .lc-profile-header');
+        var lowerBound = window.innerHeight - 8;
+        var upperBound = 8;
+        if (footer) {
+            lowerBound = Math.min(lowerBound, footer.getBoundingClientRect().top);
+        }
+        if (header) {
+            upperBound = Math.max(upperBound, header.getBoundingClientRect().bottom);
+        }
+        var spaceBelow = lowerBound - rect.bottom - gap;
+        var spaceAbove = rect.top - upperBound - gap;
+        var openUp = spaceBelow < 160 && spaceAbove > spaceBelow;
+        var available = openUp ? spaceAbove : spaceBelow;
+        var height = Math.min(maxH, Math.max(80, available));
+        dd.style.position = 'fixed';
+        dd.style.left = Math.round(rect.left) + 'px';
+        dd.style.width = Math.round(rect.width) + 'px';
+        dd.style.right = 'auto';
+        dd.style.maxHeight = Math.round(height) + 'px';
+        dd.style.zIndex = '3000';
+        if (openUp) {
+            dd.classList.add('is-up');
+            dd.style.top = 'auto';
+            dd.style.bottom = Math.round(window.innerHeight - rect.top + gap) + 'px';
+        } else {
+            dd.classList.remove('is-up');
+            dd.style.bottom = 'auto';
+            dd.style.top = Math.round(rect.bottom + gap) + 'px';
+        }
+    }
+
     function searchContactCities(q) {
-        $.getJSON('crm/ajax/search_cities.php', { q: q, limit: 20 })
+        $.getJSON('crm/ajax/search_cities.php', { q: q, limit: 30 })
             .done(function (res) {
                 var $dd = $('#lcCitySearchDropdown');
                 $dd.empty();
                 if (!res || !res.success || !res.data || !res.data.length) {
-                    $dd.hide();
+                    hideCityDropdown();
                     return;
                 }
-                res.data.forEach(function (row) {
-                    var label = row.name;
-                    if (row.country_name) {
-                        label += ', ' + row.country_name;
-                    }
+                var ranked = rankContactCities(res.data, q);
+                if (!ranked.length) {
+                    hideCityDropdown();
+                    return;
+                }
+                ranked.forEach(function (item) {
                     $dd.append(
-                        '<div class="item" data-label="' + esc(label) + '">' + esc(label) + '</div>'
+                        '<div class="item" data-label="' + esc(item.label) + '">' + esc(item.label) + '</div>'
                     );
                 });
                 $dd.show();
+                positionCityDropdown();
             });
     }
 
@@ -1354,19 +1787,19 @@
         $('#lcProfileLeadName').text(isNew ? 'New contact' : (name || ''));
         $('#lcProfileModalTitle').text(isNew ? 'Add Contact' : 'Edit Contact');
         $('#lcProfileErr').addClass('d-none').text('');
-        $('#lcProfileSaveBtn').text(isNew ? 'Save' : 'Update');
-        $('#lcCitySearchDropdown').hide().empty();
+        $('#lcProfileSaveLabel').text(isNew ? 'Save Contact' : 'Update Contact');
+        hideCityDropdown();
 
         var $form = $('#lcProfileForm');
         if (isNew) {
             $form[0].reset();
             resetProfilePhotoField();
-            setPreview($form, 'pan', '');
-            setPreview($form, 'aadhar', '');
-            setPreview($form, 'other', '');
-            resetContactRows([{ name: '', email: '', mobile: '' }]);
+            resetContactRows([{ mobile: '' }]);
+            $('#lcPersonEmailInput').val('');
             $('#lcPersonMobile').val('');
             $('#lcPersonEmail').val('');
+            setDobFields('');
+            resetAiUploadState();
             $('#lcProfileModal').modal('show');
             return;
         }
@@ -1954,11 +2387,27 @@
         $('#lcProfileForm').on('submit', function (e) {
             e.preventDefault();
             syncContactRowFields();
+            var name = $.trim($('#lcPersonName').val() || '');
+            if (!name) {
+                $('#lcProfileErr').removeClass('d-none').text('Name is required.');
+                $('#lcPersonName').focus();
+                return;
+            }
             var email = $.trim($('#lcPersonEmail').val() || '');
             if (!email) {
                 $('#lcProfileErr').removeClass('d-none').text('Email is required.');
-                $('#lcContactRows .js-lc-c-email').first().focus();
+                $('#lcPersonEmailInput').focus();
                 return;
+            }
+            var dobDisplay = $.trim($('#lcPersonDobDisplay').val() || '');
+            var dobError = dobValidationMessage(dobDisplay);
+            if (dobError) {
+                $('#lcProfileErr').removeClass('d-none').text(dobError);
+                $('#lcPersonDobDisplay').focus();
+                return;
+            }
+            if (dobDisplay) {
+                setDobFields(dobDisplay);
             }
             var $btn = $('#lcProfileSaveBtn').prop('disabled', true);
             $('#lcProfileErr').addClass('d-none').text('');
@@ -2030,7 +2479,7 @@
         });
 
         $(document).on('click', '#lcContactRows .js-lc-contact-add', function () {
-            $('#lcContactRows').append(contactRowHtml({ name: '', email: '', mobile: '' }, false));
+            $('#lcContactRows').append(contactRowHtml({ mobile: '' }, false));
         });
 
         $('#lcProfilePhotoInput').on('change', function () {
@@ -2060,23 +2509,87 @@
         $(document).on('click', '#lcContactRows .js-lc-contact-remove', function () {
             $(this).closest('.lc-contact-row').remove();
             if (!$('#lcContactRows .lc-contact-row').length) {
-                resetContactRows([{ name: '', email: '', mobile: '' }]);
+                resetContactRows([{ mobile: '' }]);
             }
         });
-        $(document).on('input', '#lcProfileForm [name=name]', function () {
-            var $firstName = $('#lcContactRows .lc-contact-row').first().find('.js-lc-c-name');
-            if (!$firstName.data('touched')) {
-                $firstName.val($(this).val());
+
+        $('#lcAiLaunchBtn').on('click', function () {
+            lcAiOpenFilePicker();
+        });
+        $('#lcAiFileInput').on('change', function () {
+            var file = this.files && this.files[0];
+            if (file) {
+                lcAiBindFile(file);
             }
         });
-        $(document).on('input', '#lcContactRows .js-lc-c-name', function () {
-            $(this).data('touched', true);
+        $(document).on('paste', function (e) {
+            if (!$('#lcProfileModal').hasClass('show') || lcAiBusy) {
+                return;
+            }
+            var file = lcAiFileFromClipboard(e);
+            if (!file) {
+                return;
+            }
+            e.preventDefault();
+            lcAiBindFile(file);
+        });
+        $('#lcProfileModal').on('dragenter dragover', function (e) {
+            if (!$('#lcProfileModal').hasClass('show')) {
+                return;
+            }
+            e.preventDefault();
+        }).on('drop', function (e) {
+            if (!$('#lcProfileModal').hasClass('show') || lcAiBusy) {
+                return;
+            }
+            e.preventDefault();
+            var dt = e.originalEvent && e.originalEvent.dataTransfer;
+            var file = dt && dt.files && dt.files[0];
+            if (file) {
+                lcAiBindFile(file);
+            }
+        });
+        initDobPicker();
+        $('#lcPersonDobDisplay').on('input', function () {
+            var raw = String($(this).val() || '');
+            if (/^\d{4}-\d{2}-\d{2}/.test(raw) || /^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{4}$/.test(raw)) {
+                var parsed = displayDobToIso(raw);
+                if (parsed) {
+                    setDobFields(parsed);
+                    return;
+                }
+            }
+            var formatted = formatDobTyping(raw);
+            if (raw !== formatted) {
+                $(this).val(formatted);
+            }
+            $('#lcPersonDob').val(displayDobToIso(formatted));
+        });
+        $('#lcPersonDobDisplay').on('blur', function () {
+            var value = $.trim($(this).val() || '');
+            var iso = displayDobToIso(value);
+            if (iso) {
+                setDobFields(iso);
+                return;
+            }
+            if (value) {
+                $('#lcProfileErr').removeClass('d-none').text(dobValidationMessage(value));
+            }
+        });
+        $(document).on('click', '#lcProfileModal .lc-dob-icon', function (e) {
+            e.preventDefault();
+            var $display = $('#lcPersonDobDisplay');
+            if ($display.hasClass('hasDatepicker')) {
+                $display.datepicker('show');
+            } else {
+                $display.trigger('focus');
+            }
         });
         $(document).on('input', '#lcPersonCity', function () {
             var q = $.trim($(this).val() || '');
             clearTimeout(citySearchTimer);
             if (q.length < 2) {
-                $('#lcCitySearchDropdown').hide().empty();
+                hideCityDropdown();
                 return;
             }
             citySearchTimer = setTimeout(function () {
@@ -2084,13 +2597,21 @@
             }, 250);
         });
         $(document).on('click', '#lcCitySearchDropdown .item', function () {
-            $('#lcPersonCity').val($(this).data('label') || $(this).text());
-            $('#lcCitySearchDropdown').hide().empty();
+            $('#lcPersonCity').val($(this).attr('data-label') || $(this).text());
+            hideCityDropdown();
         });
         $(document).on('click', function (e) {
-            if (!$(e.target).closest('.lc-city-wrap').length) {
-                $('#lcCitySearchDropdown').hide();
+            if (!$(e.target).closest('.lc-city-wrap, #lcCitySearchDropdown').length) {
+                hideCityDropdown();
             }
+        });
+        $('#lcProfileModal .lc-profile-body').on('scroll', function () {
+            positionCityDropdown();
+            positionDobPicker();
+        });
+        $(window).on('resize scroll', function () {
+            positionCityDropdown();
+            positionDobPicker();
         });
 
         $(document).on('click', '.js-lc-del-family', function () {
@@ -2119,6 +2640,11 @@
         });
 
         $('#lcProfileModal').on('hidden.bs.modal', function () {
+            hideCityDropdown();
+            if ($('#lcPersonDobDisplay').hasClass('hasDatepicker')) {
+                try { $('#lcPersonDobDisplay').datepicker('hide'); } catch (err) {}
+            }
+            resetAiUploadState();
             if ($('#lcFamilyModal').hasClass('show')) {
                 $('body').addClass('modal-open');
             }
