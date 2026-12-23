@@ -141,6 +141,33 @@ function ccEnsureCreditCardTables($conn): bool
     ccAddColumnIfMissing($conn, 'credit_card_bills', 'reward_points', 'INT NOT NULL DEFAULT 0 AFTER `notes`');
     ccAddColumnIfMissing($conn, 'credit_card_bills', 'statement_file', 'VARCHAR(255) DEFAULT NULL AFTER `reward_points`');
     ccAddColumnIfMissing($conn, 'credit_card_bills', 'statement_original_name', 'VARCHAR(180) DEFAULT NULL AFTER `statement_file`');
+    ccAddColumnIfMissing($conn, 'credit_card_bills', 'opening_balance', 'DECIMAL(15,2) DEFAULT NULL AFTER `minimum_due`');
+    $conn->query(
+        "CREATE TABLE IF NOT EXISTS `credit_card_bill_transactions` (
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `org_id` INT UNSIGNED NOT NULL DEFAULT 1,
+            `bill_id` INT UNSIGNED NOT NULL,
+            `card_id` INT UNSIGNED NOT NULL,
+            `txn_date` DATE NOT NULL,
+            `description` VARCHAR(255) NOT NULL,
+            `merchant_category` VARCHAR(120) DEFAULT NULL,
+            `txn_type` ENUM('purchase','payment','refund','cashback','emi','charges','other') NOT NULL DEFAULT 'other',
+            `direction` ENUM('DR','CR') NOT NULL DEFAULT 'DR',
+            `amount` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+            `reward_points` INT DEFAULT NULL,
+            `cashback` DECIMAL(15,2) DEFAULT NULL,
+            `sort_order` INT NOT NULL DEFAULT 0,
+            `created_by` INT DEFAULT NULL,
+            `updated_by` INT DEFAULT NULL,
+            `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            KEY `idx_cc_bill_txn_bill` (`bill_id`, `sort_order`),
+            KEY `idx_cc_bill_txn_card` (`card_id`, `txn_date`),
+            CONSTRAINT `fk_cc_bill_txn_bill` FOREIGN KEY (`bill_id`) REFERENCES `credit_card_bills` (`id`) ON DELETE CASCADE,
+            CONSTRAINT `fk_cc_bill_txn_card` FOREIGN KEY (`card_id`) REFERENCES `credit_cards` (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
 
     ccAddColumnIfMissing($conn, 'credit_card_payments', 'paid_from_account', 'VARCHAR(120) DEFAULT NULL AFTER `payment_method`');
     ccAddColumnIfMissing($conn, 'credit_card_payments', 'receipt_file', 'VARCHAR(255) DEFAULT NULL AFTER `notes`');

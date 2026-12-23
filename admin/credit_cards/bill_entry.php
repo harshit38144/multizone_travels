@@ -356,6 +356,54 @@ ob_start();
                             </div>
                         </div>
                     </div>
+
+                    <div class="cc-add-bill-section cc-txn-section" id="ccTxnSection">
+                        <div class="cc-add-bill-section-head">
+                            <i class="fas fa-list"></i>
+                            <span>Account Summary <span class="opt">(Optional)</span></span>
+                            <button type="button" class="cc-txn-toggle" id="ccTxnToggle" aria-expanded="true">Hide</button>
+                        </div>
+                        <div class="cc-txn-panel" id="ccTxnPanel">
+                            <div class="cc-txn-toolbar">
+                                <div class="cc-add-bill-field cc-txn-opening">
+                                    <label for="ccOpeningBalance">Opening Balance</label>
+                                    <div class="cc-add-bill-input">
+                                        <span class="cc-rupee">₹</span>
+                                        <input type="text" class="form-control" id="ccOpeningBalance" inputmode="decimal" placeholder="Previous balance">
+                                    </div>
+                                </div>
+                                <button type="button" class="cc-txn-add" id="ccTxnAddBtn"><i class="fas fa-plus"></i> Add Transaction</button>
+                            </div>
+                            <div class="cc-txn-scroll">
+                                <table class="cc-txn-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Transaction Date</th>
+                                            <th>Transaction Details</th>
+                                            <th>Merchant Category</th>
+                                            <th>Transaction Type</th>
+                                            <th>DR/CR</th>
+                                            <th>Amount (₹)</th>
+                                            <th>Reward Points</th>
+                                            <th>Cashback</th>
+                                            <th></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="ccTxnBody"></tbody>
+                                </table>
+                                <div class="cc-txn-empty" id="ccTxnEmpty">No transactions added. Account Summary is optional.</div>
+                            </div>
+                            <div class="cc-txn-summary" id="ccTxnSummary">
+                                <div class="cc-txn-kpi"><span>Opening Balance</span><strong id="ccTxnOpen">₹0.00</strong></div>
+                                <div class="cc-txn-kpi"><span>Total Purchases</span><strong class="is-dr" id="ccTxnPurchases">₹0.00</strong></div>
+                                <div class="cc-txn-kpi"><span>Total Payments Received</span><strong class="is-cr" id="ccTxnPayments">₹0.00</strong></div>
+                                <div class="cc-txn-kpi"><span>Total Refunds</span><strong class="is-cr" id="ccTxnRefunds">₹0.00</strong></div>
+                                <div class="cc-txn-kpi"><span>Total Debits</span><strong class="is-dr" id="ccTxnDebits">₹0.00</strong></div>
+                                <div class="cc-txn-kpi"><span>Total Credits</span><strong class="is-cr" id="ccTxnCredits">₹0.00</strong></div>
+                                <div class="cc-txn-kpi"><span>Closing Balance</span><strong id="ccTxnClose">₹0.00</strong></div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="cc-add-bill-footer">
@@ -666,12 +714,14 @@ $ccExtraHead = '<link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min
 }
 
 #ccAddBillModal .cc-add-bill-dialog {
-    max-width: 720px; width: calc(100% - 1.5rem); margin: 1rem auto;
+    max-width: 1180px; width: calc(100% - 1.5rem); margin: 1rem auto;
 }
 #ccAddBillModal .cc-add-bill-content {
     border: 0; border-radius: 22px; overflow: hidden;
     box-shadow: 0 24px 60px rgba(15,23,42,.28);
+    max-height: calc(100vh - 2rem); display: flex; flex-direction: column;
 }
+#ccAddBillModal #ccAddBillForm { display: flex; flex-direction: column; min-height: 0; }
 #ccAddBillModal .cc-add-bill-header {
     position: relative; display: flex; align-items: center; gap: 1rem;
     padding: 1.25rem 3.2rem 1.25rem 1.25rem;
@@ -733,7 +783,31 @@ $ccExtraHead = '<link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min
 }
 #ccAddBillModal .cc-add-bill-close:hover { background: rgba(255,255,255,.28); }
 
-#ccAddBillModal .cc-add-bill-body { padding: 1.1rem 1.25rem .35rem; background: #fff; }
+#ccAddBillModal .cc-add-bill-body { padding: 1.1rem 1.25rem .35rem; background: #fff; overflow: auto; max-height: calc(100vh - 210px); }
+#ccAddBillModal .cc-txn-toggle { margin-left: auto; border: 0; background: transparent; color: #9f1239; font-size: .78rem; font-weight: 700; }
+#ccAddBillModal .cc-txn-section.is-collapsed .cc-txn-panel { display: none; }
+#ccAddBillModal .cc-txn-toolbar { display: flex; align-items: end; justify-content: space-between; gap: .75rem; margin-bottom: .7rem; flex-wrap: wrap; }
+#ccAddBillModal .cc-txn-opening { min-width: 220px; }
+#ccAddBillModal .cc-txn-add { height: 36px; border: 0; border-radius: 9px; background: #e11d2e; color: #fff; font-weight: 700; font-size: .8rem; padding: 0 .8rem; }
+#ccAddBillModal .cc-txn-scroll { max-height: 280px; overflow: auto; border: 1px solid #f1d5d8; border-radius: 12px; }
+#ccAddBillModal .cc-txn-table { width: 100%; min-width: 980px; border-collapse: separate; border-spacing: 0; }
+#ccAddBillModal .cc-txn-table th { position: sticky; top: 0; z-index: 1; background: #fff1f2; color: #9f1239; font-size: .72rem; font-weight: 750; padding: .45rem .4rem; white-space: nowrap; }
+#ccAddBillModal .cc-txn-table td { padding: .28rem .3rem; border-top: 1px solid #f8e8ea; vertical-align: middle; }
+#ccAddBillModal .cc-txn-table .form-control { height: 32px; border-radius: 8px; border-color: #f1d5d8; font-size: .76rem; padding: .2rem .4rem; }
+#ccAddBillModal .cc-txn-table .is-dr { color: #dc2626; font-weight: 700; }
+#ccAddBillModal .cc-txn-table .is-cr { color: #059669; font-weight: 700; }
+#ccAddBillModal .cc-txn-del { width: 30px; height: 30px; border: 1px solid #fecdd3; border-radius: 8px; background: #fff; color: #e11d2e; }
+#ccAddBillModal .cc-txn-summary { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .45rem; margin-top: .7rem; }
+#ccAddBillModal .cc-txn-kpi { background: #fff7f7; border: 1px solid #fde2e4; border-radius: 10px; padding: .45rem .5rem; }
+#ccAddBillModal .cc-txn-kpi span { display: block; color: #64748b; font-size: .68rem; font-weight: 650; }
+#ccAddBillModal .cc-txn-kpi strong { font-size: .82rem; color: #0f172a; }
+#ccAddBillModal .cc-txn-kpi strong.is-dr { color: #dc2626; }
+#ccAddBillModal .cc-txn-kpi strong.is-cr { color: #059669; }
+#ccAddBillModal .cc-txn-empty { padding: .8rem; color: #64748b; font-size: .8rem; }
+#ccAddBillModal.is-view .cc-txn-add, #ccAddBillModal.is-view .cc-txn-del { display: none; }
+@media (max-width: 991.98px) {
+    #ccAddBillModal .cc-txn-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 #ccAddBillModal .cc-add-bill-section { margin-bottom: 1rem; }
 #ccAddBillModal .cc-add-bill-section-head {
     display: flex; align-items: center; gap: .5rem;
@@ -1181,10 +1255,128 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     $('#ccBillCardId').prop('disabled', false);
   }
 
+  function txnMoney(value) {
+    var amount = Number(String(value || '').replace(/[^\d.]/g, ''));
+    return isFinite(amount) ? amount : 0;
+  }
+
+  function formatTxnAmount(value) {
+    return '₹' + txnMoney(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function txnFingerprint(row) {
+    return [row.txn_date || '', String(row.description || '').toLowerCase(), row.direction || '', Number(row.amount || 0).toFixed(2)].join('|');
+  }
+
+  function txnTypeOptions(selected) {
+    var types = [
+      ['purchase', 'Purchase'], ['payment', 'Payment Received'], ['refund', 'Refund'],
+      ['cashback', 'Cashback'], ['emi', 'EMI'], ['charges', 'Charges'], ['other', 'Other']
+    ];
+    return types.map(function (item) {
+      return '<option value="' + item[0] + '"' + (item[0] === selected ? ' selected' : '') + '>' + item[1] + '</option>';
+    }).join('');
+  }
+
+  function collectTransactions() {
+    var rows = [];
+    $('#ccTxnBody tr').each(function () {
+      var $row = $(this);
+      rows.push({
+        txn_date: dmyToIso($row.find('.cc-txn-date').val()) || $row.find('.cc-txn-date').val(),
+        description: $.trim($row.find('.cc-txn-desc').val() || ''),
+        merchant_category: $.trim($row.find('.cc-txn-cat').val() || ''),
+        txn_type: $row.find('.cc-txn-type').val() || 'other',
+        direction: $row.find('.cc-txn-dir').val() || 'DR',
+        amount: $row.find('.cc-txn-amt').val() || '',
+        reward_points: $row.find('.cc-txn-pts').val() || '',
+        cashback: $row.find('.cc-txn-cash').val() || ''
+      });
+    });
+    return rows;
+  }
+
+  function refreshTxnSummary() {
+    var opening = txnMoney($('#ccOpeningBalance').val());
+    var purchases = 0, payments = 0, refunds = 0, debits = 0, credits = 0;
+    collectTransactions().forEach(function (row) {
+      var amount = txnMoney(row.amount);
+      if (row.direction === 'CR') credits += amount; else debits += amount;
+      if (row.txn_type === 'purchase') purchases += amount;
+      if (row.txn_type === 'payment') payments += amount;
+      if (row.txn_type === 'refund') refunds += amount;
+    });
+    $('#ccTxnOpen').text(formatTxnAmount(opening));
+    $('#ccTxnPurchases').text(formatTxnAmount(purchases));
+    $('#ccTxnPayments').text(formatTxnAmount(payments));
+    $('#ccTxnRefunds').text(formatTxnAmount(refunds));
+    $('#ccTxnDebits').text(formatTxnAmount(debits));
+    $('#ccTxnCredits').text(formatTxnAmount(credits));
+    $('#ccTxnClose').text(formatTxnAmount(opening + debits - credits));
+    var count = $('#ccTxnBody tr').length;
+    $('#ccTxnEmpty').toggleClass('d-none', count > 0);
+  }
+
+  function addTransactionRow(row, autofill) {
+    row = row || {};
+    var direction = row.direction === 'CR' ? 'CR' : 'DR';
+    var html = '<tr>' +
+      '<td><input type="text" class="form-control cc-txn-date" maxlength="10" placeholder="DD/MM/YYYY" value="' + escapeHtml(row.txn_date_label || isoToDmy(row.txn_date) || '') + '"></td>' +
+      '<td><input type="text" class="form-control cc-txn-desc" maxlength="255" value="' + escapeHtml(row.description || '') + '"></td>' +
+      '<td><input type="text" class="form-control cc-txn-cat" maxlength="120" value="' + escapeHtml(row.merchant_category || '') + '"></td>' +
+      '<td><select class="form-control cc-txn-type">' + txnTypeOptions(row.txn_type || 'purchase') + '</select></td>' +
+      '<td><select class="form-control cc-txn-dir ' + (direction === 'CR' ? 'is-cr' : 'is-dr') + '"><option value="DR">DR</option><option value="CR"' + (direction === 'CR' ? ' selected' : '') + '>CR</option></select></td>' +
+      '<td><input type="text" class="form-control cc-txn-amt ' + (direction === 'CR' ? 'is-cr' : 'is-dr') + '" inputmode="decimal" value="' + escapeHtml(row.amount != null && row.amount !== '' ? formatInrInput(row.amount) : '') + '"></td>' +
+      '<td><input type="text" class="form-control cc-txn-pts" inputmode="numeric" value="' + escapeHtml(row.reward_points != null ? row.reward_points : '') + '"></td>' +
+      '<td><input type="text" class="form-control cc-txn-cash" inputmode="decimal" value="' + escapeHtml(row.cashback != null && row.cashback !== '' ? formatInrInput(row.cashback) : '') + '"></td>' +
+      '<td><button type="button" class="cc-txn-del" title="Delete transaction" aria-label="Delete transaction"><i class="fas fa-trash-alt"></i></button></td>' +
+      '</tr>';
+    var $row = $(html);
+    if (autofill) $row.addClass('is-autofilled');
+    $('#ccTxnBody').append($row);
+    if (modalMode === 'view') $row.find('input, select').prop('disabled', true);
+    refreshTxnSummary();
+  }
+
+  function renderTransactions(rows) {
+    $('#ccTxnBody').empty();
+    (rows || []).forEach(function (row) { addTransactionRow(row, false); });
+    refreshTxnSummary();
+  }
+
+  function importExtractedTransactions(rows) {
+    var existing = {};
+    collectTransactions().forEach(function (row) {
+      existing[txnFingerprint({
+        txn_date: row.txn_date,
+        description: row.description,
+        direction: row.direction,
+        amount: txnMoney(row.amount)
+      })] = true;
+    });
+    var added = 0;
+    (rows || []).forEach(function (row) {
+      var key = txnFingerprint(row);
+      if (existing[key]) return;
+      existing[key] = true;
+      addTransactionRow(row, true);
+      added++;
+    });
+    if (added > 0) {
+      $('#ccTxnSection').removeClass('is-collapsed');
+      $('#ccTxnToggle').text('Hide').attr('aria-expanded', 'true');
+    }
+    refreshTxnSummary();
+  }
+
   function resetBillForm() {
     discardExtractToken();
     var form = document.getElementById('ccAddBillForm');
     if (form) form.reset();
+    $('#ccOpeningBalance').val('');
+    renderTransactions([]);
+    $('#ccTxnSection').removeClass('is-collapsed');
+    $('#ccTxnToggle').text('Hide').attr('aria-expanded', 'true');
     $('#ccBillId').val('');
     $('#ccBillCardId').val('');
     $('#ccBillCardSearch').val('');
@@ -1211,6 +1403,8 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     $('#ccMinimumDue').val(formatInrInput(bill.minimum_due));
     $('#ccRewardPoints').val(bill.reward_points || '');
     $('#ccBillNotes').val(bill.notes || '');
+    $('#ccOpeningBalance').val(bill.opening_balance != null ? formatInrInput(bill.opening_balance) : '');
+    renderTransactions(bill.transactions || []);
   }
 
   function openBillModal(mode, id) {
@@ -1273,6 +1467,34 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
   $('#ccBillDate, #ccDueDate').on('input', function () { this.value = maskDmy(this.value); });
   $('#ccTotalBillAmt, #ccMinimumDue').on('input', function () { this.value = formatInrInput(this.value); });
   $('#ccRewardPoints').on('input', function () { this.value = String(this.value || '').replace(/\D+/g, ''); });
+  $('#ccOpeningBalance').on('input', function () { this.value = formatInrInput(this.value); refreshTxnSummary(); });
+  $('#ccTxnToggle').on('click', function () {
+    var collapsed = $('#ccTxnSection').toggleClass('is-collapsed').hasClass('is-collapsed');
+    $(this).text(collapsed ? 'Show' : 'Hide').attr('aria-expanded', collapsed ? 'false' : 'true');
+  });
+  $('#ccTxnAddBtn').on('click', function () {
+    if (modalMode === 'view') return;
+    addTransactionRow({ txn_type: 'purchase', direction: 'DR' }, false);
+  });
+  $('#ccTxnBody').on('click', '.cc-txn-del', function () {
+    if (modalMode === 'view') return;
+    $(this).closest('tr').remove();
+    refreshTxnSummary();
+  });
+  $('#ccTxnBody').on('input change', 'input, select', function () {
+    var $row = $(this).closest('tr');
+    if ($(this).hasClass('cc-txn-date')) this.value = maskDmy(this.value);
+    if ($(this).hasClass('cc-txn-amt') || $(this).hasClass('cc-txn-cash')) this.value = formatInrInput(this.value);
+    if ($(this).hasClass('cc-txn-pts')) this.value = String(this.value || '').replace(/\D+/g, '');
+    if ($(this).hasClass('cc-txn-type')) {
+      var type = $(this).val();
+      if (type === 'payment' || type === 'refund' || type === 'cashback') $row.find('.cc-txn-dir').val('CR');
+      if (type === 'purchase' || type === 'emi' || type === 'charges') $row.find('.cc-txn-dir').val('DR');
+    }
+    var direction = $row.find('.cc-txn-dir').val();
+    $row.find('.cc-txn-dir, .cc-txn-amt').toggleClass('is-cr', direction === 'CR').toggleClass('is-dr', direction !== 'CR');
+    refreshTxnSummary();
+  });
 
   $('#ccAddBillForm').on('submit', function (e) {
     e.preventDefault();
@@ -1284,6 +1506,16 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     if (!billDate || !dueDate) { notify('warning', 'Check bill details', 'Enter bill date and due date as DD/MM/YYYY.'); return; }
     var file = document.getElementById('ccBillStatement').files[0];
     if (file && !/\.pdf$/i.test(file.name)) { notify('warning', 'Invalid statement', 'Only PDF statements can be uploaded.'); return; }
+    var txnRows = collectTransactions();
+    for (var t = 0; t < txnRows.length; t++) {
+      var txn = txnRows[t];
+      var blank = !txn.txn_date && !txn.description && !txn.amount;
+      if (blank) continue;
+      if ((!dmyToIso(txn.txn_date) && !/^\d{4}-\d{2}-\d{2}$/.test(txn.txn_date || '')) || !txn.description || txnMoney(txn.amount) <= 0) {
+        notify('warning', 'Check account summary', 'Each transaction needs a date, description and amount.');
+        return;
+      }
+    }
 
     var formData = new FormData();
     formData.append('action', 'save');
@@ -1297,6 +1529,8 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     formData.append('minimum_due', $('#ccMinimumDue').val() || '0');
     formData.append('reward_points', $('#ccRewardPoints').val() || '0');
     formData.append('notes', $('#ccBillNotes').val() || '');
+    formData.append('opening_balance', $('#ccOpeningBalance').val() || '');
+    formData.append('transactions', JSON.stringify(collectTransactions()));
     if (file) formData.append('statement', file);
     if (!file && extractToken && $('#ccBillAttachExtractedPdf').is(':checked')) {
       formData.append('extract_token', extractToken);
@@ -1646,6 +1880,13 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
     if (data.reward_points_earned != null) {
       $('#ccRewardPoints').val(String(data.reward_points_earned));
       markAutofilled($('#ccRewardPoints'));
+    }
+    if (data.opening_balance != null) {
+      $('#ccOpeningBalance').val(formatInrInput(data.opening_balance));
+      markAutofilled($('#ccOpeningBalance'));
+    }
+    if (Array.isArray(data.transactions) && data.transactions.length) {
+      importExtractedTransactions(data.transactions);
     }
     var match = payload.match || {};
     if (match.status === 'exact' && match.selected) {

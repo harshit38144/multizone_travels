@@ -176,6 +176,15 @@ if ($action === 'save') {
         ccBillJson(false, $validated['message'] ?? 'Please check the bill details.');
     }
     $data = $validated['data'];
+    $txnParsed = ccParseBillTransactionsInput($_POST['transactions'] ?? '[]');
+    if (empty($txnParsed['ok'])) {
+        ccBillJson(false, $txnParsed['message'] ?? 'Please check the account summary transactions.');
+    }
+    $openingRaw = trim((string) ($_POST['opening_balance'] ?? ''));
+    $openingBalance = $openingRaw === '' ? null : ccParseMoney($openingRaw);
+    if ($openingRaw !== '' && $openingBalance === null) {
+        ccBillJson(false, 'Opening balance must be a valid amount.');
+    }
     $upload = ccValidateStatementUpload($_FILES['statement'] ?? ['error' => UPLOAD_ERR_NO_FILE]);
     if (empty($upload['ok'])) {
         ccBillJson(false, $upload['message'] ?? 'The statement file is invalid.');
@@ -252,6 +261,9 @@ if ($action === 'save') {
             }
         }
 
+        if (!ccSaveBillOpeningBalance($conn, $id, $openingBalance) || !ccReplaceBillTransactions($conn, $id, (int) $data['card_id'], $txnParsed['data'])) {
+            ccBillJson(false, 'The bill was updated, but account summary transactions could not be saved.');
+        }
         ccRefreshBillTotals($conn, $id);
         ccSyncBillRewardPoints($conn, $id, $data['card_id'], $data['reward_points'], $data['bill_date']);
         ccSyncBillReminders($conn, $id);
@@ -324,6 +336,9 @@ if ($action === 'save') {
         }
     }
 
+    if (!ccSaveBillOpeningBalance($conn, $newId, $openingBalance) || !ccReplaceBillTransactions($conn, $newId, (int) $data['card_id'], $txnParsed['data'])) {
+        ccBillJson(false, 'The bill was saved, but account summary transactions could not be saved.');
+    }
     ccRefreshBillTotals($conn, $newId);
     ccSyncBillRewardPoints($conn, $newId, $data['card_id'], $data['reward_points'], $data['bill_date']);
     ccSyncBillReminders($conn, $newId);

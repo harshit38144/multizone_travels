@@ -313,6 +313,9 @@ function ccBillPayload(array $row): array
         'due_date_label' => ccFormatDateDmy($row['due_date'] ?? ''),
         'statement_amount' => (float) ($row['statement_amount'] ?? 0),
         'minimum_due' => (float) ($row['minimum_due'] ?? 0),
+        'opening_balance' => isset($row['opening_balance']) && $row['opening_balance'] !== null && $row['opening_balance'] !== ''
+            ? (float) $row['opening_balance']
+            : null,
         'paid_amount' => (float) ($row['paid_amount'] ?? 0),
         'pending_amount' => (float) ($row['pending_amount'] ?? 0),
         'statement_amount_label' => ccFormatInr($row['statement_amount'] ?? 0),
@@ -341,7 +344,7 @@ function ccBillPayload(array $row): array
 function ccBillSelectSql(): string
 {
     return 'SELECT b.id, b.card_id, b.cycle_year, b.cycle_month, b.bill_date, b.due_date,
-                   b.statement_amount, b.minimum_due, b.paid_amount, b.pending_amount, b.status,
+                   b.statement_amount, b.minimum_due, b.opening_balance, b.paid_amount, b.pending_amount, b.status,
                    b.notes, b.reward_points, b.statement_file, b.statement_original_name,
                    c.card_name, c.last4, c.bank_id, bk.name AS bank_name,
                    EXISTS(SELECT 1 FROM credit_card_payment_allocations a WHERE a.bill_id = b.id)
@@ -387,7 +390,13 @@ function ccFindBill($conn, $id)
     $res = $stmt->get_result();
     $row = $res ? $res->fetch_assoc() : null;
     $stmt->close();
-    return $row ? ccBillPayload($row) : null;
+    if (!$row) {
+        return null;
+    }
+    $bill = ccBillPayload($row);
+    $bill['transactions'] = ccFetchBillTransactions($conn, $id);
+    $bill['account_summary'] = ccBillAccountSummary($bill['opening_balance'], $bill['transactions']);
+    return $bill;
 }
 
 function ccFindBillRow($conn, $id)
@@ -622,4 +631,288 @@ function ccSyncBillRewardPoints($conn, $billId, $cardId, $points, $billDate): vo
         $ins->execute();
         $ins->close();
     }
+}
+
+function ccBillTxnTypes(): array
+{
+    return ['purchase', 'payment', 'refund', 'cashback', 'emi', 'charges', 'other'];
+}
+
+function ccBillTxnTypeLabel(string $type): string
+{
+    $map = [
+        'purchase' => 'Purchase',
+        'payment' => 'Payment Received',
+        'refund' => 'Refund',
+        'cashback' => 'Cashback',
+        'emi' => 'EMI',
+        'charges' => 'Charges',
+        'other' => 'Other',
+    ];
+    return $map[$type] ?? 'Other';
+}
+
+function ccParseBillTxnDate($value): string
+{
+    $raw = trim((string) $value);
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+        return $raw;
+    }
+    if (preg_match('/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/', $raw, $m) && checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+        return sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
+    }
+    return '';
+}
+
+function ccNormalizeBillTransaction(array $row, int $index): array
+{
+    $date = ccParseBillTxnDate($row['txn_date'] ?? $row['date'] ?? '');
+    $description = trim(preg_replace('/\s+/', ' ', (string) ($row['description'] ?? '')) ?? '');
+    $category = trim(preg_replace('/\s+/', ' ', (string) ($row['merchant_category'] ?? '')) ?? '');
+    $type = strtolower(trim((string) ($row['txn_type'] ?? $row['type'] ?? 'other')));
+    $typeMap = [
+        'payment received' => 'payment',
+        'payment' => 'payment',
+        'purchase' => 'purchase',
+        'refund' => 'refund',
+        'cashback' => 'cashback',
+        'emi' => 'emi',
+        'charges' => 'charges',
+        'charge' => 'charges',
+        'fee' => 'charges',
+        'other' => 'other',
+    ];
+    $type = $typeMap[$type] ?? 'other';
+    $direction = strtoupper(trim((string) ($row['direction'] ?? '')));
+    if ($direction === 'DEBIT' || $direction === 'D') {
+        $direction = 'DR';
+    } elseif ($direction === 'CREDIT' || $direction === 'C') {
+        $direction = 'CR';
+    }
+    if ($direction !== 'DR' && $direction !== 'CR') {
+        $direction = in_array($type, ['payment', 'refund', 'cashback'], true) ? 'CR' : 'DR';
+    }
+    $amount = ccParseMoney($row['amount'] ?? '');
+    $pointsRaw = trim((string) ($row['reward_points'] ?? ''));
+    $points = $pointsRaw === '' ? null : (int) preg_replace('/\D+/', '', $pointsRaw);
+    $cashbackRaw = trim((string) ($row['cashback'] ?? ''));
+    $cashback = $cashbackRaw === '' ? null : ccParseMoney($cashbackRaw);
+    if ($date === '' || $description === '' || $amount === null || $amount <= 0) {
+        return ['ok' => false, 'message' => 'Transaction ' . ($index + 1) . ' needs a date, description and amount.'];
+    }
+    if (function_exists('mb_substr')) {
+        $description = mb_substr($description, 0, 255);
+        $category = mb_substr($category, 0, 120);
+    } else {
+        $description = substr($description, 0, 255);
+        $category = substr($category, 0, 120);
+    }
+    return [
+        'ok' => true,
+        'data' => [
+            'txn_date' => $date,
+            'description' => $description,
+            'merchant_category' => $category,
+            'txn_type' => $type,
+            'direction' => $direction,
+            'amount' => round((float) $amount, 2),
+            'reward_points' => $points,
+            'cashback' => $cashback !== null ? round((float) $cashback, 2) : null,
+            'sort_order' => $index,
+        ],
+    ];
+}
+
+function ccParseBillTransactionsInput($raw): array
+{
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) {
+        return ['ok' => true, 'data' => []];
+    }
+    if (count($raw) > 400) {
+        return ['ok' => false, 'message' => 'Account Summary can include up to 400 transactions.'];
+    }
+    $rows = [];
+    foreach (array_values($raw) as $index => $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $blank = trim((string) ($row['txn_date'] ?? '')) === ''
+            && trim((string) ($row['description'] ?? '')) === ''
+            && trim((string) ($row['amount'] ?? '')) === '';
+        if ($blank) {
+            continue;
+        }
+        $normalized = ccNormalizeBillTransaction($row, count($rows));
+        if (empty($normalized['ok'])) {
+            return $normalized;
+        }
+        $rows[] = $normalized['data'];
+    }
+    return ['ok' => true, 'data' => $rows];
+}
+
+function ccFetchBillTransactions($conn, $billId): array
+{
+    $billId = (int) $billId;
+    $orgId = ccCurrentOrgId();
+    $rows = [];
+    $stmt = $conn->prepare(
+        'SELECT id, txn_date, description, merchant_category, txn_type, direction, amount, reward_points, cashback, sort_order
+         FROM credit_card_bill_transactions
+         WHERE bill_id = ? AND org_id = ?
+         ORDER BY sort_order ASC, txn_date ASC, id ASC'
+    );
+    if (!$stmt) {
+        return [];
+    }
+    $stmt->bind_param('ii', $billId, $orgId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    if ($res) {
+        while ($row = $res->fetch_assoc()) {
+            $type = (string) ($row['txn_type'] ?? 'other');
+            $rows[] = [
+                'id' => (int) $row['id'],
+                'txn_date' => (string) $row['txn_date'],
+                'txn_date_label' => ccFormatDateDmy($row['txn_date']),
+                'description' => (string) $row['description'],
+                'merchant_category' => (string) ($row['merchant_category'] ?? ''),
+                'txn_type' => $type,
+                'txn_type_label' => ccBillTxnTypeLabel($type),
+                'direction' => (string) $row['direction'],
+                'amount' => (float) $row['amount'],
+                'amount_label' => ccFormatInr($row['amount']),
+                'reward_points' => $row['reward_points'] !== null ? (int) $row['reward_points'] : null,
+                'cashback' => $row['cashback'] !== null ? (float) $row['cashback'] : null,
+                'sort_order' => (int) $row['sort_order'],
+            ];
+        }
+    }
+    $stmt->close();
+    return $rows;
+}
+
+function ccBillAccountSummary($openingBalance, array $transactions): array
+{
+    $opening = $openingBalance === null || $openingBalance === '' ? 0.0 : (float) $openingBalance;
+    $purchases = 0.0;
+    $payments = 0.0;
+    $refunds = 0.0;
+    $debits = 0.0;
+    $credits = 0.0;
+    foreach ($transactions as $txn) {
+        $amount = (float) ($txn['amount'] ?? 0);
+        $direction = (string) ($txn['direction'] ?? 'DR');
+        $type = (string) ($txn['txn_type'] ?? 'other');
+        if ($direction === 'CR') {
+            $credits += $amount;
+        } else {
+            $debits += $amount;
+        }
+        if ($type === 'purchase') {
+            $purchases += $amount;
+        } elseif ($type === 'payment') {
+            $payments += $amount;
+        } elseif ($type === 'refund') {
+            $refunds += $amount;
+        }
+    }
+    $closing = round($opening + $debits - $credits, 2);
+    return [
+        'opening_balance' => round($opening, 2),
+        'total_purchases' => round($purchases, 2),
+        'total_payments' => round($payments, 2),
+        'total_refunds' => round($refunds, 2),
+        'total_debits' => round($debits, 2),
+        'total_credits' => round($credits, 2),
+        'closing_balance' => $closing,
+        'opening_balance_label' => ccFormatInr($opening),
+        'total_purchases_label' => ccFormatInr($purchases),
+        'total_payments_label' => ccFormatInr($payments),
+        'total_refunds_label' => ccFormatInr($refunds),
+        'total_debits_label' => ccFormatInr($debits),
+        'total_credits_label' => ccFormatInr($credits),
+        'closing_balance_label' => ccFormatInr($closing),
+    ];
+}
+
+function ccSaveBillOpeningBalance($conn, int $billId, $openingBalance): bool
+{
+    $orgId = ccCurrentOrgId();
+    if ($openingBalance === null || $openingBalance === '') {
+        $stmt = $conn->prepare('UPDATE credit_card_bills SET opening_balance = NULL WHERE id = ? AND org_id = ? LIMIT 1');
+        if (!$stmt) {
+            return false;
+        }
+        $stmt->bind_param('ii', $billId, $orgId);
+    } else {
+        $amount = round((float) $openingBalance, 2);
+        $stmt = $conn->prepare('UPDATE credit_card_bills SET opening_balance = ? WHERE id = ? AND org_id = ? LIMIT 1');
+        if (!$stmt) {
+            return false;
+        }
+        $stmt->bind_param('dii', $amount, $billId, $orgId);
+    }
+    $ok = $stmt->execute();
+    $stmt->close();
+    return (bool) $ok;
+}
+
+function ccReplaceBillTransactions($conn, int $billId, int $cardId, array $transactions): bool
+{
+    $orgId = ccCurrentOrgId();
+    $userId = ccCurrentUserId();
+    $del = $conn->prepare('DELETE FROM credit_card_bill_transactions WHERE bill_id = ? AND org_id = ?');
+    if (!$del) {
+        return false;
+    }
+    $del->bind_param('ii', $billId, $orgId);
+    if (!$del->execute()) {
+        $del->close();
+        return false;
+    }
+    $del->close();
+    if (!$transactions) {
+        return true;
+    }
+    $stmt = $conn->prepare(
+        'INSERT INTO credit_card_bill_transactions
+            (org_id, bill_id, card_id, txn_date, description, merchant_category, txn_type, direction, amount, reward_points, cashback, sort_order, created_by, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    if (!$stmt) {
+        return false;
+    }
+    foreach ($transactions as $txn) {
+        $category = (string) ($txn['merchant_category'] ?? '');
+        $points = $txn['reward_points'];
+        $cashback = $txn['cashback'];
+        $stmt->bind_param(
+            'iiisssssddidii',
+            $orgId,
+            $billId,
+            $cardId,
+            $txn['txn_date'],
+            $txn['description'],
+            $category,
+            $txn['txn_type'],
+            $txn['direction'],
+            $txn['amount'],
+            $points,
+            $cashback,
+            $txn['sort_order'],
+            $userId,
+            $userId
+        );
+        if (!$stmt->execute()) {
+            $stmt->close();
+            return false;
+        }
+    }
+    $stmt->close();
+    return true;
 }

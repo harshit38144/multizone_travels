@@ -306,7 +306,18 @@ $ccExtraHead = '<link rel="stylesheet" href="plugins/sweetalert2/sweetalert2.min
 .cc-hist-pager { display:inline-flex; gap:.3rem; }
 .cc-page-btn { min-width:32px; height:32px; border-radius:8px; border:1px solid #e2e8f0; background:#fff; color:#475569; }
 .cc-page-btn.is-active { background:#e11d2e; border-color:#e11d2e; color:#fff; }
-.cc-hist-dialog { max-width:860px; }
+.cc-hist-dialog { max-width:1080px; }
+.cc-hist-txn-wrap { max-height:280px; overflow:auto; border:1px solid #e7ebf1; border-radius:12px; }
+.cc-hist-txn-table { width:100%; min-width:860px; border-collapse:separate; border-spacing:0; font-size:.8rem; }
+.cc-hist-txn-table th { position:sticky; top:0; background:#fff1f2; color:#9f1239; padding:.45rem .4rem; text-align:left; }
+.cc-hist-txn-table td { padding:.4rem; border-top:1px solid #f1f5f9; }
+.cc-hist-txn-table .is-dr { color:#dc2626; font-weight:700; }
+.cc-hist-txn-table .is-cr { color:#059669; font-weight:700; }
+.cc-hist-txn-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.45rem; margin:.7rem 0; }
+.cc-hist-txn-kpi { background:#fff7f7; border:1px solid #fde2e4; border-radius:10px; padding:.45rem .55rem; }
+.cc-hist-txn-kpi span { display:block; color:#64748b; font-size:.7rem; }
+.cc-hist-txn-kpi strong.is-dr { color:#dc2626; }
+.cc-hist-txn-kpi strong.is-cr { color:#059669; }
 .cc-hist-content { border:0; border-radius:18px; overflow:hidden; }
 .cc-hist-modal-header { display:flex; justify-content:space-between; gap:1rem; padding:1.1rem 1.2rem; background:linear-gradient(135deg,#e11d2e,#9f1239); color:#fff; }
 .cc-hist-modal-title { margin:0; font-size:1.15rem; font-weight:750; }
@@ -504,6 +515,24 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
         var payRows = payments.length ? payments.map(function (payment) {
           return '<tr><td>' + escapeHtml(payment.payment_date_label) + '</td><td>' + escapeHtml(payment.amount_label) + '</td><td>' + escapeHtml(payment.payment_method_label) + '</td><td>' + escapeHtml(payment.paid_from_account) + '</td><td>' + escapeHtml(payment.reference_no) + '</td></tr>';
         }).join('') : '<tr><td colspan="5">No payments recorded for this bill.</td></tr>';
+        var txns = Array.isArray(bill.transactions) ? bill.transactions : [];
+        var summary = bill.account_summary || {};
+        var txnRows = txns.length ? txns.map(function (txn) {
+          var tone = txn.direction === 'CR' ? 'is-cr' : 'is-dr';
+          return '<tr><td>' + escapeHtml(txn.txn_date_label || txn.txn_date) + '</td><td>' + escapeHtml(txn.description) + '</td><td>' + escapeHtml(txn.merchant_category || '—') + '</td><td>' + escapeHtml(txn.txn_type_label || txn.txn_type) + '</td><td class="' + tone + '">' + escapeHtml(txn.direction) + '</td><td class="' + tone + '">' + escapeHtml(txn.amount_label) + '</td><td>' + escapeHtml(txn.reward_points == null ? '—' : txn.reward_points) + '</td><td>' + escapeHtml(txn.cashback == null ? '—' : txn.cashback) + '</td></tr>';
+        }).join('') : '<tr><td colspan="8">No account summary transactions saved for this bill.</td></tr>';
+        var txnHtml = '<div class="cc-hist-detail-card"><h6>Account Summary</h6>' +
+          '<div class="cc-hist-txn-kpis">' +
+            '<div class="cc-hist-txn-kpi"><span>Opening Balance</span><strong>' + escapeHtml(summary.opening_balance_label || '₹0.00') + '</strong></div>' +
+            '<div class="cc-hist-txn-kpi"><span>Total Purchases</span><strong class="is-dr">' + escapeHtml(summary.total_purchases_label || '₹0.00') + '</strong></div>' +
+            '<div class="cc-hist-txn-kpi"><span>Total Payments Received</span><strong class="is-cr">' + escapeHtml(summary.total_payments_label || '₹0.00') + '</strong></div>' +
+            '<div class="cc-hist-txn-kpi"><span>Total Refunds</span><strong class="is-cr">' + escapeHtml(summary.total_refunds_label || '₹0.00') + '</strong></div>' +
+            '<div class="cc-hist-txn-kpi"><span>Total Debits</span><strong class="is-dr">' + escapeHtml(summary.total_debits_label || '₹0.00') + '</strong></div>' +
+            '<div class="cc-hist-txn-kpi"><span>Total Credits</span><strong class="is-cr">' + escapeHtml(summary.total_credits_label || '₹0.00') + '</strong></div>' +
+            '<div class="cc-hist-txn-kpi"><span>Closing Balance</span><strong>' + escapeHtml(summary.closing_balance_label || '₹0.00') + '</strong></div>' +
+          '</div>' +
+          '<div class="cc-hist-txn-wrap"><table class="cc-hist-txn-table"><thead><tr><th>Date</th><th>Details</th><th>Category</th><th>Type</th><th>DR/CR</th><th>Amount</th><th>Points</th><th>Cashback</th></tr></thead><tbody>' + txnRows + '</tbody></table></div>' +
+        '</div>';
         $('#ccHistModalSub').text((bill.card_name || '') + ' · ' + (bill.bill_month_label || ''));
         $('#ccHistModalBody').html(
           '<div class="cc-hist-detail-grid">' +
@@ -535,6 +564,7 @@ $ccExtraFooter = '<script src="plugins/sweetalert2/sweetalert2.min.js"></script>
               detailRow('Notes', bill.notes || '—') +
             '</div>' +
           '</div>' +
+          txnHtml +
           '<div class="cc-hist-detail-card"><h6>Associated Payment History</h6>' +
             '<table class="cc-hist-pay-table"><thead><tr><th>Date</th><th>Amount</th><th>Mode</th><th>Paid From</th><th>Reference</th></tr></thead><tbody>' + payRows + '</tbody></table>' +
           '</div>'
