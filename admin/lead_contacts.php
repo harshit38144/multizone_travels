@@ -3,6 +3,7 @@ session_start();
 require_once __DIR__ . '/connection.php';
 require_once __DIR__ . '/includes/lead_contacts_db.php';
 require_once __DIR__ . '/crm/includes/lead_db.php';
+require_once __DIR__ . '/crm/includes/tour_portfolio.php';
 
 if (!isset($_SESSION['role']) || $_SESSION['role'] != '1') {
     header('location:index.php');
@@ -13,6 +14,7 @@ lcEnsureContactTables($conn);
 crmEnsureLeadReferralColumns($conn);
 
 $contacts = lcListAllContacts($conn);
+$contactTourSummaries = tpContactTourSummaries($conn, $contacts);
 
 $contactStats = [
     'total' => count($contacts),
@@ -46,6 +48,20 @@ $avatarColors = [
     ['bg' => '#e0e7ff', 'fg' => '#4f46e5'],
 ];
 
+function lcInr($amount): string
+{
+    $amount = (int) round((float) $amount);
+    $sign = $amount < 0 ? '-' : '';
+    $digits = (string) abs($amount);
+    if (strlen($digits) > 3) {
+        $last = substr($digits, -3);
+        $rest = substr($digits, 0, -3);
+        $rest = preg_replace('/\B(?=(\d{2})+(?!\d))/', ',', $rest);
+        $digits = $rest . ',' . $last;
+    }
+    return $sign . '₹' . $digits;
+}
+
 function lcRelativeActivity(?string $createdAt): string
 {
     $ts = $createdAt ? strtotime($createdAt) : false;
@@ -71,7 +87,6 @@ function lcRelativeActivity(?string $createdAt): string
     return date('d M Y', $ts);
 }
 
-require_once __DIR__ . '/includes/lead_contact_person_fields.php';
 ?>
 <!DOCTYPE html>
 <html>
@@ -104,8 +119,9 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         .lead-contacts-page .btn-add-contact .lc-btn-caret { opacity:.85; font-size:.7rem; margin-left:.15rem; }
 
         .lead-contacts-page .contacts-card {
-            background:#fff; border:1px solid var(--lc-border); border-radius:14px;
-            box-shadow:0 1px 3px rgba(15,23,42,.05); overflow:hidden;
+            background:#fff; border:1px solid var(--lc-border); border-radius:10px;
+            box-shadow:0 1px 3px rgba(0,0,0,.06); overflow:hidden;
+            display:flex; flex-direction:column; min-height:0; width:100%; max-width:100%;
         }
         .lead-contacts-page .lc-toolbar {
             display:flex; flex-wrap:wrap; align-items:flex-end; gap:.7rem; padding:1rem 1.1rem;
@@ -153,79 +169,156 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         .lead-contacts-page .lc-summary-label { color:#6b7280; font-size:.72rem; font-weight:500; }
         .lead-contacts-page .lc-summary-value { color:#1f2937; font-size:1rem; font-weight:700; }
 
-        .lead-contacts-page .table-wrap { overflow-x:auto; }
-        .lead-contacts-page table.contacts-table { width:100%; border-collapse:collapse; font-size:.92rem; min-width:1100px; }
+        .lead-contacts-page .lc-toolbar,
+        .lead-contacts-page .lc-summary-strip,
+        .lead-contacts-page .lc-table-footer { flex-shrink:0; }
+        .lead-contacts-page .table-wrap {
+            flex:1 1 auto; min-height:14rem; max-height:calc(100dvh - 22rem);
+            max-width:100%; width:100%; overflow-x:auto; overflow-y:auto;
+            background:#fff; border-top:1px solid var(--lc-border);
+            scrollbar-width:thin; scrollbar-color:#475569 #e5e7eb;
+            -webkit-overflow-scrolling:touch; box-sizing:border-box;
+        }
+        .lead-contacts-page .table-wrap::-webkit-scrollbar { width:10px; height:10px; }
+        .lead-contacts-page .table-wrap::-webkit-scrollbar-thumb {
+            background:#475569; border-radius:999px; border:2px solid #e5e7eb;
+        }
+        .lead-contacts-page .table-wrap::-webkit-scrollbar-thumb:hover { background:#334155; }
+        .lead-contacts-page .table-wrap::-webkit-scrollbar-track,
+        .lead-contacts-page .table-wrap::-webkit-scrollbar-corner { background:#e5e7eb; }
+        .lead-contacts-page table.contacts-table {
+            width:max-content; min-width:100%; table-layout:auto;
+            border-collapse:separate; border-spacing:0;
+            font-size:calc(0.8125rem + 1px); background:#fff; box-sizing:border-box;
+        }
         .lead-contacts-page table.contacts-table thead th {
-            padding:.85rem .85rem; border:0; border-bottom:1px solid var(--lc-border);
-            background:#f8fafc; color:#6b7280; font-size:.78rem; font-weight:700; white-space:nowrap;
-            text-transform:none; letter-spacing:.01em;
+            padding:.85rem .75rem; border:0; border-bottom:1px solid var(--lc-border);
+            background:#fff; color:#6b7280; font-size:calc(0.72rem + 1px); font-weight:700;
+            white-space:nowrap; text-transform:uppercase; letter-spacing:.04em;
+            vertical-align:middle; position:sticky; top:0; z-index:3;
+            box-shadow:inset 0 -1px 0 var(--lc-border); user-select:none; line-height:1.2;
         }
         .lead-contacts-page table.contacts-table thead th .lc-th-sort {
-            display:inline-flex; align-items:center; gap:.3rem; color:inherit;
+            display:inline-flex; align-items:center; gap:.25rem; color:inherit; white-space:nowrap;
         }
-        .lead-contacts-page table.contacts-table thead th .lc-th-sort i { font-size:.65rem; opacity:.55; }
+        .lead-contacts-page table.contacts-table thead th .lc-th-sort i { font-size:.62rem; opacity:.55; }
+        .lead-contacts-page table.contacts-table thead th .lc-th-sort.is-sortable { cursor:pointer; user-select:none; }
+        .lead-contacts-page table.contacts-table thead th .lc-th-sort.is-sortable:hover { color:#111827; }
+        .lead-contacts-page table.contacts-table thead th.lc-th-num,
+        .lead-contacts-page table.contacts-table tbody td.lc-td-num { text-align:right; }
+        .lead-contacts-page table.contacts-table thead th.lc-th-num .lc-th-sort { justify-content:flex-end; width:100%; }
+        .lead-contacts-page .lc-tour-metric {
+            display:inline-block; font-weight:700; font-variant-numeric:tabular-nums;
+            letter-spacing:.01em; white-space:nowrap;
+        }
+        .lead-contacts-page .lc-tour-metric.is-count { color:#334155; }
+        .lead-contacts-page .lc-tour-metric.is-value { color:#1e3a8a; }
+        .lead-contacts-page .lc-tour-metric.is-paid { color:#15803d; }
+        .lead-contacts-page .lc-tour-metric.is-out { color:#dc2626; }
         .lead-contacts-page table.contacts-table tbody td {
-            padding:.9rem .85rem; border-bottom:1px solid #eef2f7; color:#4b5563; vertical-align:middle; white-space:nowrap;
+            padding:.35rem .75rem; border-bottom:1px solid #f3f4f6; color:#374151;
+            vertical-align:middle; white-space:nowrap; background:#fff; line-height:1.35;
         }
-        .lead-contacts-page table.contacts-table tbody tr:hover { background:#f9fafb; }
-        .lead-contacts-page .lc-check { width:18px; height:18px; margin:0; vertical-align:middle; }
-        .lead-contacts-page .lc-contact-cell { display:flex; align-items:center; gap:.7rem; min-width:200px; }
+        .lead-contacts-page table.contacts-table tbody tr:hover td { background:#fafafa; }
+        .lead-contacts-page table.contacts-table tbody tr:last-child td { border-bottom:1px solid var(--lc-border); }
+        .lead-contacts-page table.contacts-table .col-check { width:36px; min-width:36px; text-align:center; padding-left:.45rem; padding-right:.35rem; }
+        .lead-contacts-page table.contacts-table .col-contact { width:280px; min-width:248px; max-width:280px; }
+        .lead-contacts-page table.contacts-table tbody td.col-contact { white-space:normal; }
+        .lead-contacts-page table.contacts-table .col-id,
+        .lead-contacts-page table.contacts-table .col-mobile,
+        .lead-contacts-page table.contacts-table .col-source,
+        .lead-contacts-page table.contacts-table .col-family,
+        .lead-contacts-page table.contacts-table .col-referrals,
+        .lead-contacts-page table.contacts-table .col-tours,
+        .lead-contacts-page table.contacts-table .col-value,
+        .lead-contacts-page table.contacts-table .col-paid,
+        .lead-contacts-page table.contacts-table .col-outstanding { width:auto; }
+        .lead-contacts-page table.contacts-table thead th.col-actions,
+        .lead-contacts-page table.contacts-table tbody td.col-actions {
+            position:sticky; right:0; width:108px; min-width:108px; max-width:108px;
+            padding-left:.4rem; padding-right:.45rem; text-align:center; white-space:nowrap;
+            box-shadow:-8px 0 10px -8px rgba(15,23,42,.18);
+        }
+        .lead-contacts-page table.contacts-table thead th.col-actions { z-index:5; background:#fff; }
+        .lead-contacts-page table.contacts-table tbody td.col-actions { z-index:2; overflow:visible; }
+        .lead-contacts-page .lc-check { width:15px; height:15px; margin:0; vertical-align:middle; cursor:pointer; }
+        .lead-contacts-page .lc-contact-cell { display:flex; align-items:center; gap:.45rem; min-width:0; }
+        .lead-contacts-page .lc-contact-meta { min-width:0; }
         .lead-contacts-page .lc-avatar {
-            width: 38px; height: 38px; flex: 0 0 38px; display: inline-flex; align-items: center; justify-content: center;
-            border-radius: 50%; font-size: .82rem; font-weight: 700; overflow: hidden; background: #e2e8f0; color: #475569;
-            border: 0; padding: 0;
+            width:28px; height:28px; flex:0 0 28px; display:inline-flex; align-items:center; justify-content:center;
+            border-radius:50%; font-size:.68rem; font-weight:700; letter-spacing:.02em; overflow:hidden;
+            background:#e0f2fe; color:#0369a1; border:0; padding:0; line-height:1;
         }
         .lead-contacts-page .lc-avatar.has-photo {
-            cursor: pointer;
-            transition: transform .12s ease, box-shadow .12s ease;
+            cursor:pointer;
+            transition:transform .12s ease, box-shadow .12s ease;
         }
         .lead-contacts-page .lc-avatar.has-photo:hover {
-            transform: scale(1.06);
-            box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(225, 29, 46, .35);
+            transform:scale(1.06);
+            box-shadow:0 0 0 2px #fff, 0 0 0 4px rgba(225, 29, 46, .35);
         }
         .lead-contacts-page .lc-avatar img {
-            width: 100%; height: 100%; object-fit: cover; display: block;
-            pointer-events: none;
+            width:100%; height:100%; object-fit:cover; display:block;
+            pointer-events:none;
         }
-        .lead-contacts-page .lc-contact-name { color:var(--lc-text); font-size:.95rem; font-weight:700; line-height:1.25; }
-        .lead-contacts-page .lc-contact-email { max-width:220px; overflow:hidden; text-overflow:ellipsis; color:#9ca3af; font-size:.8rem; margin-top:.1rem; }
-        .lead-contacts-page .lc-contact-id { color:#4b5563; font-size:.88rem; font-weight:600; font-variant-numeric:tabular-nums; }
+        .lead-contacts-page .lc-contact-name { color:#111827; font-size:calc(0.8125rem + 1px); font-weight:600; line-height:1.25; white-space:normal; overflow-wrap:anywhere; word-break:break-word; }
+        .lead-contacts-page .lc-contact-email { color:#9ca3af; font-size:calc(0.72rem + 1px); margin-top:.05rem; white-space:normal; overflow-wrap:anywhere; word-break:break-word; line-height:1.25; }
+        .lead-contacts-page .lc-contact-id { color:#e53935; font-size:calc(0.8125rem + 1px); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
         .lead-contacts-page .lc-badge {
-            display:inline-flex; align-items:center; padding:.28rem .65rem; border-radius:999px;
-            background:#eafaf0; color:#16a34a; font-size:.78rem; font-weight:600;
+            display:inline-flex; align-items:center; padding:.18rem .5rem; border-radius:999px;
+            background:#eafaf0; color:#16a34a; font-size:calc(0.72rem + 1px); font-weight:600; line-height:1.25;
         }
         .lead-contacts-page .lc-badge.source-lead { background:#eff6ff; color:#2563eb; }
         .lead-contacts-page .lc-badge.source-manual { background:#fff7ed; color:#ea580c; }
         .lead-contacts-page .lc-profile-status { background:#ecfdf5; color:#059669; }
         .lead-contacts-page .lc-profile-status.pending { background:#fff7ed; color:#d97706; }
-        .lead-contacts-page .lc-family-count { display:inline-flex; align-items:center; gap:.4rem; color:#4b5563; font-size:.9rem; }
-        .lead-contacts-page .lc-family-count i { color:#9ca3af; }
+        .lead-contacts-page .lc-family-count { display:inline-flex; align-items:center; gap:.3rem; color:#4b5563; font-size:calc(0.8125rem + 1px); }
+        .lead-contacts-page .lc-family-count i { color:#9ca3af; font-size:.75rem; }
         .lead-contacts-page .lc-activity {
             display:inline-flex; align-items:center; gap:.4rem; color:#4b5563; font-size:.88rem;
         }
         .lead-contacts-page .lc-activity-dot {
             width:8px; height:8px; border-radius:50%; background:#22c55e; flex:0 0 auto;
         }
-        .lead-contacts-page .lc-actions { display:inline-flex; align-items:center; gap:2px; flex-wrap:nowrap; }
+        .lead-contacts-page .lc-actions { display:inline-flex; align-items:center; justify-content:center; gap:4px; flex-wrap:nowrap; }
         .lead-contacts-page .lc-actions .btn {
-            width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center;
-            padding:0; border:0; border-radius:8px; background:transparent; color:#6b7280; font-size:.88rem;
+            width:28px; height:28px; min-width:28px; min-height:28px; flex:0 0 28px;
+            display:inline-flex; align-items:center; justify-content:center;
+            padding:0; border:1px solid transparent; border-radius:7px; background:transparent;
+            font-size:calc(0.72rem + 1px); line-height:1;
+            transition:background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
         }
-        .lead-contacts-page .lc-actions .btn:hover { background:#fff1f2; color:var(--lc-red); }
-        .lead-contacts-page .lc-actions .js-lc-whatsapp:hover { background:#ecfdf5; color:#16a34a; }
-        .lead-contacts-page .lc-more { position:relative; display:inline-block; }
+        .lead-contacts-page .lc-actions .js-lc-view { background:#e8f5e9; border-color:#c8e6c9; color:#2e7d32; }
+        .lead-contacts-page .lc-actions .js-lc-view:hover { background:#c8e6c9; border-color:#a5d6a7; color:#1b5e20; box-shadow:0 1px 3px rgba(46,125,50,.15); }
+        .lead-contacts-page .lc-actions .js-lc-edit { background:#eef2ff; border-color:#c7d2fe; color:#4338ca; }
+        .lead-contacts-page .lc-actions .js-lc-edit:hover { background:#e0e7ff; border-color:#a5b4fc; color:#3730a3; box-shadow:0 1px 3px rgba(67,56,202,.18); }
+        .lead-contacts-page .lc-actions .js-lc-more { background:#f5f5f5; border-color:#e0e0e0; color:#616161; }
+        .lead-contacts-page .lc-actions .js-lc-more:hover,
+        .lead-contacts-page .lc-more.open > .js-lc-more { background:#eeeeee; border-color:#bdbdbd; color:#424242; box-shadow:0 1px 3px rgba(97,97,97,.12); }
+        .lead-contacts-page .lc-more { position:relative; display:inline-flex; }
         .lead-contacts-page .lc-more-menu {
-            display:none; position:absolute; right:0; top:calc(100% + 4px); z-index:20;
-            min-width:160px; padding:.35rem 0; border:1px solid var(--lc-border); border-radius:10px;
-            background:#fff; box-shadow:0 8px 24px rgba(15,23,42,.12);
+            display:none; position:fixed; z-index:1080;
+            min-width:188px; padding:.35rem; border:1px solid var(--lc-border); border-radius:10px;
+            background:#fff; box-shadow:0 10px 28px rgba(15,23,42,.14);
         }
         .lead-contacts-page .lc-more.open .lc-more-menu { display:block; }
-        .lead-contacts-page .lc-more-menu button {
-            display:flex; width:100%; align-items:center; gap:.5rem; border:0; background:transparent;
-            padding:.5rem .85rem; color:#374151; font-size:.86rem; text-align:left;
+        .lead-contacts-page .lc-more-menu a,
+        .lead-contacts-page .lc-more-menu button,
+        .lead-contacts-page .lc-more-menu .is-disabled {
+            display:flex; width:100%; align-items:center; gap:.55rem; border:0; background:transparent;
+            padding:.48rem .65rem; border-radius:8px; color:#374151; font-size:.84rem; font-weight:600;
+            text-align:left; text-decoration:none; line-height:1.2;
         }
-        .lead-contacts-page .lc-more-menu button:hover { background:#f9fafb; }
-        .lead-contacts-page .lc-more-menu button.text-danger { color:#e11d48; }
+        .lead-contacts-page .lc-more-menu a:hover,
+        .lead-contacts-page .lc-more-menu button:hover { background:#f8fafc; color:#111827; }
+        .lead-contacts-page .lc-more-menu i { width:16px; text-align:center; color:#6b7280; }
+        .lead-contacts-page .lc-more-menu .js-lc-whatsapp i { color:#16a34a; }
+        .lead-contacts-page .lc-more-menu .js-lc-whatsapp:hover { background:#ecfdf5; color:#166534; }
+        .lead-contacts-page .lc-more-menu .is-disabled { color:#9ca3af; cursor:not-allowed; }
+        .lead-contacts-page .lc-more-menu .is-disabled i { color:#cbd5e1; }
+        .lead-contacts-page .lc-more-menu button.text-danger,
+        .lead-contacts-page .lc-more-menu button.text-danger i { color:#e11d48; }
+        .lead-contacts-page .lc-more-menu button.text-danger:hover { background:#fff1f2; }
 
         .lead-contacts-page .lc-table-footer {
             display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;
@@ -255,8 +348,129 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
             color:#6c757d; margin:1rem 0 .5rem; padding-bottom:.35rem; border-bottom:1px solid #eef1f4;
         }
 
-        /* Contact & family modal */
+        /* Contact & family modal.
+           Confirm-tour stacking moves this modal onto body, outside .lead-contacts-page,
+           so page-level custom properties do not inherit. Define them on the modal itself. */
+        #lcFamilyModal {
+            --lc-red:#e11d2e; --lc-border:#e8eaed; --lc-muted:#6b7280; --lc-text:#111827;
+        }
         #lcFamilyModal .modal-dialog { max-width:980px; }
+        #lcFamilyModal.modal { overflow-y: auto; }
+        #ctTravellerModal.lc-family-guest-modal { z-index: 1090; }
+        #ctTravellerModal.lc-family-guest-modal .modal-dialog { max-width: 680px; }
+        #ctTravellerModal.lc-family-guest-modal .modal-content {
+            border: 0; border-radius: 16px; overflow: hidden;
+            box-shadow: 0 18px 40px rgba(15, 23, 42, .22);
+        }
+        #ctTravellerModal.lc-family-guest-modal .modal-header {
+            display: flex; align-items: center; gap: .65rem;
+            background: linear-gradient(90deg, #c8102e 0%, #e11d2e 55%, #ef3346 100%);
+            border: 0; padding: .9rem 1.05rem;
+        }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-head-icon {
+            width: 28px; height: 28px; border-radius: 8px; color: #fff;
+            display: inline-flex; align-items: center; justify-content: center; font-size: 1rem;
+        }
+        #ctTravellerModal.lc-family-guest-modal .modal-title {
+            color: #fff; font-size: 1.15rem; font-weight: 700; margin: 0;
+        }
+        #ctTravellerModal.lc-family-guest-modal .modal-header .close {
+            color: #fff; opacity: 1; text-shadow: none; font-size: 1.5rem; margin: 0 0 0 auto; padding: 0;
+        }
+        #ctTravellerModal.lc-family-guest-modal .modal-body {
+            max-height: calc(100vh - 180px); overflow-y: auto; padding: 1rem 1.1rem .4rem; background: #fff;
+        }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-box {
+            border: 1px solid #e5e7eb; background: #f6f7fb; border-radius: 12px;
+            padding: .7rem .8rem; margin-bottom: .95rem;
+        }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-head {
+            display: flex; align-items: center; justify-content: space-between; gap: .7rem; margin: 0;
+        }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-title { color: #312e81; font-size: .9rem; }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-title i { color: #7c3aed; }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-sub { color: #6b7280; font-size: .74rem; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-scan-actions {
+            display: flex; align-items: center; gap: .45rem; flex: 0 0 auto;
+        }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-hint {
+            width: 132px; flex: 0 0 132px; height: 34px; border-radius: 8px; background: #fff;
+            padding-top: 0; padding-bottom: 0;
+        }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-drop { display: none; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-upload {
+            height: 34px; border: 0; border-radius: 8px; padding: 0 .8rem;
+            background: #6d28d9; color: #fff; font-size: .8rem; font-weight: 700;
+            display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap;
+        }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-upload:hover { background: #5b21b6; color: #fff; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-section { margin-bottom: .95rem; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-section-title {
+            display: flex; align-items: center; gap: .45rem; margin: 0 0 .65rem;
+            color: #111827; font-size: .95rem; font-weight: 700;
+        }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-section-title i { color: #e11d2e; width: 16px; text-align: center; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-grid { display: grid; gap: .7rem .75rem; margin-bottom: .7rem; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-2 { grid-template-columns: 1fr 1fr; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-3 { grid-template-columns: 1.3fr .85fr .85fr; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-4 { grid-template-columns: 1.2fr .75fr .9fr 1.05fr; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-4eq { grid-template-columns: repeat(4, 1fr); }
+        #ctTravellerModal.lc-family-guest-modal .form-group {
+            margin-bottom: 0; width: 100%; max-width: none; flex: none;
+            padding-left: 0; padding-right: 0;
+        }
+        #ctTravellerModal.lc-family-guest-modal .ct-label,
+        #ctTravellerModal.lc-family-guest-modal label {
+            display: block; margin: 0 0 .28rem; color: #111827; font-size: .78rem; font-weight: 700;
+            white-space: nowrap;
+        }
+        #ctTravellerModal.lc-family-guest-modal .form-control { width: 100%; }
+        #ctTravellerModal.lc-family-guest-modal .form-control {
+            height: 38px; border-radius: 8px; border-color: #e5e7eb; font-size: .86rem; color: #111827;
+            box-shadow: none;
+        }
+        #ctTravellerModal.lc-family-guest-modal .form-control:focus {
+            border-color: #fca5a5; box-shadow: 0 0 0 .12rem rgba(225, 29, 46, .12);
+        }
+        #ctTravellerModal.lc-family-guest-modal .form-control.ct-scan-hint { height: 34px; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-field-icon { position: relative; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-field-icon > i {
+            position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+            color: #9ca3af; font-size: .8rem; pointer-events: none;
+        }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-field-icon .form-control { padding-left: 2.05rem; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-date { position: relative; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-date-native {
+            position: absolute; inset: 0; width: 100%; height: 38px; opacity: 0; pointer-events: none;
+        }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-date-native.is-picking {
+            opacity: 1; pointer-events: auto; z-index: 2;
+        }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-date-text { padding-right: 2.1rem; }
+        #ctTravellerModal.lc-family-guest-modal .lc-fm-date-btn {
+            position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+            border: 0; background: transparent; color: #6b7280; padding: 0; line-height: 1;
+        }
+        #ctTravellerModal.lc-family-guest-modal .modal-footer {
+            border-top: 1px solid #f1f5f9; padding: .8rem 1.1rem 1rem; background: #fff;
+        }
+        #ctTravellerModal.lc-family-guest-modal .modal-footer .btn {
+            min-width: 108px; height: 38px; border-radius: 8px; font-weight: 700;
+        }
+        #ctTravellerModal.lc-family-guest-modal .modal-footer .btn-outline-secondary {
+            background: #fff; border-color: #d1d5db; color: #111827;
+        }
+        #ctTravellerModal.lc-family-guest-modal #ctTravellerSaveBtn {
+            background: #e11d2e; border-color: #e11d2e; color: #fff;
+        }
+        #ctTravellerModal.lc-family-guest-modal #ctTravellerSaveBtn:hover { background: #c81a28; border-color: #c81a28; }
+        @media (max-width: 640px) {
+            #ctTravellerModal.lc-family-guest-modal .ct-scan-head { flex-wrap: wrap; }
+            #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-2,
+            #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-3,
+            #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-4,
+            #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-4eq { grid-template-columns: 1fr; }
+        }
         #lcFamilyModal .modal-content {
             border:0; border-radius:20px; overflow:hidden;
             box-shadow:0 20px 50px rgba(15,23,42,.18);
@@ -271,9 +485,10 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         #lcFamilyModal .lc-modal-brand-icon {
             width:46px; height:46px; flex:0 0 46px; border-radius:50%;
             display:inline-flex; align-items:center; justify-content:center;
-            background:var(--lc-red); color:#fff; font-size:1.1rem;
+            background:#e11d2e; color:#fff; font-size:1.1rem;
             box-shadow:0 6px 16px rgba(225,29,46,.28);
         }
+        #lcFamilyModal .lc-modal-brand-icon i { color:#fff; opacity:1; }
         #lcFamilyModal .lc-modal-head-text { flex:1 1 auto; min-width:0; padding-top:.1rem; }
         #lcFamilyModal .lc-modal-title {
             margin:0; color:#111827; font-size:1.35rem; font-weight:700; line-height:1.25;
@@ -307,7 +522,7 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
             position: relative; z-index: 1;
             width: 64px; height: 64px; flex: 0 0 64px; border-radius: 50%;
             display: inline-flex; align-items: center; justify-content: center;
-            background: var(--lc-red); color: #fff; font-size: 1.25rem; font-weight: 700;
+            background: #e11d2e; color: #fff; font-size: 1.25rem; font-weight: 700;
             box-shadow: 0 6px 16px rgba(225,29,46,.3);
             overflow: hidden;
             border: 0; padding: 0;
@@ -334,58 +549,98 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         }
         #lcFamilyModal .lc-primary-name .lc-verified {
             width:18px; height:18px; border-radius:50%; display:inline-flex;
-            align-items:center; justify-content:center; background:var(--lc-red); color:#fff; font-size:.65rem;
+            align-items:center; justify-content:center; background:#e11d2e; color:#fff; font-size:.65rem;
         }
         #lcFamilyModal .lc-primary-details {
             display:flex; flex-wrap:wrap; gap:.4rem 1rem; color:#4b5563; font-size:.9rem;
         }
         #lcFamilyModal .lc-primary-details span { display:inline-flex; align-items:center; gap:.4rem; }
-        #lcFamilyModal .lc-primary-details i { color:var(--lc-red); width:14px; text-align:center; }
+        #lcFamilyModal .lc-primary-details i { color:#e11d2e; width:14px; text-align:center; }
         #lcFamilyModal .lc-primary-actions { position:relative; z-index:1; display:flex; gap:.4rem; margin-left:auto; }
         #lcFamilyModal .lc-primary-actions .btn {
-            border-color:#fca5a5; color:var(--lc-red); background:#fff; font-weight:600; border-radius:10px;
+            border-color:#fca5a5; color:#e11d2e; background:#fff; font-weight:600; border-radius:10px;
         }
         #lcFamilyModal .lc-primary-actions .btn:hover { background:#fff1f2; color:#b91c1c; border-color:#f87171; }
         #lcFamilyModal .lc-members-hd {
-            display:flex; align-items:center; justify-content:space-between; gap:.5rem;
-            margin-bottom:.75rem;
+            display:flex; align-items:center; justify-content:space-between; gap:.75rem;
+            margin-bottom:.7rem;
         }
         #lcFamilyModal .lc-members-hd h6 {
             margin:0; color:#111827; font-size:1rem; font-weight:700;
             display:inline-flex; align-items:center; gap:.45rem;
         }
-        #lcFamilyModal .lc-members-hd h6 i { color:var(--lc-red); }
+        #lcFamilyModal .lc-members-hd h6 i { color:#e11d2e; }
         #lcFamilyModal .lc-members-count {
             color:#6b7280; font-size:.85rem; font-weight:600;
         }
-        #lcFamilyModal .lc-member-list { display:flex; flex-direction:column; gap:.65rem; }
-        #lcFamilyModal .lc-member-item {
-            display:flex; align-items:center; gap:.85rem; flex-wrap:wrap;
-            padding:.85rem .95rem; border:1px solid #e5e7eb; border-radius:14px; background:#fff;
-            transition:border-color .15s ease, box-shadow .15s ease;
+        #lcFamilyModal .lc-family-count-badge {
+            min-width:22px; height:22px; padding:0 .4rem; border-radius:999px;
+            display:inline-flex; align-items:center; justify-content:center;
+            background:#e11d2e; color:#fff; font-size:.75rem; font-weight:700; line-height:1;
         }
-        #lcFamilyModal .lc-member-item:hover {
-            border-color:#fecaca; box-shadow:0 4px 14px rgba(225,29,46,.06);
+        #lcFamilyModal .lc-family-add-btn {
+            height:36px; padding:0 .9rem; border:0; border-radius:8px;
+            background:#e11d2e; color:#fff; font-size:.86rem; font-weight:700;
+            display:inline-flex; align-items:center; gap:.35rem; white-space:nowrap;
+        }
+        #lcFamilyModal .lc-family-add-btn:hover,
+        #lcFamilyModal .lc-family-add-btn:focus { background:#c81a28; color:#fff; }
+        #lcFamilyModal .lc-member-list { display:block; }
+        #lcFamilyModal .lc-member-table-wrap {
+            border:1px solid #e5e7eb; border-radius:12px; overflow:auto; background:#fff;
+        }
+        #lcFamilyModal .lc-member-table {
+            width:100%; margin:0; border-collapse:collapse; min-width:680px;
+        }
+        #lcFamilyModal .lc-member-table th {
+            background:#f3f4f6; color:#6b7280; font-size:.78rem; font-weight:700;
+            text-align:left; padding:.7rem .85rem; border-bottom:1px solid #e5e7eb; white-space:nowrap;
+        }
+        #lcFamilyModal .lc-member-table td {
+            padding:.72rem .85rem; border-bottom:1px solid #f1f5f9; color:#374151;
+            font-size:.88rem; vertical-align:middle; white-space:nowrap;
+        }
+        #lcFamilyModal .lc-member-table tbody tr:last-child td { border-bottom:0; }
+        #lcFamilyModal .lc-member-table tbody tr:hover td { background:#fafafa; }
+        #lcFamilyModal .lc-member-namecell {
+            display:flex; align-items:center; gap:.65rem; min-width:0;
         }
         #lcFamilyModal .lc-member-avatar {
-            width:44px; height:44px; flex:0 0 44px; border-radius:50%;
+            width:34px; height:34px; flex:0 0 34px; border-radius:50%;
             display:inline-flex; align-items:center; justify-content:center;
-            background:linear-gradient(145deg, #ef4444, #fb7185); color:#fff; font-size:.88rem; font-weight:700;
+            color:#fff; font-size:.72rem; font-weight:700;
         }
-        #lcFamilyModal .lc-member-info { flex:1 1 180px; min-width:0; }
-        #lcFamilyModal .lc-member-name { color:#111827; font-size:.98rem; font-weight:700; }
-        #lcFamilyModal .lc-member-sub { color:#6b7280; font-size:.84rem; margin-top:.2rem; }
-        #lcFamilyModal .lc-member-actions { display:flex; gap:.35rem; margin-left:auto; }
+        #lcFamilyModal .lc-member-name { color:#111827; font-size:.9rem; font-weight:700; }
+        #lcFamilyModal .lc-member-type {
+            display:inline-flex; align-items:center; padding:.15rem .55rem; border-radius:999px;
+            font-size:.75rem; font-weight:700; line-height:1.3;
+        }
+        #lcFamilyModal .lc-member-type.is-adult { background:#dcfce7; color:#15803d; }
+        #lcFamilyModal .lc-member-type.is-child { background:#dbeafe; color:#1d4ed8; }
+        #lcFamilyModal .lc-member-type.is-infant { background:#fef3c7; color:#b45309; }
+        #lcFamilyModal .lc-member-docs {
+            border:0; background:transparent; padding:0; color:#2563eb; font-size:.86rem; font-weight:600;
+            display:inline-flex; align-items:center; gap:.35rem;
+        }
+        #lcFamilyModal .lc-member-docs.is-empty { color:#94a3b8; font-weight:600; }
+        #lcFamilyModal .lc-member-docs:hover { color:#1d4ed8; text-decoration:underline; }
+        #lcFamilyModal .lc-member-actions { display:flex; align-items:center; gap:.55rem; }
         #lcFamilyModal .lc-member-actions .btn {
-            width:34px; height:34px; padding:0; border-radius:9px; border:1px solid #e5e7eb;
-            background:#fff; color:#6b7280; display:inline-flex; align-items:center; justify-content:center;
+            width:28px; height:28px; padding:0; border:0; border-radius:6px;
+            background:transparent; display:inline-flex; align-items:center; justify-content:center;
+            font-size:.92rem;
         }
-        #lcFamilyModal .lc-member-actions .btn:hover { background:#fff1f2; color:var(--lc-red); border-color:#fecaca; }
-        #lcFamilyModal .lc-member-actions .js-lc-del-family { color:#e11d48; }
-        #lcFamilyModal .lc-member-actions .js-lc-del-family:hover { background:#fef2f2; border-color:#fecaca; }
+        #lcFamilyModal .lc-member-actions .js-lc-member-view { color:#6b7280; }
+        #lcFamilyModal .lc-member-actions .js-lc-edit-family { color:#f59e0b; }
+        #lcFamilyModal .lc-member-actions .js-lc-del-family { color:#ef4444; }
+        #lcFamilyModal .lc-member-actions .btn:hover { background:#f8fafc; }
         #lcFamilyModal .lc-member-empty {
             padding:1.2rem; border:1px dashed #fca5a5; border-radius:12px;
             text-align:center; color:#6b7280; background:#fff7f7; font-size:.9rem;
+        }
+        @media (max-width: 640px) {
+            #lcFamilyModal .lc-members-hd { flex-wrap:wrap; }
+            #lcFamilyModal .lc-family-add-btn { width:100%; justify-content:center; }
         }
         #lcFamilyModal .lc-pax-add-wrap {
             display:none; margin-top:1.15rem; padding:1rem 1.05rem;
@@ -398,7 +653,7 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         }
         #lcFamilyModal .lc-pax-add-title i {
             width:26px; height:26px; border-radius:7px; display:inline-flex;
-            align-items:center; justify-content:center; border:1px dashed #f87171; color:var(--lc-red); font-size:.8rem;
+            align-items:center; justify-content:center; border:1px dashed #f87171; color:#e11d2e; font-size:.8rem;
         }
         #lcFamilyModal .lc-pax-rows { display:flex; flex-direction:column; gap:.65rem; }
         #lcFamilyModal .lc-pax-row {
@@ -413,7 +668,7 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
             display:block; margin:0 0 .28rem; color:#374151; font-size:.78rem; font-weight:700;
         }
         #lcFamilyModal .lc-pax-row .lc-pax-age {
-            margin-left:.35rem; color:var(--lc-red); font-weight:600; font-size:.72rem;
+            margin-left:.35rem; color:#e11d2e; font-weight:600; font-size:.72rem;
         }
         #lcFamilyModal .lc-pax-row .form-control {
             height:38px; padding:.25rem .55rem; font-size:.88rem; border-color:#e5e7eb; border-radius:10px;
@@ -429,8 +684,9 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         #lcFamilyModal .lc-attach-btn {
             border:1px solid #e5e7eb; background:#fff; color:#6b7280;
         }
-        #lcFamilyModal .lc-attach-btn.has-file { border-color:#fca5a5; color:var(--lc-red); background:#fff1f2; }
-        #lcFamilyModal .lc-pax-add-submit { background:var(--lc-red); border-color:var(--lc-red); color:#fff; }
+        #lcFamilyModal .lc-attach-btn.has-file { border-color:#fca5a5; color:#e11d2e; background:#fff1f2; }
+        #lcFamilyModal .lc-pax-add-submit { background:#e11d2e; border-color:#e11d2e; color:#fff; }
+        #lcFamilyModal .lc-pax-add-submit i { color:#fff; opacity:1; }
         #lcFamilyModal .lc-pax-add-submit:hover { background:#c81a28; border-color:#c81a28; color:#fff; }
         #lcFamilyModal .lc-pax-add-submit.is-remove {
             background:#fff; border:1px solid #fecaca; color:#e11d48;
@@ -468,12 +724,22 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         #lcFamilyModal .modal-footer.lc-family-footer .btn-outline-secondary {
             border-color:#d1d5db; color:#111827; background:#fff;
         }
-        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn {
-            background:var(--lc-red); border-color:var(--lc-red); color:#fff;
+        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn,
+        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn:focus {
+            background:#e11d2e; border-color:#e11d2e; color:#fff;
             box-shadow:0 6px 16px rgba(225,29,46,.25);
+            opacity:1;
         }
-        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn:hover {
+        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn i,
+        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn .lc-footer-btn-label {
+            color:#fff; opacity:1;
+        }
+        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn:hover,
+        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn:focus:hover {
             background:#c81a28; border-color:#c81a28; color:#fff;
+        }
+        #lcFamilyModal .modal-footer.lc-family-footer #lcFamilyModalAddBtn:disabled {
+            background:#e11d2e; border-color:#e11d2e; color:#fff; opacity:.7;
         }
 
         /* Tour History */
@@ -960,22 +1226,23 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
                             <table class="contacts-table" id="contactsTable">
                                 <thead>
                                     <tr>
-                                        <th style="width:42px;"><input type="checkbox" class="lc-check" id="lcSelectAll" title="Select all"></th>
-                                        <th><span class="lc-th-sort">Contact ID <i class="fas fa-sort"></i></span></th>
-                                        <th><span class="lc-th-sort">Contact <i class="fas fa-sort"></i></span></th>
-                                        <th><span class="lc-th-sort">Mobile <i class="fas fa-sort"></i></span></th>
-                                        <th><span class="lc-th-sort">Source <i class="fas fa-sort"></i></span></th>
-                                        <th><span class="lc-th-sort">Family Members <i class="fas fa-sort"></i></span></th>
-                                        <th><span class="lc-th-sort">Referrals <i class="fas fa-sort"></i></span></th>
-                                        <th><span class="lc-th-sort">Added On <i class="fas fa-sort"></i></span></th>
-                                        <th><span class="lc-th-sort">Profile Status <i class="fas fa-sort"></i></span></th>
-                                        <th><span class="lc-th-sort">Last Activity <i class="fas fa-sort"></i></span></th>
-                                        <th class="text-right">Actions</th>
+                                        <th class="col-check"><input type="checkbox" class="lc-check" id="lcSelectAll" title="Select all"></th>
+                                        <th class="col-id"><span class="lc-th-sort">Contact ID <i class="fas fa-sort"></i></span></th>
+                                        <th class="col-contact"><span class="lc-th-sort">Contact <i class="fas fa-sort"></i></span></th>
+                                        <th class="col-mobile"><span class="lc-th-sort">Mobile <i class="fas fa-sort"></i></span></th>
+                                        <th class="col-source"><span class="lc-th-sort">Source <i class="fas fa-sort"></i></span></th>
+                                        <th class="col-family"><span class="lc-th-sort">Family Members <i class="fas fa-sort"></i></span></th>
+                                        <th class="col-referrals"><span class="lc-th-sort">Referrals <i class="fas fa-sort"></i></span></th>
+                                        <th class="lc-th-num col-tours"><span class="lc-th-sort is-sortable" data-sort="tours" role="button" tabindex="0">Total Tours <i class="fas fa-sort"></i></span></th>
+                                        <th class="lc-th-num col-value"><span class="lc-th-sort is-sortable" data-sort="value" role="button" tabindex="0">Total Booking Value <i class="fas fa-sort"></i></span></th>
+                                        <th class="lc-th-num col-paid"><span class="lc-th-sort is-sortable" data-sort="paid" role="button" tabindex="0">Total Paid Amount <i class="fas fa-sort"></i></span></th>
+                                        <th class="lc-th-num col-outstanding"><span class="lc-th-sort is-sortable" data-sort="outstanding" role="button" tabindex="0">Total Outstanding <i class="fas fa-sort"></i></span></th>
+                                        <th class="col-actions">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <?php if (empty($contacts)) { ?>
-                                        <tr><td colspan="11" class="text-center text-muted py-4">No contacts yet. Add a contact or create a lead in CRM.</td></tr>
+                                        <tr><td colspan="12" class="text-center text-muted py-4">No contacts yet. Add a contact or create a lead in CRM.</td></tr>
                                     <?php } else { ?>
                                         <?php foreach ($contacts as $index => $c) {
                                             $name = trim((string) ($c['customer_name'] ?? ''));
@@ -998,6 +1265,11 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
                                             $profilePhoto = trim((string) ($c['profile_photo'] ?? ''));
                                             $createdTs = $createdAt !== '' ? (int) strtotime($createdAt) : 0;
                                             $referralCount = (int) ($c['referral_count'] ?? 0);
+                                            $tourSummary = $contactTourSummaries[$source . ':' . $refId] ?? tpEmptyContactTourSummary();
+                                            $totalTours = (int) ($tourSummary['total_tours'] ?? 0);
+                                            $bookingValue = (float) ($tourSummary['total_booking_value'] ?? 0);
+                                            $paidAmount = (float) ($tourSummary['total_paid'] ?? 0);
+                                            $outstandingAmount = (float) ($tourSummary['total_outstanding'] ?? 0);
                                         ?>
                                             <tr data-source="<?= htmlspecialchars($source, ENT_QUOTES, 'UTF-8') ?>"
                                                 data-profile="<?= $hasProf ? 'complete' : 'pending' ?>"
@@ -1005,13 +1277,19 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
                                                 data-family-count="<?= $fc ?>"
                                                 data-referral-count="<?= $referralCount ?>"
                                                 data-created="<?= $createdTs ?>"
+                                                data-added="<?= htmlspecialchars($addedOn, ENT_QUOTES, 'UTF-8') ?>"
+                                                data-activity="<?= htmlspecialchars($activity, ENT_QUOTES, 'UTF-8') ?>"
+                                                data-tours="<?= $totalTours ?>"
+                                                data-booking-value="<?= htmlspecialchars((string) $bookingValue, ENT_QUOTES, 'UTF-8') ?>"
+                                                data-paid="<?= htmlspecialchars((string) $paidAmount, ENT_QUOTES, 'UTF-8') ?>"
+                                                data-outstanding="<?= htmlspecialchars((string) $outstandingAmount, ENT_QUOTES, 'UTF-8') ?>"
                                                 data-name="<?= htmlspecialchars(strtolower($name), ENT_QUOTES, 'UTF-8') ?>"
                                                 data-ref-id="<?= $refId ?>"
                                                 data-photo="<?= htmlspecialchars($profilePhoto, ENT_QUOTES, 'UTF-8') ?>"
                                                 data-search="<?= htmlspecialchars(strtolower($name . ' ' . $phone . ' ' . $email . ' ' . $contactId), ENT_QUOTES, 'UTF-8') ?>">
-                                                <td><input type="checkbox" class="lc-check lc-row-check"></td>
-                                                <td><span class="lc-contact-id"><?= htmlspecialchars($contactId) ?></span></td>
-                                                <td>
+                                                <td class="col-check"><input type="checkbox" class="lc-check lc-row-check"></td>
+                                                <td class="col-id"><span class="lc-contact-id"><?= htmlspecialchars($contactId) ?></span></td>
+                                                <td class="col-contact">
                                                     <div class="lc-contact-cell">
                                                         <?php if ($profilePhoto !== '') { ?>
                                                             <button type="button" class="lc-avatar has-photo js-lc-avatar-view" title="View profile photo" data-photo="<?= htmlspecialchars($profilePhoto, ENT_QUOTES, 'UTF-8') ?>" data-name="<?= htmlspecialchars($name !== '' ? $name : 'Profile photo', ENT_QUOTES, 'UTF-8') ?>">
@@ -1020,20 +1298,21 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
                                                         <?php } else { ?>
                                                             <span class="lc-avatar" style="background:<?= $av['bg'] ?>;color:<?= $av['fg'] ?>;"><?= htmlspecialchars($initials) ?></span>
                                                         <?php } ?>
-                                                        <div>
+                                                        <div class="lc-contact-meta">
                                                             <div class="lc-contact-name"><?= htmlspecialchars($name !== '' ? $name : '—', ENT_QUOTES, 'UTF-8') ?></div>
                                                             <div class="lc-contact-email"><?= htmlspecialchars($email !== '' ? $email : 'No email', ENT_QUOTES, 'UTF-8') ?></div>
                                                         </div>
                                                     </div>
                                                 </td>
-                                                <td><?= htmlspecialchars($phone !== '' ? $phone : '—', ENT_QUOTES, 'UTF-8') ?></td>
-                                                <td><span class="lc-badge source-<?= $source === 'manual' ? 'manual' : 'lead' ?>"><?= $source === 'manual' ? 'Manual' : 'Lead' ?></span></td>
-                                                <td><span class="lc-family-count"><i class="fas fa-user-friends"></i><span data-family-count><?= $fc ?></span></span></td>
-                                                <td><span class="lc-family-count" title="Leads referred by this contact"><i class="fas fa-user-plus"></i><span><?= $referralCount ?></span></span></td>
-                                                <td><?= htmlspecialchars($addedOn) ?></td>
-                                                <td><span class="lc-badge lc-profile-status <?= $hasProf ? '' : 'pending' ?>"><?= $hasProf ? 'Completed' : 'Pending' ?></span></td>
-                                                <td><span class="lc-activity"><span class="lc-activity-dot"></span><?= htmlspecialchars($activity) ?></span></td>
-                                                <td class="text-right">
+                                                <td class="col-mobile"><?= htmlspecialchars($phone !== '' ? $phone : '—', ENT_QUOTES, 'UTF-8') ?></td>
+                                                <td class="col-source"><span class="lc-badge source-<?= $source === 'manual' ? 'manual' : 'lead' ?>"><?= $source === 'manual' ? 'Manual' : 'Lead' ?></span></td>
+                                                <td class="col-family"><span class="lc-family-count"><i class="fas fa-user-friends"></i><span data-family-count><?= $fc ?></span></span></td>
+                                                <td class="col-referrals"><span class="lc-family-count" title="Leads referred by this contact"><i class="fas fa-user-plus"></i><span><?= $referralCount ?></span></span></td>
+                                                <td class="lc-td-num col-tours"><span class="lc-tour-metric is-count"><?= $totalTours ?></span></td>
+                                                <td class="lc-td-num col-value"><span class="lc-tour-metric is-value"><?= htmlspecialchars(lcInr($bookingValue)) ?></span></td>
+                                                <td class="lc-td-num col-paid"><span class="lc-tour-metric is-paid"><?= htmlspecialchars(lcInr($paidAmount)) ?></span></td>
+                                                <td class="lc-td-num col-outstanding"><span class="lc-tour-metric is-out"><?= htmlspecialchars(lcInr($outstandingAmount)) ?></span></td>
+                                                <td class="col-actions">
                                                     <div class="lc-actions">
                                                         <button type="button" class="btn js-lc-view" title="View"
                                                             data-source="<?= htmlspecialchars($source, ENT_QUOTES, 'UTF-8') ?>"
@@ -1051,35 +1330,35 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
                                                             data-email="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
                                                             <i class="fas fa-pen"></i>
                                                         </button>
-                                                        <?php if ($waPhone !== '') { ?>
-                                                        <a class="btn js-lc-whatsapp" title="WhatsApp" href="https://wa.me/<?= htmlspecialchars($waPhone, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">
-                                                            <i class="fab fa-whatsapp"></i>
-                                                        </a>
-                                                        <?php } else { ?>
-                                                        <button type="button" class="btn" title="No mobile" disabled><i class="fab fa-whatsapp"></i></button>
-                                                        <?php } ?>
-                                                        <button type="button" class="btn js-lc-docs" title="Documents"
-                                                            data-source="<?= htmlspecialchars($source, ENT_QUOTES, 'UTF-8') ?>"
-                                                            data-ref-id="<?= $refId ?>"
-                                                            data-name="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>"
-                                                            data-phone="<?= htmlspecialchars($phone, ENT_QUOTES, 'UTF-8') ?>"
-                                                            data-email="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
-                                                            <i class="far fa-file-alt"></i>
-                                                        </button>
                                                         <div class="lc-more">
-                                                            <button type="button" class="btn js-lc-more" title="More"><i class="fas fa-ellipsis-v"></i></button>
-                                                            <div class="lc-more-menu">
-                                                                <button type="button" class="js-lc-view"
+                                                            <button type="button" class="btn js-lc-more" title="More options" aria-label="More options" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis-v"></i></button>
+                                                            <div class="lc-more-menu" role="menu">
+                                                                <?php if ($waPhone !== '') { ?>
+                                                                <a class="js-lc-whatsapp" role="menuitem" title="WhatsApp" href="https://wa.me/<?= htmlspecialchars($waPhone, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener">
+                                                                    <i class="fab fa-whatsapp"></i><span>WhatsApp</span>
+                                                                </a>
+                                                                <?php } else { ?>
+                                                                <span class="is-disabled" title="No mobile"><i class="fab fa-whatsapp"></i><span>WhatsApp</span></span>
+                                                                <?php } ?>
+                                                                <button type="button" class="js-lc-docs" role="menuitem"
                                                                     data-source="<?= htmlspecialchars($source, ENT_QUOTES, 'UTF-8') ?>"
                                                                     data-ref-id="<?= $refId ?>"
                                                                     data-name="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>"
                                                                     data-phone="<?= htmlspecialchars($phone, ENT_QUOTES, 'UTF-8') ?>"
                                                                     data-email="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
-                                                                    <i class="far fa-eye"></i> View details
+                                                                    <i class="far fa-file-alt"></i><span>Documents</span>
+                                                                </button>
+                                                                <button type="button" class="js-lc-view" role="menuitem"
+                                                                    data-source="<?= htmlspecialchars($source, ENT_QUOTES, 'UTF-8') ?>"
+                                                                    data-ref-id="<?= $refId ?>"
+                                                                    data-name="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>"
+                                                                    data-phone="<?= htmlspecialchars($phone, ENT_QUOTES, 'UTF-8') ?>"
+                                                                    data-email="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>">
+                                                                    <i class="far fa-eye"></i><span>View details</span>
                                                                 </button>
                                                                 <?php if ($source === 'manual') { ?>
-                                                                <button type="button" class="text-danger js-lc-delete-contact" data-ref-id="<?= $refId ?>">
-                                                                    <i class="fas fa-trash"></i> Delete
+                                                                <button type="button" class="text-danger js-lc-delete-contact" role="menuitem" data-ref-id="<?= $refId ?>">
+                                                                    <i class="fas fa-trash"></i><span>Delete</span>
                                                                 </button>
                                                                 <?php } ?>
                                                             </div>
@@ -1111,47 +1390,6 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
             </section>
         </div>
 
-        <!-- Contact profile modal (supplier-style Add/Edit) -->
-        <div class="modal fade" id="lcProfileModal" tabindex="-1">
-            <div class="modal-dialog modal-dialog-centered lc-profile-dialog">
-                <div class="modal-content lc-profile-content">
-                    <form id="lcProfileForm" enctype="multipart/form-data">
-                        <input type="hidden" name="contact_source" id="lcProfileSource" value="lead">
-                        <input type="hidden" name="ref_id" id="lcProfileRefId" value="">
-                        <div class="modal-header lc-profile-header">
-                            <div class="lc-profile-head-main">
-                                <span class="lc-profile-head-icon" aria-hidden="true"><i class="fas fa-user-plus"></i></span>
-                                <div>
-                                    <h5 class="modal-title mb-0" id="lcProfileModalTitle">Add Contact</h5>
-                                    <p class="lc-profile-head-sub mb-0">Upload a business card or paste a screenshot</p>
-                                    <span class="sr-only" id="lcProfileLeadName"></span>
-                                </div>
-                            </div>
-                            <div class="lc-profile-head-actions">
-                                <button type="button" class="lc-ai-launch" id="lcAiLaunchBtn" aria-controls="lcAiFileInput" aria-label="Upload and auto fill">
-                                    <span class="lc-ai-launch-btn">
-                                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2 13.4 8l5.8 1.4L13.4 10.8 12 16.6 10.6 10.8 4.8 9.4 10.6 8 12 2.2zm7.2 10.3.7 2.7 2.7.7-2.7.7-.7 2.7-.7-2.7-2.7-.7 2.7-.7.7-2.7zM5.4 14.6l.6 2.2 2.2.6-2.2.6-.6 2.2-.6-2.2-2.2-.6 2.2-.6.6-2.2z"/></svg>
-                                        <span>Upload &amp; Auto Fill</span>
-                                        <span class="lc-ai-badge">AI</span>
-                                    </span>
-                                    <span class="lc-ai-launch-hint" aria-live="polite">Upload a business card or paste a screenshot</span>
-                                </button>
-                                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-                            </div>
-                        </div>
-                        <div class="modal-body lc-profile-body">
-                            <?php lcRenderPersonFields('profile'); ?>
-                            <p class="small text-danger d-none mb-0 mt-2" id="lcProfileErr"></p>
-                        </div>
-                        <div class="modal-footer lc-profile-footer">
-                            <button type="button" class="btn lc-btn-cancel" data-dismiss="modal">Cancel</button>
-                            <button type="submit" class="btn lc-btn-save" id="lcProfileSaveBtn"><i class="fas fa-check" aria-hidden="true"></i> <span id="lcProfileSaveLabel">Save Contact</span></button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-
         <!-- Contact + family list modal -->
         <div class="modal fade" id="lcFamilyModal" tabindex="-1">
             <div class="modal-dialog modal-xl modal-dialog-scrollable">
@@ -1174,16 +1412,12 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
                         </div>
 
                         <div class="lc-members-hd">
-                            <h6><i class="fas fa-users"></i> Family Members</h6>
-                            <span class="lc-members-count" id="lcMembersCount">0 members</span>
+                            <h6><i class="fas fa-users"></i> Family Members <span class="lc-family-count-badge" id="lcMembersCount">0</span></h6>
+                            <button type="button" class="lc-family-add-btn" id="lcFamilyModalAddBtn" data-mode="add">
+                                <i class="fas fa-plus"></i><span class="lc-footer-btn-label">Add Family Member</span>
+                            </button>
                         </div>
                         <div class="lc-member-list" id="lcFamilyListBody"></div>
-
-                        <div class="lc-pax-add-wrap" id="lcInlineAddWrap">
-                            <div class="lc-pax-add-title"><i class="fas fa-user-plus"></i> Add Family Member</div>
-                            <div class="lc-pax-rows" id="lcPaxRows"></div>
-                            <p class="lc-pax-err d-none mt-2 mb-0" id="lcFamilyFormErr"></p>
-                        </div>
 
                         <div class="lc-tour-history" id="lcTourHistory">
                             <div class="lc-members-hd lc-tour-hd">
@@ -1218,9 +1452,6 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
                     </div>
                     <div class="modal-footer lc-family-footer">
                         <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Close</button>
-                        <button type="button" class="btn" id="lcFamilyModalAddBtn" data-mode="add">
-                            <i class="fas fa-user-plus mr-1"></i><span class="lc-footer-btn-label">Add family member</span>
-                        </button>
                     </div>
                 </div>
             </div>
@@ -1285,8 +1516,8 @@ require_once __DIR__ . '/includes/lead_contact_person_fields.php';
         <?php include __DIR__ . '/crm/includes/confirm_tour_modals.php'; ?>
         <?php include 'includes/footer-links.php'; ?>
         <link rel="stylesheet" href="crm/assets/quotation_confirm_tour_page.css?v=2">
-        <script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
-        <script src="assets/lead_contacts.js?v=35"></script>
+        <script src="crm/assets/quotation_confirm_tour.js?v=72"></script>
+        <script src="assets/lead_contacts.js?v=43"></script>
     </div>
 </body>
 </html>

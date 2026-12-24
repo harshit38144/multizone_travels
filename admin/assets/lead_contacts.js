@@ -206,7 +206,7 @@
             }
             $row.find('.js-lc-avatar-view').attr('data-name', name);
         }
-        $row.children('td').eq(3).text(phone || '—');
+        $row.find('.col-mobile').text(phone || '—');
         $row.find('.lc-contact-email').text(email || 'No email');
 
         var idStr = String(refId);
@@ -232,11 +232,11 @@
             if ($wa.length) {
                 $wa.attr('href', 'https://wa.me/' + waPhone).attr('title', 'WhatsApp');
             } else {
-                var $disabledWa = $row.find('button[title="No mobile"]');
+                var $disabledWa = $row.find('.lc-more-menu .is-disabled[title="No mobile"]');
                 if ($disabledWa.length) {
                     $disabledWa.replaceWith(
-                        '<a class="btn js-lc-whatsapp" title="WhatsApp" href="https://wa.me/' + esc(waPhone) +
-                        '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i></a>'
+                        '<a class="js-lc-whatsapp" role="menuitem" title="WhatsApp" href="https://wa.me/' + esc(waPhone) +
+                        '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i><span>WhatsApp</span></a>'
                     );
                 }
             }
@@ -921,8 +921,7 @@
     function updateFamilyCount(source, refId, count) {
         var $row = $('tr[data-source="' + source + '"][data-ref-id="' + refId + '"]');
         $row.find('[data-family-count]').text(count).toggleClass('empty', !count);
-        var label = count === 1 ? '1 member' : (count + ' members');
-        $('#lcMembersCount').text(label);
+        $('#lcMembersCount').text(String(count));
     }
 
     function primaryDisplayName() {
@@ -1344,7 +1343,7 @@
         $('#lcFamilyModalAddBtn')
             .attr('data-mode', 'add')
             .prop('disabled', false)
-            .html('<i class="fas fa-user-plus mr-1"></i><span class="lc-footer-btn-label">Add family member</span>');
+            .html('<i class="fas fa-plus"></i><span class="lc-footer-btn-label">Add Family Member</span>');
     }
 
     function setFooterSaveMode() {
@@ -1508,6 +1507,22 @@
         syncAttachBtnState();
         scrollFamilyModalToForm();
         $('#lcPaxRows .js-lc-name').first().focus();
+    }
+
+    function openFamilyMemberModal(member) {
+        if (!window.MzGuestModal || typeof window.MzGuestModal.openFamily !== 'function') {
+            showAlert('Family member form is not available.', 'danger');
+            return;
+        }
+        window.MzGuestModal.openFamily(member || null, {
+            source: activeRef.source,
+            refId: activeRef.refId,
+            onSaved: function (res) {
+                familyCache = (res && res.family) || [];
+                bindMembersListActions();
+                showAlert((res && res.message) || 'Family member saved.');
+            }
+        });
     }
 
     function showInlineFamilyForm(member) {
@@ -1715,6 +1730,39 @@
         return '<a href="' + esc(url) + '" target="_blank" rel="noopener"><img src="' + esc(url) + '" alt=""></a>';
     }
 
+    function memberDisplayName(member) {
+        member = member || {};
+        return trimJoin([member.first_name, member.last_name]) || personName(member) || '—';
+    }
+
+    function memberAgeYears(member) {
+        member = member || {};
+        if (member.age !== null && member.age !== '' && typeof member.age !== 'undefined' && !isNaN(parseInt(member.age, 10))) {
+            return parseInt(member.age, 10);
+        }
+        var label = ageFromDob(member.date_of_birth);
+        if (!label) return null;
+        var years = parseInt(label, 10);
+        return isNaN(years) ? null : years;
+    }
+
+    function memberTypeKey(member) {
+        var stored = String((member && member.traveller_type) || '').toLowerCase();
+        if (stored === 'adult' || stored === 'child' || stored === 'infant') return stored;
+        var years = memberAgeYears(member);
+        if (years === null) return '';
+        if (years < 2) return 'infant';
+        if (years < 12) return 'child';
+        return 'adult';
+    }
+
+    function memberAvatarColor(member, index) {
+        var palette = ['#f43f5e', '#fb923c', '#8b5cf6', '#0ea5e9', '#10b981', '#e11d2e'];
+        var seed = parseInt(member && member.id, 10);
+        if (isNaN(seed) || seed <= 0) seed = index + 1;
+        return palette[seed % palette.length];
+    }
+
     function renderMembersList() {
         renderPrimaryCard();
         var $body = $('#lcFamilyListBody');
@@ -1722,37 +1770,37 @@
         updateFamilyCount(activeRef.source, activeRef.refId, count);
 
         if (!count) {
-            $body.html('<div class="lc-member-empty">No family members yet. Click <strong>Add family member</strong> below.</div>');
+            $body.html('<div class="lc-member-empty">No family members yet. Click <strong>Add Family Member</strong>.</div>');
             return;
         }
 
-        var html = '';
-        familyCache.forEach(function (m) {
-            var name = personName(m) || '—';
-            var bits = [];
-            if (m.relation) bits.push(m.relation);
-            var ageLabel = ageFromDob(m.date_of_birth);
-            if (ageLabel) bits.push(ageLabel);
-            if (m.mobile) bits.push(m.mobile);
-            if (m.email) bits.push(m.email);
-            var atts = memberAttachments(m);
-            html += '<div class="lc-member-item" data-member-id="' + m.id + '">';
-            html += '<span class="lc-member-avatar">' + esc(initialsFromName(name)) + '</span>';
-            html += '<div class="lc-member-info">';
-            html += '<div class="lc-member-name">' + esc(name) + '</div>';
-            html += '<div class="lc-member-sub">' + esc(bits.join(' · ') || 'Family member') + '</div>';
-            if (atts.length) {
-                html += '<div class="lc-member-thumbs">';
-                atts.forEach(function (a) { html += thumbHtml(a.url); });
-                html += '</div>';
-            }
-            html += '</div>';
-            html += '<div class="lc-member-actions">';
-            html += '<button type="button" class="btn btn-sm js-lc-member-view" title="View attachments"><i class="far fa-eye"></i></button>';
+        var html = '<div class="lc-member-table-wrap"><table class="lc-member-table"><thead><tr>';
+        html += '<th>Member Name</th><th>Relation</th><th>Type</th><th>Age</th><th>Documents</th><th>Actions</th>';
+        html += '</tr></thead><tbody>';
+        familyCache.forEach(function (m, index) {
+            var name = memberDisplayName(m);
+            var years = memberAgeYears(m);
+            var ageLabel = years === null ? '—' : (years + (years === 1 ? ' yr' : ' yrs'));
+            var typeKey = memberTypeKey(m);
+            var typeLabel = typeKey ? (typeKey.charAt(0).toUpperCase() + typeKey.slice(1)) : '—';
+            var fileCount = memberAttachments(m).length;
+            var fileLabel = fileCount === 1 ? '1 file' : (fileCount + ' files');
+            html += '<tr class="lc-member-item" data-member-id="' + m.id + '">';
+            html += '<td><div class="lc-member-namecell">';
+            html += '<span class="lc-member-avatar" style="background:' + memberAvatarColor(m, index) + '">' + esc(initialsFromName(name)) + '</span>';
+            html += '<span class="lc-member-name">' + esc(name) + '</span>';
+            html += '</div></td>';
+            html += '<td>' + esc(m.relation || '—') + '</td>';
+            html += '<td>' + (typeKey ? '<span class="lc-member-type is-' + typeKey + '">' + esc(typeLabel) + '</span>' : '—') + '</td>';
+            html += '<td>' + esc(ageLabel) + '</td>';
+            html += '<td><button type="button" class="lc-member-docs js-lc-member-view' + (fileCount ? '' : ' is-empty') + '" title="View documents"><i class="fas fa-paperclip"></i>' + esc(fileLabel) + '</button></td>';
+            html += '<td><div class="lc-member-actions">';
+            html += '<button type="button" class="btn btn-sm js-lc-member-view" title="View"><i class="far fa-eye"></i></button>';
             html += '<button type="button" class="btn btn-sm js-lc-edit-family" title="Edit"><i class="fas fa-pen"></i></button>';
             html += '<button type="button" class="btn btn-sm js-lc-del-family" data-id="' + m.id + '" title="Delete"><i class="fas fa-trash"></i></button>';
-            html += '</div></div>';
+            html += '</div></td></tr>';
         });
+        html += '</tbody></table></div>';
         $body.html(html);
     }
 
@@ -1761,7 +1809,7 @@
         $('#lcFamilyListBody .js-lc-edit-family').off('click').on('click', function () {
             var id = parseInt($(this).closest('.lc-member-item').data('member-id'), 10);
             var member = familyCache.find(function (m) { return parseInt(m.id, 10) === id; });
-            if (member) showInlineFamilyForm(member);
+            if (member) openFamilyMemberModal(member);
         });
         $('#lcFamilyListBody .js-lc-member-view, #lcFamilyListBody .js-lc-member-attach').off('click').on('click', function () {
             var id = parseInt($(this).closest('.lc-member-item').data('member-id'), 10);
@@ -1782,28 +1830,78 @@
         });
     }
 
-    function openProfileModal(source, refId, name, phone, email, isNew) {
-        setActiveRef(source, refId, { name: name, phone: phone, email: email });
-        $('#lcProfileLeadName').text(isNew ? 'New contact' : (name || ''));
-        $('#lcProfileModalTitle').text(isNew ? 'Add Contact' : 'Edit Contact');
-        $('#lcProfileErr').addClass('d-none').text('');
-        $('#lcProfileSaveLabel').text(isNew ? 'Save Contact' : 'Update Contact');
-        hideCityDropdown();
-
-        var $form = $('#lcProfileForm');
-        if (isNew) {
-            $form[0].reset();
-            resetProfilePhotoField();
-            resetContactRows([{ mobile: '' }]);
-            $('#lcPersonEmailInput').val('');
-            $('#lcPersonMobile').val('');
-            $('#lcPersonEmail').val('');
-            setDobFields('');
-            resetAiUploadState();
-            $('#lcProfileModal').modal('show');
+    function afterContactSaved(res, fallbackName, fallbackMobile, fallbackEmail) {
+        if (res && res.reload) {
+            window.location.reload();
             return;
         }
+        var src = (res && res.source) || activeRef.source;
+        var rid = (res && res.ref_id) || activeRef.refId;
+        var profile = (res && res.profile) || {};
+        var savedName = trimJoin([profile.first_name, profile.last_name]) || fallbackName || '';
+        var savedMobile = profile.mobile || fallbackMobile || '';
+        var savedEmail = profile.email || fallbackEmail || '';
+        updateLeadContactTableRow(src, rid, savedName, savedMobile, savedEmail);
+        try {
+            var guestPayload = {
+                lead_id: src === 'lead' ? parseInt(rid, 10) || 0 : 0,
+                customer_name: savedName,
+                customer_phone: savedMobile,
+                customer_email: savedEmail,
+                ts: Date.now()
+            };
+            if (guestPayload.lead_id) {
+                window.localStorage.setItem('crm_lead_guest_updated', JSON.stringify(guestPayload));
+                if (window.BroadcastChannel) {
+                    var bc = new BroadcastChannel('crm_lead_guest');
+                    bc.postMessage(guestPayload);
+                    bc.close();
+                }
+            }
+        } catch (err) {}
+        var $contactRow = $('tr[data-source="' + src + '"][data-ref-id="' + rid + '"]');
+        $contactRow.attr('data-profile', 'complete');
+        $contactRow.find('.lc-profile-status').removeClass('pending').text('Completed');
+        if (savedName) {
+            activeRef.name = savedName;
+            $('#lcFamilyLeadName').text(savedName);
+        }
+        if (savedMobile) {
+            activeRef.phone = savedMobile;
+        }
+        if (savedEmail) {
+            activeRef.email = savedEmail;
+        }
+        if (res && res.profile) {
+            profileCache = res.profile;
+            updateContactRowAvatar($contactRow, res.profile.profile_photo || '', savedName || activeRef.name);
+        }
+        showAlert((res && res.message) || 'Saved.');
+        renderContactTable();
+        refreshMembersModalIfOpen();
+    }
 
+    function openProfileModal(source, refId, name, phone, email, isNew) {
+        setActiveRef(source, refId, { name: name, phone: phone, email: email });
+        if (!window.MzGuestModal || typeof window.MzGuestModal.openContact !== 'function') {
+            showAlert('Contact form is not available.', 'danger');
+            return;
+        }
+        var openShared = function (profile, fallback) {
+            window.MzGuestModal.openContact(profile || null, {
+                source: source,
+                refId: refId,
+                isNew: !!isNew,
+                fallback: fallback || null,
+                onSaved: function (res) {
+                    afterContactSaved(res, name, phone, email);
+                }
+            });
+        };
+        if (isNew) {
+            openShared(null, null);
+            return;
+        }
         loadContactDetails(source, refId).done(function (res) {
             if (!res || !res.success) {
                 showAlert((res && res.message) || 'Could not load contact.', 'danger');
@@ -1816,8 +1914,7 @@
             };
             profileCache = res.profile || null;
             contactCache = fallback;
-            fillPersonForm($form, res.profile, fallback);
-            $('#lcProfileModal').modal('show');
+            openShared(res.profile, fallback);
         }).fail(function (xhr) {
             showAlert(parseFailMessage(xhr, 'Could not load contact details.'), 'danger');
         });
@@ -2095,6 +2192,28 @@
 
     var contactPage = 1;
     var contactsPerPage = 10;
+    var contactColumnSort = null;
+
+    function contactSortNumber($row, key) {
+        if (key === 'tours') return parseFloat($row.attr('data-tours')) || 0;
+        if (key === 'value') return parseFloat($row.attr('data-booking-value')) || 0;
+        if (key === 'paid') return parseFloat($row.attr('data-paid')) || 0;
+        if (key === 'outstanding') return parseFloat($row.attr('data-outstanding')) || 0;
+        return 0;
+    }
+
+    function updateContactSortIcons() {
+        $('#contactsTable thead .lc-th-sort.is-sortable').each(function () {
+            var key = String($(this).attr('data-sort') || '');
+            var $icon = $(this).find('i');
+            $icon.removeClass('fa-sort fa-sort-up fa-sort-down');
+            if (contactColumnSort && contactColumnSort.key === key) {
+                $icon.addClass(contactColumnSort.dir === 'asc' ? 'fa-sort-up' : 'fa-sort-down');
+            } else {
+                $icon.addClass('fa-sort');
+            }
+        });
+    }
 
     function filteredContactRows() {
         var query = String($('#lcContactSearch').val() || '').toLowerCase().trim();
@@ -2119,6 +2238,13 @@
         $rows.sort(function (a, b) {
             var $a = $(a);
             var $b = $(b);
+            if (contactColumnSort && contactColumnSort.key) {
+                var diff = contactSortNumber($a, contactColumnSort.key) - contactSortNumber($b, contactColumnSort.key);
+                if (diff === 0) {
+                    diff = (parseInt($b.attr('data-created'), 10) || 0) - (parseInt($a.attr('data-created'), 10) || 0);
+                }
+                return contactColumnSort.dir === 'asc' ? diff : -diff;
+            }
             if (sort === 'oldest') {
                 return (parseInt($a.attr('data-created'), 10) || 0) - (parseInt($b.attr('data-created'), 10) || 0);
             }
@@ -2177,9 +2303,10 @@
         var $tbody = $('#contactsTable tbody');
         $rows.each(function () { $tbody.append(this); });
         $rows.slice(start, end).show();
+        updateContactSortIcons();
 
         if ($allRows.length && total === 0) {
-            $tbody.append('<tr id="lcFilteredEmpty"><td colspan="11" class="text-center text-muted py-4">No contacts match the selected filters.</td></tr>');
+            $tbody.append('<tr id="lcFilteredEmpty"><td colspan="12" class="text-center text-muted py-4">No contacts match the selected filters.</td></tr>');
         }
         $('#lcContactInfo').text(total
             ? 'Showing ' + (start + 1) + ' to ' + end + ' of ' + total + ' contacts'
@@ -2197,7 +2324,26 @@
         html += '<button type="button" class="lc-page-btn" data-page="' + (contactPage + 1) + '" title="Next"' + (contactPage >= pages ? ' disabled' : '') + '><i class="fas fa-angle-right"></i></button>';
         html += '<button type="button" class="lc-page-btn" data-page="' + pages + '" title="Last"' + (contactPage >= pages ? ' disabled' : '') + '><i class="fas fa-angle-double-right"></i></button>';
         $('#lcContactPagination').html(html);
-        $('#lcSelectAll').prop('checked', false);
+        syncContactTablePaneHeight();
+    }
+
+    var contactTablePaneTimer = null;
+    function syncContactTablePaneHeight() {
+        var wrap = document.querySelector('.lead-contacts-page .table-wrap');
+        var footer = document.querySelector('.lead-contacts-page .lc-table-footer');
+        if (!wrap) {
+            return;
+        }
+        var top = wrap.getBoundingClientRect().top;
+        var footerHeight = footer ? footer.offsetHeight : 0;
+        var available = Math.floor(window.innerHeight - top - footerHeight - 12);
+        wrap.style.maxHeight = Math.max(220, available) + 'px';
+    }
+    function scheduleContactTablePaneHeight() {
+        if (contactTablePaneTimer) {
+            window.clearTimeout(contactTablePaneTimer);
+        }
+        contactTablePaneTimer = window.setTimeout(syncContactTablePaneHeight, 50);
     }
 
     $(function () {
@@ -2207,6 +2353,7 @@
 
         $(document).on('click', '.js-lc-view', function () {
             $('.lc-more').removeClass('open');
+            $('.js-lc-more').attr('aria-expanded', 'false');
             var r = btnRef($(this));
             openMembersModal(r.source, r.refId, r.name, r.phone, r.email);
         });
@@ -2229,43 +2376,81 @@
 
         $(document).on('click', '.js-lc-edit', function () {
             $('.lc-more').removeClass('open');
+            $('.js-lc-more').attr('aria-expanded', 'false');
             var r = btnRef($(this));
             openProfileModal(r.source, r.refId, r.name, r.phone, r.email, false);
         });
 
         $(document).on('click', '.js-lc-docs', function () {
             $('.lc-more').removeClass('open');
+            $('.js-lc-more').attr('aria-expanded', 'false');
             var r = btnRef($(this));
             openMembersModal(r.source, r.refId, r.name, r.phone, r.email);
         });
 
+        function closeContactMenus() {
+            $('.lc-more').removeClass('open');
+            $('.js-lc-more').attr('aria-expanded', 'false');
+            $('.lc-more-menu').css({ top: '', left: '' });
+        }
+
+        function positionContactMenu($wrap) {
+            var btn = $wrap.find('.js-lc-more')[0];
+            var menu = $wrap.find('.lc-more-menu')[0];
+            if (!btn || !menu) return;
+            var rect = btn.getBoundingClientRect();
+            var width = menu.offsetWidth;
+            var height = menu.offsetHeight;
+            var left = rect.right - width;
+            var top = rect.bottom + 6;
+            if (left < 8) left = 8;
+            if (left + width > window.innerWidth - 8) {
+                left = Math.max(8, window.innerWidth - width - 8);
+            }
+            if (top + height > window.innerHeight - 8) {
+                top = rect.top - height - 6;
+            }
+            if (top < 8) top = 8;
+            menu.style.left = left + 'px';
+            menu.style.top = top + 'px';
+        }
+
         $(document).on('click', '.js-lc-more', function (e) {
             e.stopPropagation();
             var $wrap = $(this).closest('.lc-more');
-            $('.lc-more').not($wrap).removeClass('open');
-            $wrap.toggleClass('open');
+            var willOpen = !$wrap.hasClass('open');
+            closeContactMenus();
+            if (willOpen) {
+                $wrap.addClass('open');
+                $(this).attr('aria-expanded', 'true');
+                positionContactMenu($wrap);
+            }
+        });
+
+        $(document).on('click', '.lc-more-menu', function (e) {
+            e.stopPropagation();
+        });
+
+        $(document).on('click', '.lc-more-menu .js-lc-whatsapp', function () {
+            closeContactMenus();
         });
 
         $(document).on('click', function () {
-            $('.lc-more').removeClass('open');
+            closeContactMenus();
         });
 
-        $('#lcSelectAll').on('change', function () {
-            var checked = $(this).is(':checked');
-            $('#contactsTable tbody tr[data-source]:visible .lc-row-check').prop('checked', checked);
-        });
+        $(window).on('resize scroll', closeContactMenus);
+        $(window).on('resize scroll', scheduleContactTablePaneHeight);
+        $(window).on('load', syncContactTablePaneHeight);
+        syncContactTablePaneHeight();
+        $('.table-wrap').on('scroll', closeContactMenus);
 
         $('#lcRefreshContacts').on('click', function () {
             window.location.reload();
         });
 
         $('#lcFamilyModalAddBtn').on('click', function () {
-            var mode = $(this).attr('data-mode') || 'add';
-            if (mode === 'save') {
-                saveAllPaxRows();
-            } else {
-                showInlineFamilyForm(null);
-            }
+            openFamilyMemberModal(null);
         });
 
         $(document).on('change input', '#lcPaxRows .js-lc-dob', function () {
@@ -2381,6 +2566,7 @@
 
         $(document).on('click', '.js-lc-delete-contact', function () {
             $('.lc-more').removeClass('open');
+            $('.js-lc-more').attr('aria-expanded', 'false');
             deleteManualContact($(this).data('ref-id'), false);
         });
 
@@ -2672,6 +2858,7 @@
 
         $('#lcFamilyModal').on('hidden.bs.modal', function () {
             hideInlineFamilyForm();
+            $('#ctTravellerModal').modal('hide');
             $('#lcAttachModal').modal('hide');
             $('#lcAttachViewerModal').modal('hide');
         });
@@ -2702,8 +2889,28 @@
             renderContactTable();
         });
         $('#lcSourceFilter, #lcProfileFilter, #lcFamilyFilter, #lcDateFilter, #lcSortFilter, #lcPerPage').on('change', function () {
+            if (this.id === 'lcSortFilter') {
+                contactColumnSort = null;
+            }
             contactPage = 1;
             renderContactTable();
+        });
+        $(document).on('click', '#contactsTable thead .lc-th-sort.is-sortable', function () {
+            var key = String($(this).attr('data-sort') || '');
+            if (!key) return;
+            if (contactColumnSort && contactColumnSort.key === key) {
+                contactColumnSort.dir = contactColumnSort.dir === 'desc' ? 'asc' : 'desc';
+            } else {
+                contactColumnSort = { key: key, dir: 'desc' };
+            }
+            contactPage = 1;
+            renderContactTable();
+        });
+        $(document).on('keydown', '#contactsTable thead .lc-th-sort.is-sortable', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                $(this).trigger('click');
+            }
         });
         $(document).on('click', '.lc-page-btn:not(:disabled)', function () {
             contactPage = parseInt($(this).attr('data-page'), 10) || 1;
@@ -2711,20 +2918,24 @@
         });
 
         $('#lcExportContacts').on('click', function () {
-            var rows = [['Contact ID', 'Name', 'Email', 'Mobile', 'Source', 'Family Members', 'Referrals', 'Added On', 'Profile Status', 'Last Activity']];
+            var rows = [['Contact ID', 'Name', 'Email', 'Mobile', 'Source', 'Family Members', 'Referrals', 'Total Tours', 'Total Booking Value', 'Total Paid Amount', 'Total Outstanding', 'Added On', 'Profile Status', 'Last Activity']];
             filteredContactRows().each(function () {
-                var cells = $(this).children('td');
+                var $row = $(this);
                 rows.push([
-                    cells.eq(1).text().trim(),
-                    cells.eq(2).find('.lc-contact-name').text().trim(),
-                    cells.eq(2).find('.lc-contact-email').text().trim(),
-                    cells.eq(3).text().trim(),
-                    cells.eq(4).text().trim(),
-                    cells.eq(5).text().trim(),
-                    cells.eq(6).text().trim(),
-                    cells.eq(7).text().trim(),
-                    cells.eq(8).text().trim(),
-                    cells.eq(9).text().trim()
+                    $row.find('.col-id').text().trim(),
+                    $row.find('.lc-contact-name').text().trim(),
+                    $row.find('.lc-contact-email').text().trim(),
+                    $row.find('.col-mobile').text().trim(),
+                    $row.find('.col-source').text().trim(),
+                    $row.find('.col-family').text().trim(),
+                    $row.find('.col-referrals').text().trim(),
+                    $row.find('.col-tours').text().trim(),
+                    $row.find('.col-value').text().trim(),
+                    $row.find('.col-paid').text().trim(),
+                    $row.find('.col-outstanding').text().trim(),
+                    String($row.attr('data-added') || ''),
+                    String($row.attr('data-profile')) === 'complete' ? 'Completed' : 'Pending',
+                    String($row.attr('data-activity') || '')
                 ]);
             });
             var csv = rows.map(function (row) {

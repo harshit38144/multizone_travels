@@ -18,7 +18,7 @@ $relation = trim($_POST['relation'] ?? '');
 if ($refId <= 0) {
     lcJson(false, 'Invalid contact.');
 }
-if ($relation === '') {
+if ($relation === '' || strcasecmp($relation, 'Self') === 0) {
     lcJson(false, 'Relation is required.');
 }
 
@@ -29,9 +29,9 @@ if ($source === 'lead' && !lcGetLead($conn, $refId)) {
     lcJson(false, 'Lead not found.');
 }
 
-$fields = lcCollectPersonFields();
-if ($fields['first_name'] === '') {
-    lcJson(false, 'Name is required.');
+$name = trim($_POST['name'] ?? '');
+if ($name === '') {
+    lcJson(false, 'Guest name is required.');
 }
 
 $existing = null;
@@ -52,41 +52,101 @@ if ($memberId > 0) {
     }
 }
 
-$panExisting = $existing['photo'] ?? '';
-$aadharExisting = $existing['id_proof_front'] ?? '';
-$otherExisting = $existing['id_proof_back'] ?? '';
+$title = $existing ? (string) ($existing['title'] ?? '') : trim($_POST['title'] ?? '');
+$email = trim($_POST['email'] ?? '');
+$mobile = trim($_POST['mobile'] ?? '');
+$dob = lcNullableDate($_POST['date_of_birth'] ?? ($_POST['dob'] ?? ''));
+$gender = trim($_POST['gender'] ?? '');
+$nationality = trim($_POST['nationality'] ?? '');
+$address = trim($_POST['address'] ?? ($_POST['address_line1'] ?? ''));
+$city = trim($_POST['city'] ?? '');
+$state = trim($_POST['state'] ?? '');
+$country = trim($_POST['country'] ?? '');
+$pincode = trim($_POST['pincode'] ?? '');
+$idType = trim($_POST['id_type'] ?? ($_POST['id_proof_type'] ?? ''));
+$idNumber = trim($_POST['id_number'] ?? ($_POST['id_proof_number'] ?? ''));
+$passport = trim($_POST['passport_number'] ?? '');
+$passportExpiry = lcNullableDate($_POST['passport_expiry'] ?? '');
 
-$panPhoto = lcUploadImage('pan_photo', $panExisting);
+$ageRaw = trim((string) ($_POST['age'] ?? ''));
+$age = null;
+if ($ageRaw !== '' && is_numeric($ageRaw)) {
+    $age = (string) max(0, min(120, (int) $ageRaw));
+}
+$type = strtolower(trim((string) ($_POST['type'] ?? ($_POST['traveller_type'] ?? ''))));
+if (!in_array($type, ['adult', 'child', 'infant'], true)) {
+    $type = '';
+}
+
+$panPhoto = lcUploadImage('pan_photo', $existing['photo'] ?? '');
 if ($panPhoto === false) {
     lcJson(false, 'Invalid PAN photo. Allowed: JPG, PNG, WEBP, GIF, PDF (max 8MB).');
 }
-$aadharPhoto = lcUploadImage('aadhar_photo', $aadharExisting);
+$aadharPhoto = lcUploadImage('aadhar_photo', $existing['id_proof_front'] ?? '');
 if ($aadharPhoto === false) {
     lcJson(false, 'Invalid Aadhar photo.');
 }
-$otherDoc = lcUploadImage('other_document', $otherExisting);
+$otherDoc = lcUploadImage('other_document', $existing['id_proof_back'] ?? '');
 if ($otherDoc === false) {
     lcJson(false, 'Invalid other document.');
 }
 
+$scan = lcConsumeFamilyScan($_POST['scan_token'] ?? '', $source, $refId);
+if ($scan) {
+    $slot = $scan['slot'];
+    if ($slot === 'pan' && $panPhoto === '') {
+        $panPhoto = $scan['path'];
+    } elseif ($aadharPhoto === '') {
+        $aadharPhoto = $scan['path'];
+    } elseif ($otherDoc === '') {
+        $otherDoc = $scan['path'];
+    } elseif ($panPhoto === '') {
+        $panPhoto = $scan['path'];
+    }
+    if ($idType === '' && $slot !== '' && $slot !== 'other') {
+        $labels = [
+            'passport' => 'Passport',
+            'aadhaar' => 'Aadhaar Card',
+            'pan' => 'PAN Card',
+            'visa' => 'Visa',
+        ];
+        $idType = $labels[$slot] ?? $idType;
+    }
+}
+
+$lastName = '';
 if ($existing) {
     if ($source === 'manual') {
         $sql = "UPDATE crm_contact_family SET
-            relation=?, title=?, first_name=?, last_name='', email=?, mobile=?,
-            date_of_birth=?, gender=?, address_line1=?,
+            relation=?, title=?, first_name=?, last_name=?, email=?, mobile=?,
+            date_of_birth=?, age=?, traveller_type=?, gender=?, nationality=?,
+            address_line1=?, city=?, state=?, country=?, pincode=?,
+            id_proof_type=?, id_proof_number=?, passport_number=?, passport_expiry=?,
             photo=?, id_proof_front=?, id_proof_back=?
             WHERE id=? AND contact_id=?";
         $stmt = $conn->prepare($sql);
         $stmt->bind_param(
-            'sssssssssssii',
+            'sssssssssssssssssssssssii',
             $relation,
-            $fields['title'],
-            $fields['first_name'],
-            $fields['email'],
-            $fields['mobile'],
-            $fields['date_of_birth'],
-            $fields['gender'],
-            $fields['address_line1'],
+            $title,
+            $name,
+            $lastName,
+            $email,
+            $mobile,
+            $dob,
+            $age,
+            $type,
+            $gender,
+            $nationality,
+            $address,
+            $city,
+            $state,
+            $country,
+            $pincode,
+            $idType,
+            $idNumber,
+            $passport,
+            $passportExpiry,
             $panPhoto,
             $aadharPhoto,
             $otherDoc,
@@ -95,21 +155,35 @@ if ($existing) {
         );
     } else {
         $sql = "UPDATE crm_contact_family SET
-            relation=?, title=?, first_name=?, last_name='', email=?, mobile=?,
-            date_of_birth=?, gender=?, address_line1=?,
+            relation=?, title=?, first_name=?, last_name=?, email=?, mobile=?,
+            date_of_birth=?, age=?, traveller_type=?, gender=?, nationality=?,
+            address_line1=?, city=?, state=?, country=?, pincode=?,
+            id_proof_type=?, id_proof_number=?, passport_number=?, passport_expiry=?,
             photo=?, id_proof_front=?, id_proof_back=?
             WHERE id=? AND lead_id=? AND contact_id=0";
         $stmt = $conn->prepare($sql);
         $stmt->bind_param(
-            'sssssssssssii',
+            'sssssssssssssssssssssssii',
             $relation,
-            $fields['title'],
-            $fields['first_name'],
-            $fields['email'],
-            $fields['mobile'],
-            $fields['date_of_birth'],
-            $fields['gender'],
-            $fields['address_line1'],
+            $title,
+            $name,
+            $lastName,
+            $email,
+            $mobile,
+            $dob,
+            $age,
+            $type,
+            $gender,
+            $nationality,
+            $address,
+            $city,
+            $state,
+            $country,
+            $pincode,
+            $idType,
+            $idNumber,
+            $passport,
+            $passportExpiry,
             $panPhoto,
             $aadharPhoto,
             $otherDoc,
@@ -122,21 +196,34 @@ if ($existing) {
     $contactId = $source === 'manual' ? $refId : 0;
     $sql = "INSERT INTO crm_contact_family
         (lead_id, contact_id, relation, title, first_name, last_name, email, mobile,
-         date_of_birth, gender, address_line1, photo, id_proof_front, id_proof_back)
-        VALUES (?,?,?,?,?,'',?,?,?,?,?,?,?,?)";
+         date_of_birth, age, traveller_type, gender, nationality, address_line1, city, state, country, pincode,
+         id_proof_type, id_proof_number, passport_number, passport_expiry, photo, id_proof_front, id_proof_back)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
     $stmt = $conn->prepare($sql);
     $stmt->bind_param(
-        'iisssssssssss',
+        'iisssssssssssssssssssssss',
         $leadId,
         $contactId,
         $relation,
-        $fields['title'],
-        $fields['first_name'],
-        $fields['email'],
-        $fields['mobile'],
-        $fields['date_of_birth'],
-        $fields['gender'],
-        $fields['address_line1'],
+        $title,
+        $name,
+        $lastName,
+        $email,
+        $mobile,
+        $dob,
+        $age,
+        $type,
+        $gender,
+        $nationality,
+        $address,
+        $city,
+        $state,
+        $country,
+        $pincode,
+        $idType,
+        $idNumber,
+        $passport,
+        $passportExpiry,
         $panPhoto,
         $aadharPhoto,
         $otherDoc
@@ -154,6 +241,11 @@ if (!$stmt->execute()) {
 }
 $newId = $existing ? $memberId : (int) $stmt->insert_id;
 $stmt->close();
+
+$scanToken = trim((string) ($_POST['scan_token'] ?? ''));
+if ($scanToken !== '' && isset($_SESSION['lc_family_scans'][$scanToken])) {
+    unset($_SESSION['lc_family_scans'][$scanToken]);
+}
 
 $family = $source === 'manual'
     ? lcGetFamilyByContact($conn, $refId)

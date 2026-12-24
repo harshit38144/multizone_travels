@@ -231,6 +231,179 @@ function tpIncludedServicesLabel(array $services): string
 }
 
 /**
+ * Empty Tour History summary. Unfiltered listing totals use the same keys.
+ *
+ * @return array{total_tours:int,upcoming_tours:int,completed_tours:int,total_booking_value:float,total_paid:float,total_outstanding:float}
+ */
+function tpEmptyContactTourSummary(): array
+{
+    return [
+        'total_tours' => 0,
+        'upcoming_tours' => 0,
+        'completed_tours' => 0,
+        'total_booking_value' => 0.0,
+        'total_paid' => 0.0,
+        'total_outstanding' => 0.0,
+    ];
+}
+
+/**
+ * Phone, email and name used to attach confirmed tours to a manual contact.
+ *
+ * @param array<string,mixed> $contact
+ * @return array{phone:string,email:string,name:string}
+ */
+function tpManualContactTourIdentity(array $contact): array
+{
+    $name = '';
+    if (function_exists('lcDisplayName')) {
+        $name = lcDisplayName($contact);
+    } else {
+        $name = (string) ($contact['full_name'] ?? ($contact['name'] ?? ($contact['customer_name'] ?? '')));
+    }
+    return [
+        'phone' => trim((string) ($contact['mobile'] ?? ($contact['customer_phone'] ?? ''))),
+        'email' => strtolower(trim((string) ($contact['email'] ?? ($contact['customer_email'] ?? '')))),
+        'name' => strtolower(trim((string) $name)),
+    ];
+}
+
+/**
+ * Match one confirmed booking to a contact. Same rules as Tour History.
+ *
+ * @param array{phone?:string,email?:string,name?:string} $identity
+ * @param array<string,mixed> $booking
+ * @return 'match'|'review'|'no'
+ */
+function tpMatchContactBooking(string $source, int $refId, array $identity, array $booking): string
+{
+    if ($source !== 'manual') {
+        return ((int) ($booking['lead_id'] ?? 0) === $refId) ? 'match' : 'no';
+    }
+    $matchPhone = trim((string) ($identity['phone'] ?? ''));
+    $matchEmail = strtolower(trim((string) ($identity['email'] ?? '')));
+    $matchName = strtolower(trim((string) ($identity['name'] ?? '')));
+    $phone = trim((string) ($booking['phone'] ?? ''));
+    $email = strtolower(trim((string) ($booking['email'] ?? '')));
+    $guest = strtolower(trim((string) ($booking['guest'] ?? '')));
+    if ($matchPhone !== '' && $phone !== '' && preg_replace('/\D+/', '', $phone) === preg_replace('/\D+/', '', $matchPhone)) {
+        return 'match';
+    }
+    if ($matchEmail !== '' && $email !== '' && $email === $matchEmail) {
+        return 'match';
+    }
+    if ($matchName !== '' && $guest !== '' && $guest === $matchName && $matchPhone === '' && $matchEmail === '') {
+        // Name-only match without phone/email is ambiguous — mark for review, skip auto-link.
+        return 'review';
+    }
+    return 'no';
+}
+
+/**
+ * Add one matched tour's amounts to a Tour History summary.
+ *
+ * @param array<string,mixed> $summary
+ * @param array<string,mixed> $tour
+ */
+function tpAddContactTourToSummary(array &$summary, array $tour): void
+{
+    $phase = (string) ($tour['phase'] ?? '');
+    $summary['total_tours'] = (int) ($summary['total_tours'] ?? 0) + 1;
+    if ($phase === 'completed') {
+        $summary['completed_tours'] = (int) ($summary['completed_tours'] ?? 0) + 1;
+    } elseif ($phase !== 'cancelled') {
+        $summary['upcoming_tours'] = (int) ($summary['upcoming_tours'] ?? 0) + 1;
+    }
+    $summary['total_booking_value'] = (float) ($summary['total_booking_value'] ?? 0) + (float) ($tour['total'] ?? 0);
+    $summary['total_paid'] = (float) ($summary['total_paid'] ?? 0) + (float) ($tour['paid'] ?? 0);
+    $summary['total_outstanding'] = (float) ($summary['total_outstanding'] ?? 0) + (float) ($tour['outstanding'] ?? 0);
+}
+
+/**
+ * Round Tour History money totals after every matched tour has been added.
+ *
+ * @param array<string,mixed> $summary
+ * @return array<string,mixed>
+ */
+function tpRoundContactTourSummary(array $summary): array
+{
+    $summary['total_booking_value'] = round((float) ($summary['total_booking_value'] ?? 0), 2);
+    $summary['total_paid'] = round((float) ($summary['total_paid'] ?? 0), 2);
+    $summary['total_outstanding'] = round((float) ($summary['total_outstanding'] ?? 0), 2);
+    return $summary;
+}
+
+/**
+ * Amounts Tour History reads from a confirmed booking.
+ *
+ * @param array<string,mixed> $booking
+ * @return array{phase:string,total:float,paid:float,outstanding:float}
+ */
+function tpContactTourAmounts(array $booking): array
+{
+    return [
+        'phase' => (string) ($booking['phase'] ?? ''),
+        'total' => round((float) ($booking['total'] ?? 0), 2),
+        'paid' => round((float) ($booking['customer_paid'] ?? 0), 2),
+        'outstanding' => round((float) ($booking['customer_balance'] ?? 0), 2),
+    ];
+}
+
+/**
+ * Unfiltered Tour History summaries for many contacts.
+ * Loads confirmed bookings once, then applies the same match and total rules.
+ *
+ * @param list<array<string,mixed>> $contacts Each item needs source and ref_id. Manual rows may include customer_phone, customer_email and customer_name.
+ * @return array<string,array<string,mixed>> Keys are "lead:{id}" or "manual:{id}".
+ */
+function tpContactTourSummaries(mysqli $conn, array $contacts): array
+{
+    require_once __DIR__ . '/../../includes/lead_contacts_db.php';
+    $summaries = [];
+    $identities = [];
+    foreach ($contacts as $contact) {
+        if (!is_array($contact)) {
+            continue;
+        }
+        $source = (($contact['source'] ?? '') === 'manual') ? 'manual' : 'lead';
+        $refId = (int) ($contact['ref_id'] ?? 0);
+        if ($refId < 1) {
+            continue;
+        }
+        $key = $source . ':' . $refId;
+        $summaries[$key] = tpEmptyContactTourSummary();
+        if ($source === 'manual') {
+            $identities[$key] = tpManualContactTourIdentity($contact);
+        }
+    }
+    if ($summaries === []) {
+        return $summaries;
+    }
+
+    $all = cbList($conn);
+    foreach ($all as $booking) {
+        if (!is_array($booking)) {
+            continue;
+        }
+        $amounts = tpContactTourAmounts($booking);
+        foreach ($summaries as $key => $summary) {
+            $parts = explode(':', $key, 2);
+            $source = $parts[0];
+            $refId = (int) ($parts[1] ?? 0);
+            $identity = $identities[$key] ?? [];
+            if (tpMatchContactBooking($source, $refId, $identity, $booking) !== 'match') {
+                continue;
+            }
+            tpAddContactTourToSummary($summaries[$key], $amounts);
+        }
+    }
+    foreach ($summaries as $key => $summary) {
+        $summaries[$key] = tpRoundContactTourSummary($summary);
+    }
+    return $summaries;
+}
+
+/**
  * Tour History for a contact (source + ref_id).
  * Lead contacts: match by lead_id. Manual: match by phone/email/name when confident.
  *
@@ -240,24 +413,15 @@ function tpContactTourHistory(mysqli $conn, string $source, int $refId, array $f
 {
     $source = $source === 'manual' ? 'manual' : 'lead';
     $refId = max(0, $refId);
-    $today = date('Y-m-d');
     $lookup = tpSupplierLookup($conn);
     $all = cbList($conn);
 
-    $matchPhone = '';
-    $matchEmail = '';
-    $matchName = '';
+    $identity = ['phone' => '', 'email' => '', 'name' => ''];
     if ($source === 'manual' && $refId > 0) {
         require_once __DIR__ . '/../../includes/lead_contacts_db.php';
         $contact = lcGetManualContact($conn, $refId);
         if (is_array($contact)) {
-            $matchPhone = trim((string) ($contact['mobile'] ?? ''));
-            $matchEmail = strtolower(trim((string) ($contact['email'] ?? '')));
-            $matchName = strtolower(trim((string) (
-                function_exists('lcDisplayName')
-                    ? lcDisplayName($contact)
-                    : ($contact['full_name'] ?? ($contact['name'] ?? ''))
-            )));
+            $identity = tpManualContactTourIdentity($contact);
         }
     }
 
@@ -268,24 +432,12 @@ function tpContactTourHistory(mysqli $conn, string $source, int $refId, array $f
             continue;
         }
         $booking = tpEnrichBookingServices($booking, $lookup);
-        $matched = false;
-        if ($source === 'lead') {
-            $matched = ((int) ($booking['lead_id'] ?? 0) === $refId);
-        } else {
-            $phone = trim((string) ($booking['phone'] ?? ''));
-            $email = strtolower(trim((string) ($booking['email'] ?? '')));
-            $guest = strtolower(trim((string) ($booking['guest'] ?? '')));
-            if ($matchPhone !== '' && $phone !== '' && preg_replace('/\D+/', '', $phone) === preg_replace('/\D+/', '', $matchPhone)) {
-                $matched = true;
-            } elseif ($matchEmail !== '' && $email !== '' && $email === $matchEmail) {
-                $matched = true;
-            } elseif ($matchName !== '' && $guest !== '' && $guest === $matchName && $matchPhone === '' && $matchEmail === '') {
-                // Name-only match without phone/email is ambiguous — mark for review, skip auto-link.
-                $needsReview++;
-                continue;
-            }
+        $match = tpMatchContactBooking($source, $refId, $identity, $booking);
+        if ($match === 'review') {
+            $needsReview++;
+            continue;
         }
-        if (!$matched) {
+        if ($match !== 'match') {
             continue;
         }
 
@@ -325,29 +477,11 @@ function tpContactTourHistory(mysqli $conn, string $source, int $refId, array $f
         return strcmp((string) ($b['confirmed_at'] ?? ''), (string) ($a['confirmed_at'] ?? ''));
     });
 
-    $summary = [
-        'total_tours' => count($tours),
-        'upcoming_tours' => 0,
-        'completed_tours' => 0,
-        'total_booking_value' => 0.0,
-        'total_paid' => 0.0,
-        'total_outstanding' => 0.0,
-    ];
+    $summary = tpEmptyContactTourSummary();
     foreach ($tours as $t) {
-        $phase = (string) ($t['phase'] ?? '');
-        if ($phase === 'completed') {
-            $summary['completed_tours']++;
-        } elseif ($phase !== 'cancelled') {
-            // upcoming / confirmed / ongoing
-            $summary['upcoming_tours']++;
-        }
-        $summary['total_booking_value'] += (float) $t['total'];
-        $summary['total_paid'] += (float) $t['paid'];
-        $summary['total_outstanding'] += (float) $t['outstanding'];
+        tpAddContactTourToSummary($summary, $t);
     }
-    $summary['total_booking_value'] = round($summary['total_booking_value'], 2);
-    $summary['total_paid'] = round($summary['total_paid'], 2);
-    $summary['total_outstanding'] = round($summary['total_outstanding'], 2);
+    $summary = tpRoundContactTourSummary($summary);
 
     return [
         'summary' => $summary,

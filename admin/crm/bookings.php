@@ -1327,7 +1327,7 @@ $boot = json_encode([
     render();
 })(jQuery);
 </script>
-<script src="crm/assets/quotation_confirm_tour.js?v=64"></script>
+<script src="crm/assets/quotation_confirm_tour.js?v=72"></script>
 <script src="crm/assets/quotation_preview_modal.js?v=6"></script>
 <script>
 (function () {

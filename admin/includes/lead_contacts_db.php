@@ -96,6 +96,15 @@ function lcEnsureContactTables(mysqli $conn)
         $conn->query("ALTER TABLE `crm_contact_family` ADD `contact_id` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `lead_id`, ADD KEY `idx_family_contact` (`contact_id`)");
     }
 
+    $famAgeCol = $conn->query("SHOW COLUMNS FROM `crm_contact_family` LIKE 'age'");
+    if ($famAgeCol && $famAgeCol->num_rows == 0) {
+        $conn->query("ALTER TABLE `crm_contact_family` ADD `age` INT UNSIGNED DEFAULT NULL AFTER `date_of_birth`");
+    }
+    $famTypeCol = $conn->query("SHOW COLUMNS FROM `crm_contact_family` LIKE 'traveller_type'");
+    if ($famTypeCol && $famTypeCol->num_rows == 0) {
+        $conn->query("ALTER TABLE `crm_contact_family` ADD `traveller_type` VARCHAR(20) DEFAULT NULL AFTER `age`");
+    }
+
     $otherDocCol = $conn->query("SHOW COLUMNS FROM `crm_contacts` LIKE 'id_proof_back'");
     if ($otherDocCol && $otherDocCol->num_rows == 0) {
         $conn->query("ALTER TABLE `crm_contacts` ADD `id_proof_back` VARCHAR(255) DEFAULT NULL AFTER `id_proof_front`");
@@ -115,6 +124,108 @@ function lcEnsureContactTables(mysqli $conn)
     }
 
     lcEnsureManualContactPrimaryKey($conn);
+    lcEnsureFamilyPrimaryKey($conn);
+    lcEnsureSharedPersonColumns($conn);
+}
+
+function lcEnsureSharedPersonColumns(mysqli $conn): void
+{
+    $columns = [
+        'crm_contacts' => [
+            'nationality' => "VARCHAR(80) DEFAULT NULL AFTER `gender`",
+            'state' => "VARCHAR(120) DEFAULT NULL AFTER `city`",
+            'country' => "VARCHAR(120) DEFAULT NULL AFTER `state`",
+            'pincode' => "VARCHAR(20) DEFAULT NULL AFTER `country`",
+            'id_proof_type' => "VARCHAR(60) DEFAULT NULL AFTER `pincode`",
+            'id_proof_number' => "VARCHAR(80) DEFAULT NULL AFTER `id_proof_type`",
+            'passport_number' => "VARCHAR(80) DEFAULT NULL AFTER `id_proof_number`",
+            'passport_expiry' => "DATE DEFAULT NULL AFTER `passport_number`",
+            'age' => "INT UNSIGNED DEFAULT NULL AFTER `date_of_birth`",
+            'traveller_type' => "VARCHAR(20) DEFAULT NULL AFTER `age`",
+        ],
+        'crm_contact_profiles' => [
+            'age' => "INT UNSIGNED DEFAULT NULL AFTER `date_of_birth`",
+            'traveller_type' => "VARCHAR(20) DEFAULT NULL AFTER `age`",
+        ],
+    ];
+    foreach ($columns as $table => $defs) {
+        foreach ($defs as $column => $definition) {
+            $check = $conn->query("SHOW COLUMNS FROM `{$table}` LIKE '{$column}'");
+            if ($check && $check->num_rows == 0) {
+                $conn->query("ALTER TABLE `{$table}` ADD `{$column}` {$definition}");
+            }
+        }
+    }
+}
+
+function lcEnsureFamilyPrimaryKey(mysqli $conn): void
+{
+    $colRes = $conn->query("SHOW COLUMNS FROM `crm_contact_family` LIKE 'id'");
+    $col = $colRes ? $colRes->fetch_assoc() : null;
+    if (!$col) {
+        return;
+    }
+    $hasAi = stripos((string) ($col['Extra'] ?? ''), 'auto_increment') !== false;
+    $pkRes = $conn->query("SHOW INDEX FROM `crm_contact_family` WHERE Key_name = 'PRIMARY' AND Column_name = 'id'");
+    $hasPk = $pkRes && $pkRes->num_rows > 0;
+
+    $bad = $conn->query('SELECT `id` FROM `crm_contact_family` GROUP BY `id` HAVING COUNT(*) > 1 OR `id` = 0 LIMIT 1');
+    if ($bad && $bad->num_rows > 0) {
+        $fixCol = $conn->query("SHOW COLUMNS FROM `crm_contact_family` LIKE 'row_fix_id'");
+        if ($fixCol && $fixCol->num_rows > 0) {
+            $conn->query('ALTER TABLE `crm_contact_family` DROP COLUMN `row_fix_id`');
+        }
+        $added = $conn->query('ALTER TABLE `crm_contact_family` ADD COLUMN `row_fix_id` INT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE KEY FIRST');
+        if (!$added) {
+            return;
+        }
+        $maxRes = $conn->query('SELECT COALESCE(MAX(`id`), 0) AS max_id FROM `crm_contact_family`');
+        $maxId = 0;
+        if ($maxRes && ($maxRow = $maxRes->fetch_assoc())) {
+            $maxId = (int) $maxRow['max_id'];
+        }
+        $conn->query(
+            'UPDATE `crm_contact_family`
+             SET `id` = `row_fix_id` + ' . $maxId . '
+             WHERE `id` = 0
+                OR `id` IN (
+                    SELECT `dup_id` FROM (
+                        SELECT `id` AS `dup_id` FROM `crm_contact_family` GROUP BY `id` HAVING COUNT(*) > 1
+                    ) AS `dups`
+                )'
+        );
+        $conn->query('ALTER TABLE `crm_contact_family` DROP COLUMN `row_fix_id`');
+        $bad = $conn->query('SELECT `id` FROM `crm_contact_family` GROUP BY `id` HAVING COUNT(*) > 1 OR `id` = 0 LIMIT 1');
+        if ($bad && $bad->num_rows > 0) {
+            return;
+        }
+        $hasAi = false;
+        $hasPk = false;
+    }
+
+    if ($hasPk && $hasAi) {
+        lcEnsureFamilyIndexes($conn);
+        return;
+    }
+
+    if (!$hasPk) {
+        $conn->query('ALTER TABLE `crm_contact_family` MODIFY `id` INT UNSIGNED NOT NULL AUTO_INCREMENT, ADD PRIMARY KEY (`id`)');
+    } elseif (!$hasAi) {
+        $conn->query('ALTER TABLE `crm_contact_family` MODIFY `id` INT UNSIGNED NOT NULL AUTO_INCREMENT');
+    }
+    lcEnsureFamilyIndexes($conn);
+}
+
+function lcEnsureFamilyIndexes(mysqli $conn): void
+{
+    $leadIdx = $conn->query("SHOW INDEX FROM `crm_contact_family` WHERE Key_name = 'idx_family_lead'");
+    if ($leadIdx && $leadIdx->num_rows == 0) {
+        $conn->query('ALTER TABLE `crm_contact_family` ADD KEY `idx_family_lead` (`lead_id`)');
+    }
+    $contactIdx = $conn->query("SHOW INDEX FROM `crm_contact_family` WHERE Key_name = 'idx_family_contact'");
+    if ($contactIdx && $contactIdx->num_rows == 0) {
+        $conn->query('ALTER TABLE `crm_contact_family` ADD KEY `idx_family_contact` (`contact_id`)');
+    }
 }
 
 function lcEnsureManualContactPrimaryKey(mysqli $conn): void
@@ -820,6 +931,47 @@ function lcSearchContactsForPayment(mysqli $conn, string $query, int $limit = 10
     }
 
     return array_slice($items, 0, $limit);
+}
+
+function lcDiscardFamilyScan($token)
+{
+    $token = trim((string) $token);
+    if ($token === '' || empty($_SESSION['lc_family_scans'][$token]) || !is_array($_SESSION['lc_family_scans'][$token])) {
+        return;
+    }
+    $scan = $_SESSION['lc_family_scans'][$token];
+    unset($_SESSION['lc_family_scans'][$token]);
+    if (!empty($scan['saved'])) {
+        return;
+    }
+    $abs = (string) ($scan['abs'] ?? '');
+    $dir = realpath(lcUploadDir());
+    $real = $abs !== '' ? realpath($abs) : false;
+    if ($dir && $real && strpos($real, $dir) === 0 && is_file($real)) {
+        @unlink($real);
+    }
+}
+
+function lcConsumeFamilyScan($token, $source, $refId)
+{
+    $token = trim((string) $token);
+    if ($token === '' || empty($_SESSION['lc_family_scans'][$token]) || !is_array($_SESSION['lc_family_scans'][$token])) {
+        return null;
+    }
+    $scan = $_SESSION['lc_family_scans'][$token];
+    if ((string) ($scan['source'] ?? '') !== (string) $source || (int) ($scan['ref_id'] ?? 0) !== (int) $refId) {
+        return null;
+    }
+    $path = (string) ($scan['path'] ?? '');
+    if ($path === '' || empty($scan['abs']) || !is_file($scan['abs'])) {
+        unset($_SESSION['lc_family_scans'][$token]);
+        return null;
+    }
+    $_SESSION['lc_family_scans'][$token]['saved'] = true;
+    return [
+        'path' => $path,
+        'slot' => (string) ($scan['slot'] ?? 'other'),
+    ];
 }
 
 function lcCollectPersonFields()

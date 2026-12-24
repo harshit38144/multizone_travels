@@ -1028,6 +1028,11 @@
     }
 
     function openTravellerModal(traveller) {
+        restoreFamilyGuestLayout();
+        travellerModalMode = 'booking';
+        familyModalContext = null;
+        $('#ctTravellerModal').removeClass('lc-family-guest-modal');
+        $('#ctTravellerSaveBtn').html('Save Traveller');
         var idx = traveller ? findTravellerIndex(traveller.id) : -1;
         // First PAX slot is always the Primary Contact (also when adding into an empty list).
         var isPrimary = traveller ? idx === 0 : travellersState.length === 0;
@@ -1052,6 +1057,597 @@
             isPrimary && isExisting ? 'Edit Primary Contact' : (isExisting ? 'Edit Traveller' : 'Add Guest')
         );
         $('#ctTravellerModal').modal('show');
+    }
+
+    function familyMemberToTraveller(member) {
+        member = member || {};
+        var name = $.trim([member.first_name, member.last_name].filter(Boolean).join(' '));
+        var dob = String(member.date_of_birth || '').slice(0, 10);
+        var age = member.age;
+        if ((age === null || age === '' || typeof age === 'undefined') && dob) {
+            age = ageFromDob(dob);
+        }
+        return {
+            id: member.id ? ('family_' + member.id) : '',
+            name: name,
+            type: member.traveller_type || 'adult',
+            age: age,
+            passport_number: member.passport_number || '',
+            passport_expiry: String(member.passport_expiry || '').slice(0, 10),
+            relation: member.relation || 'Relative',
+            mobile: member.mobile || '',
+            email: member.email || '',
+            dob: /^\d{4}-\d{2}-\d{2}$/.test(dob) ? dob : '',
+            gender: member.gender || '',
+            nationality: member.nationality || '',
+            id_type: member.id_proof_type || '',
+            id_number: member.id_proof_number || '',
+            address: member.address_line1 || '',
+            city: member.city || '',
+            state: member.state || '',
+            country: member.country || '',
+            pincode: member.pincode || ''
+        };
+    }
+
+    function contactProfileToTraveller(profile, fallback) {
+        profile = profile || {};
+        fallback = fallback || {};
+        var name = $.trim([profile.first_name, profile.last_name].filter(Boolean).join(' '));
+        if (!name) {
+            name = $.trim(fallback.customer_name || fallback.name || '');
+        }
+        var mapped = familyMemberToTraveller($.extend({}, profile, {
+            first_name: name,
+            last_name: '',
+            relation: 'Self',
+            mobile: profile.mobile || fallback.customer_phone || fallback.phone || '',
+            email: profile.email || fallback.customer_email || fallback.email || ''
+        }));
+        mapped.relation = 'Self';
+        return mapped;
+    }
+
+    function openContactGuestModal(profile, context) {
+        context = context || {};
+        restoreFamilyGuestLayout();
+        travellerModalMode = 'contact';
+        familyModalContext = {
+            source: context.source || 'manual',
+            refId: parseInt(context.refId, 10) || 0,
+            memberId: 0,
+            isNew: !!context.isNew || !(parseInt(context.refId, 10) > 0),
+            onSaved: typeof context.onSaved === 'function' ? context.onSaved : null
+        };
+        var hasProfile = !!(profile && (profile.first_name || profile.last_name || profile.email || profile.mobile));
+        var fallback = context.fallback || null;
+        var traveller = (hasProfile || fallback) ? contactProfileToTraveller(profile, fallback) : null;
+        if (traveller && !$.trim(traveller.name || '') && familyModalContext.isNew) {
+            traveller = null;
+        }
+        $('#ctTravellerModal').data('isPrimary', true);
+        fillTravellerForm(traveller, false);
+        resetTravellerScan(traveller);
+        $('#ctTravellerPrimaryNote').addClass('d-none');
+        $('#ctTravellerSavedWrap').addClass('d-none');
+        if (!$('#ctTravellerRelation option[value="Self"]').length) {
+            $('#ctTravellerRelation').prepend('<option value="Self">Self</option>');
+        }
+        $('#ctTravellerRelation').val('Self');
+        $('#ctTravellerRelationWrap').removeClass('d-none');
+        $('#ctTravellerModalLabel').text(familyModalContext.isNew ? 'Add Contact' : 'Edit Contact');
+        $('#ctTravellerSaveBtn').html('<i class="fas fa-check mr-1"></i>Save Contact').prop('disabled', false);
+        applyFamilyGuestLayout(familyModalContext.isNew);
+        $('#ctTravellerModal').modal('show');
+    }
+
+    function openFamilyGuestModal(member, context) {
+        context = context || {};
+        restoreFamilyGuestLayout();
+        travellerModalMode = 'family';
+        familyModalContext = {
+            source: context.source || 'lead',
+            refId: parseInt(context.refId, 10) || 0,
+            memberId: member && member.id ? parseInt(member.id, 10) : 0,
+            onSaved: typeof context.onSaved === 'function' ? context.onSaved : null
+        };
+        var traveller = member ? familyMemberToTraveller(member) : null;
+        $('#ctTravellerModal').data('isPrimary', false);
+        fillTravellerForm(traveller, false);
+        resetTravellerScan(traveller);
+        $('#ctTravellerPrimaryNote').addClass('d-none');
+        $('#ctTravellerRelationWrap').removeClass('d-none');
+        $('#ctTravellerSavedWrap').addClass('d-none');
+        $('#ctTravellerModalLabel').text(traveller && traveller.name ? 'Edit Family Member' : 'Add Family Member');
+        $('#ctTravellerSaveBtn').html('<i class="fas fa-check mr-1"></i>Save Family Member').prop('disabled', false);
+        applyFamilyGuestLayout(!traveller);
+        $('#ctTravellerModal').modal('show');
+    }
+
+    var familyLayoutState = null;
+    var familyPlaceholderState = null;
+
+    function familyFieldGroup(id) {
+        return $('#' + id).closest('.form-group');
+    }
+
+    function rememberFamilyNode($el, moved) {
+        if (!$el || !$el.length) {
+            return $el;
+        }
+        moved.push({ $el: $el, $parent: $el.parent(), next: $el[0].nextSibling });
+        return $el.detach();
+    }
+
+    function addFamilyFieldIcon(id, icon) {
+        var $input = $('#' + id);
+        if (!$input.length || $input.closest('.lc-fm-field-icon').length) {
+            return;
+        }
+        $input.wrap('<div class="lc-fm-field-icon"></div>');
+        $input.before('<i class="' + icon + '" aria-hidden="true"></i>');
+    }
+
+    function removeFamilyFieldIcons() {
+        $('#ctTravellerModal .lc-fm-field-icon').each(function () {
+            var $wrap = $(this);
+            $wrap.children('i').remove();
+            $wrap.children().unwrap();
+        });
+    }
+
+    function isoToFamilyDate(iso) {
+        var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+        return match ? (match[3] + '/' + match[2] + '/' + match[1]) : '';
+    }
+
+    function familyDateToIso(text) {
+        var match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec($.trim(String(text || '')));
+        if (!match) {
+            return '';
+        }
+        var day = parseInt(match[1], 10);
+        var month = parseInt(match[2], 10);
+        var year = parseInt(match[3], 10);
+        var date = new Date(year, month - 1, day);
+        if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+            return '';
+        }
+        return match[3] + '-' + match[2] + '-' + match[1];
+    }
+
+    function syncFamilyDateField(id) {
+        var $text = $('#' + id + 'Text');
+        if ($text.length) {
+            $text.val(isoToFamilyDate($('#' + id).val()));
+        }
+    }
+
+    function ensureFamilyDateField(id) {
+        var $native = $('#' + id);
+        if (!$native.length) {
+            return;
+        }
+        if (!$native.closest('.lc-fm-date').length) {
+            $native.wrap('<div class="lc-fm-date"></div>');
+            $native.addClass('lc-fm-date-native').attr({ tabindex: '-1', 'aria-hidden': 'true' });
+            $native.after(
+                '<input type="text" class="form-control lc-fm-date-text" id="' + id + 'Text" placeholder="DD/MM/YYYY" inputmode="numeric" autocomplete="off" maxlength="10">' +
+                '<button type="button" class="lc-fm-date-btn" data-date-for="' + id + '" aria-label="Choose date"><i class="far fa-calendar"></i></button>'
+            );
+        }
+        syncFamilyDateField(id);
+    }
+
+    function removeFamilyDateFields() {
+        $('#ctTravellerModal .lc-fm-date').each(function () {
+            var $wrap = $(this);
+            $wrap.children('.lc-fm-date-text, .lc-fm-date-btn').remove();
+            $wrap.children('.lc-fm-date-native').removeClass('lc-fm-date-native').removeAttr('tabindex').removeAttr('aria-hidden');
+            $wrap.children().unwrap();
+        });
+    }
+
+    function commitFamilyDateField(id, quiet) {
+        var $text = $('#' + id + 'Text');
+        if (!$text.length) {
+            return true;
+        }
+        var raw = $.trim($text.val() || '');
+        if (!raw) {
+            $('#' + id).val('').trigger('change');
+            return true;
+        }
+        var iso = familyDateToIso(raw);
+        if (!iso) {
+            if (!quiet) {
+                alert('Enter the date as DD/MM/YYYY.');
+                $text.trigger('focus');
+            }
+            return false;
+        }
+        if ($('#' + id).val() !== iso) {
+            $('#' + id).val(iso).trigger('change');
+        } else {
+            syncFamilyDateField(id);
+        }
+        return true;
+    }
+
+    function openFamilyDatePicker(id) {
+        var native = document.getElementById(id);
+        if (!native) {
+            return;
+        }
+        try {
+            if (typeof native.showPicker === 'function') {
+                native.showPicker();
+                return;
+            }
+        } catch (err) {}
+        native.classList.add('is-picking');
+        native.focus();
+        native.click();
+    }
+
+    function syncFamilyGuestSelects() {
+        var idType = $.trim($('#ctTravellerIdType').val() || '');
+        var $idSelect = $('#ctFamilyIdType');
+        if ($idSelect.length) {
+            if (idType && !$idSelect.find('option').filter(function () { return this.value === idType; }).length) {
+                $idSelect.append($('<option>').val(idType).text(idType));
+            }
+            $idSelect.val(idType);
+        }
+        var country = $.trim($('#ctTravellerCountry').val() || '');
+        var $countrySelect = $('#ctFamilyCountry');
+        if ($countrySelect.length) {
+            if (country && !$countrySelect.find('option').filter(function () { return this.value === country; }).length) {
+                $countrySelect.append($('<option>').val(country).text(country));
+            }
+            $countrySelect.val(country);
+        }
+    }
+
+    function applyFamilyGuestLayout(isNew) {
+        ensureTravellerScanUi();
+        var $modal = $('#ctTravellerModal');
+        $modal.addClass('lc-family-guest-modal');
+        if (!$modal.find('.lc-fm-head-icon').length) {
+            $('#ctTravellerModalLabel').before('<span class="lc-fm-head-icon" aria-hidden="true"><i class="fas fa-user-plus"></i></span>');
+        }
+        if (!$('#ctScanUploadBtn').length) {
+            $('#ctScanHint').after('<button type="button" class="lc-fm-upload" id="ctScanUploadBtn"><i class="fas fa-upload"></i> Upload ID</button>');
+        }
+        if (!$('#ctScanActions').length) {
+            $('#ctScanHint').wrap('<div class="lc-fm-scan-actions" id="ctScanActions"></div>');
+            $('#ctScanActions').append($('#ctScanUploadBtn'));
+        }
+        if (!familyLayoutState) {
+            var moved = [];
+            var $layout = $('<div id="ctFamilyLayout"></div>');
+            var section = function (icon, title) {
+                return $('<section class="lc-fm-section"><h6 class="lc-fm-section-title"><i class="' + icon + '"></i>' + title + '</h6></section>');
+            };
+            var grid = function (cls) {
+                return $('<div class="lc-fm-grid ' + cls + '"></div>');
+            };
+            $layout.append(rememberFamilyNode($('#ctScanBox'), moved));
+
+            var $personal = section('fas fa-user', 'Personal Details');
+            var $row1 = grid('lc-fm-grid-3');
+            $row1.append(rememberFamilyNode(familyFieldGroup('ctTravellerName'), moved));
+            $row1.append(rememberFamilyNode(familyFieldGroup('ctTravellerRelation'), moved));
+            $row1.append(rememberFamilyNode(familyFieldGroup('ctTravellerType'), moved));
+            var $row2 = grid('lc-fm-grid-4');
+            $row2.append(rememberFamilyNode(familyFieldGroup('ctTravellerDob'), moved));
+            $row2.append(rememberFamilyNode(familyFieldGroup('ctTravellerAge'), moved));
+            $row2.append(rememberFamilyNode(familyFieldGroup('ctTravellerGender'), moved));
+            $row2.append(rememberFamilyNode(familyFieldGroup('ctTravellerNationality'), moved));
+            var $row3 = grid('lc-fm-grid-2');
+            $row3.append(rememberFamilyNode(familyFieldGroup('ctTravellerMobile'), moved));
+            $row3.append(rememberFamilyNode(familyFieldGroup('ctTravellerEmail'), moved));
+            $personal.append($row1, $row2, $row3);
+
+            var $identity = section('far fa-id-card', 'Identity &amp; Passport');
+            var $idRow = grid('lc-fm-grid-2');
+            var $idTypeGroup = rememberFamilyNode(familyFieldGroup('ctTravellerIdType'), moved);
+            $idTypeGroup.find('#ctTravellerIdType').addClass('d-none');
+            if (!$idTypeGroup.find('#ctFamilyIdType').length) {
+                $idTypeGroup.append(
+                    '<select class="form-control" id="ctFamilyIdType">' +
+                    '<option value="">Select ID type</option>' +
+                    '<option>Passport</option><option>Aadhaar Card</option><option>PAN Card</option>' +
+                    '<option>Visa</option><option>Driving Licence</option><option>Voter ID</option><option>Other ID</option>' +
+                    '</select>'
+                );
+            }
+            $idRow.append($idTypeGroup);
+            $idRow.append(rememberFamilyNode(familyFieldGroup('ctTravellerIdNumber'), moved));
+            var $passRow = grid('lc-fm-grid-2');
+            $passRow.append(rememberFamilyNode(familyFieldGroup('ctTravellerPassport'), moved));
+            $passRow.append(rememberFamilyNode(familyFieldGroup('ctTravellerPassportExpiry'), moved));
+            $identity.append($idRow, $passRow);
+
+            var $address = section('fas fa-map-marker-alt', 'Address Details');
+            $address.append(rememberFamilyNode(familyFieldGroup('ctTravellerAddress'), moved));
+            var $addrRow = grid('lc-fm-grid-4eq');
+            $addrRow.append(rememberFamilyNode(familyFieldGroup('ctTravellerCity'), moved));
+            $addrRow.append(rememberFamilyNode(familyFieldGroup('ctTravellerState'), moved));
+            var $countryGroup = rememberFamilyNode(familyFieldGroup('ctTravellerCountry'), moved);
+            $countryGroup.find('#ctTravellerCountry').addClass('d-none');
+            if (!$countryGroup.find('#ctFamilyCountry').length) {
+                $countryGroup.append(
+                    '<select class="form-control" id="ctFamilyCountry">' +
+                    '<option value="">Select country</option>' +
+                    '<option>India</option><option>Nepal</option><option>Bhutan</option><option>Bangladesh</option>' +
+                    '<option>Sri Lanka</option><option>United Arab Emirates</option><option>United States</option>' +
+                    '<option>United Kingdom</option><option>Canada</option><option>Australia</option><option>Singapore</option>' +
+                    '</select>'
+                );
+            }
+            $addrRow.append($countryGroup);
+            $addrRow.append(rememberFamilyNode(familyFieldGroup('ctTravellerPincode'), moved));
+            $address.append($addrRow);
+
+            $layout.append($personal, $identity, $address);
+            $layout.append(rememberFamilyNode($('#ctScanVerifyWrap'), moved));
+            $modal.find('.modal-body').append($layout);
+            familyLayoutState = { moved: moved };
+        }
+
+        familyPlaceholderState = familyPlaceholderState || {};
+        var placeholders = {
+            ctTravellerName: 'Enter full name',
+            ctTravellerDob: 'DD/MM/YYYY',
+            ctTravellerAge: 'Years',
+            ctTravellerNationality: 'e.g. Indian',
+            ctTravellerMobile: 'Enter mobile number',
+            ctTravellerEmail: 'Enter email address',
+            ctTravellerIdNumber: 'Enter document number',
+            ctTravellerPassport: 'Enter passport number',
+            ctTravellerPassportExpiry: 'DD/MM/YYYY',
+            ctTravellerAddress: 'House, street or locality',
+            ctTravellerCity: 'Search city',
+            ctTravellerState: 'State',
+            ctTravellerPincode: 'PIN code'
+        };
+        Object.keys(placeholders).forEach(function (id) {
+            var $field = $('#' + id);
+            if (!Object.prototype.hasOwnProperty.call(familyPlaceholderState, id)) {
+                familyPlaceholderState[id] = $field.attr('placeholder') || '';
+            }
+            $field.attr('placeholder', placeholders[id]);
+        });
+        $('#ctTravellerGender option[value=""]').text('Select');
+        $('#ctTravellerCity').attr('placeholder', 'Search city');
+        $('label[for="ctTravellerPincode"]').text('PIN Code');
+        $('label[for="ctTravellerPassport"]').text('Passport No.');
+        $('label[for="ctTravellerIdType"]').attr('for', 'ctFamilyIdType');
+        $('label[for="ctTravellerCountry"]').attr('for', 'ctFamilyCountry');
+        addFamilyFieldIcon('ctTravellerMobile', 'fas fa-phone-alt');
+        addFamilyFieldIcon('ctTravellerEmail', 'far fa-envelope');
+        ensureFamilyDateField('ctTravellerDob');
+        ensureFamilyDateField('ctTravellerPassportExpiry');
+        $('label[for="ctTravellerDob"]').attr('for', 'ctTravellerDobText');
+        $('label[for="ctTravellerPassportExpiry"]').attr('for', 'ctTravellerPassportExpiryText');
+        $('.ct-scan-sub').text('JPG, PNG or PDF · Max 4 MB');
+        $('#ctTravellerMore').addClass('d-none');
+        $('#ctTravellerModal .modal-body > .form-row, #ctTravellerModal .modal-body > .small.text-muted').addClass('d-none');
+
+        if (isNew && !$.trim($('#ctTravellerCountry').val() || '')) {
+            $('#ctTravellerCountry').val('India');
+        }
+        syncFamilyGuestSelects();
+    }
+
+    function restoreFamilyGuestLayout() {
+        if (!familyLayoutState) {
+            $('#ctTravellerModal').removeClass('lc-family-guest-modal');
+            $('#ctTravellerRelation option[value="Self"]').remove();
+            return;
+        }
+        familyLayoutState.moved.slice().reverse().forEach(function (item) {
+            if (item.next && item.next.parentNode === item.$parent[0]) {
+                item.$parent[0].insertBefore(item.$el[0], item.next);
+            } else {
+                item.$parent.append(item.$el);
+            }
+        });
+        $('#ctFamilyLayout').remove();
+        removeFamilyFieldIcons();
+        if ($('#ctScanActions').length) {
+            $('#ctScanActions').children().unwrap();
+        }
+        $('#ctScanUploadBtn').remove();
+        $('#ctFamilyIdType, #ctFamilyCountry').remove();
+        $('#ctTravellerIdType, #ctTravellerCountry').removeClass('d-none');
+        removeFamilyDateFields();
+        familyLayoutState = null;
+        if (familyPlaceholderState) {
+            Object.keys(familyPlaceholderState).forEach(function (id) {
+                var prev = familyPlaceholderState[id];
+                if (prev) {
+                    $('#' + id).attr('placeholder', prev);
+                } else {
+                    $('#' + id).removeAttr('placeholder');
+                }
+            });
+            familyPlaceholderState = null;
+        }
+        $('#ctTravellerGender option[value=""]').text('—');
+        $('label[for="ctTravellerPincode"]').text('Pincode');
+        $('label[for="ctTravellerPassport"]').text('Passport No');
+        $('label[for="ctFamilyIdType"]').attr('for', 'ctTravellerIdType');
+        $('label[for="ctFamilyCountry"]').attr('for', 'ctTravellerCountry');
+        $('label[for="ctTravellerDobText"]').attr('for', 'ctTravellerDob');
+        $('label[for="ctTravellerPassportExpiryText"]').attr('for', 'ctTravellerPassportExpiry');
+        $('.ct-scan-sub').text('Upload a Passport, Aadhaar, PAN, Visa or other ID (JPG, PNG or PDF, max 4 MB). Details are read with AI and stored privately — please verify them before saving.');
+        $('#ctTravellerMore').removeClass('d-none');
+        $('#ctTravellerModal .modal-body > .form-row, #ctTravellerModal .modal-body > .small.text-muted').removeClass('d-none');
+        $('#ctTravellerModal').removeClass('lc-family-guest-modal');
+        $('#ctTravellerRelation option[value="Self"]').remove();
+        $('#ctTravellerSaveBtn').html('Save Traveller');
+    }
+
+    function sharedGuestPayload() {
+        if ($('#ctFamilyIdType').length) {
+            $('#ctTravellerIdType').val($('#ctFamilyIdType').val() || '');
+        }
+        if ($('#ctFamilyCountry').length) {
+            $('#ctTravellerCountry').val($('#ctFamilyCountry').val() || '');
+        }
+        if (!commitFamilyDateField('ctTravellerDob') || !commitFamilyDateField('ctTravellerPassportExpiry')) {
+            return null;
+        }
+        var details = readTravellerDetailFields();
+        var ageRaw = $.trim($('#ctTravellerAge').val());
+        if (ageRaw === '' && details.dob) {
+            var dobAge = ageFromDob(details.dob);
+            ageRaw = dobAge === null ? '' : String(dobAge);
+        }
+        return {
+            name: $.trim($('#ctTravellerName').val()),
+            relation: $.trim($('#ctTravellerRelation').val() || ''),
+            mobile: $('#ctTravellerMobile').val(),
+            email: $('#ctTravellerEmail').val(),
+            type: $('#ctTravellerType').val() || 'adult',
+            age: ageRaw,
+            passport_number: $('#ctTravellerPassport').val(),
+            passport_expiry: $('#ctTravellerPassportExpiry').val(),
+            date_of_birth: details.dob || '',
+            gender: details.gender || '',
+            nationality: details.nationality || '',
+            id_type: details.id_type || '',
+            id_number: details.id_number || '',
+            address: details.address || '',
+            city: details.city || '',
+            state: details.state || '',
+            country: details.country || '',
+            pincode: details.pincode || '',
+            scan_token: scanState.familyToken || ''
+        };
+    }
+
+    function saveContactGuest() {
+        var name = $.trim($('#ctTravellerName').val());
+        if (!name) {
+            alert('Name is required.');
+            $('#ctTravellerName').trigger('focus');
+            return;
+        }
+        var email = $.trim($('#ctTravellerEmail').val() || '');
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            alert('Enter a valid email address.');
+            $('#ctTravellerEmail').trigger('focus');
+            return;
+        }
+        if (scanState.xhr) {
+            alert('Please wait until the document has been read.');
+            return;
+        }
+        if (scanState.verifyRequired && !$('#ctScanVerify').is(':checked')) {
+            var $verify = $('#ctScanVerifyWrap').removeClass('is-invalid');
+            window.setTimeout(function () { $verify.addClass('is-invalid'); }, 10);
+            if ($verify[0] && $verify[0].scrollIntoView) {
+                $verify[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            return;
+        }
+        var payload = sharedGuestPayload();
+        if (!payload) {
+            return;
+        }
+        var $btn = $('#ctTravellerSaveBtn').prop('disabled', true);
+        $.ajax({
+            url: 'ajax/save_contact_profile.php',
+            type: 'POST',
+            dataType: 'json',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            data: $.extend({
+                contact_source: familyModalContext.source,
+                ref_id: familyModalContext.refId || 0
+            }, payload)
+        }).done(function (res) {
+            if (!res || !res.success) {
+                alert((res && res.message) || 'Could not save contact.');
+                return;
+            }
+            scanState.saved = true;
+            scanState.familyToken = '';
+            var saved = familyModalContext;
+            $('#ctTravellerModal').modal('hide');
+            if (saved && typeof saved.onSaved === 'function') {
+                saved.onSaved(res);
+            }
+        }).fail(function () {
+            alert('Could not save contact. Please try again.');
+        }).always(function () {
+            $btn.prop('disabled', false);
+        });
+    }
+
+    function saveFamilyGuest() {
+        var name = $.trim($('#ctTravellerName').val());
+        if (!name) {
+            alert('Guest name is required.');
+            $('#ctTravellerName').trigger('focus');
+            return;
+        }
+        var relation = $.trim($('#ctTravellerRelation').val() || '');
+        if (!relation) {
+            alert('Relation is required.');
+            $('#ctTravellerRelation').trigger('focus');
+            return;
+        }
+        if (scanState.xhr) {
+            alert('Please wait until the document has been read.');
+            return;
+        }
+        if (scanState.verifyRequired && !$('#ctScanVerify').is(':checked')) {
+            var $verify = $('#ctScanVerifyWrap').removeClass('is-invalid');
+            window.setTimeout(function () { $verify.addClass('is-invalid'); }, 10);
+            if ($verify[0] && $verify[0].scrollIntoView) {
+                $verify[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            return;
+        }
+        if (!familyModalContext || !familyModalContext.refId) {
+            alert('Open a contact before saving a family member.');
+            return;
+        }
+        var payload = sharedGuestPayload();
+        if (!payload) {
+            return;
+        }
+        var $btn = $('#ctTravellerSaveBtn').prop('disabled', true);
+        $.ajax({
+            url: 'ajax/save_contact_family.php',
+            type: 'POST',
+            dataType: 'json',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            data: $.extend({
+                contact_source: familyModalContext.source,
+                ref_id: familyModalContext.refId,
+                member_id: familyModalContext.memberId || ''
+            }, payload)
+        }).done(function (res) {
+            if (!res || !res.success) {
+                alert((res && res.message) || 'Could not save family member.');
+                return;
+            }
+            scanState.saved = true;
+            scanState.familyToken = '';
+            var saved = familyModalContext;
+            $('#ctTravellerModal').modal('hide');
+            if (saved && typeof saved.onSaved === 'function') {
+                saved.onSaved(res);
+            }
+        }).fail(function () {
+            alert('Could not save family member. Please try again.');
+        }).always(function () {
+            $btn.prop('disabled', false);
+        });
     }
 
     function updateTravellerDocsHint() {
@@ -1264,7 +1860,8 @@
             saved: false,
             uploads: [],
             xhr: null,
-            verifyRequired: false
+            verifyRequired: false,
+            familyToken: ''
         };
         $('#ctScanFile').val('');
         $('#ctScanHint').val('auto');
@@ -1278,6 +1875,22 @@
         if (scanState.xhr) {
             try { scanState.xhr.abort(); } catch (e) { /* ignore */ }
             scanState.xhr = null;
+        }
+        if (isDirectoryGuestMode()) {
+            var familyToken = scanState.familyToken || '';
+            scanState.uploads = [];
+            scanState.familyToken = '';
+            if (scanState.saved || !familyToken) {
+                return;
+            }
+            $.ajax({
+                url: 'ajax/discard_contact_family_scan.php',
+                type: 'POST',
+                dataType: 'json',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                data: { scan_token: familyToken }
+            });
+            return;
         }
         if (scanState.saved || !scanState.isNew || !activeQuotationId) {
             scanState.uploads = [];
@@ -1344,6 +1957,11 @@
         if (detailsFilled && !$('#ctTravellerMore').hasClass('is-open')) {
             setTravellerMoreOpen(true);
         }
+        if (isDirectoryGuestMode()) {
+            syncFamilyGuestSelects();
+            syncFamilyDateField('ctTravellerDob');
+            syncFamilyDateField('ctTravellerPassportExpiry');
+        }
     }
 
     function scanMatchNotes(res, fields) {
@@ -1401,7 +2019,13 @@
         if (!file) {
             return;
         }
-        if (!activeQuotationId) {
+        if (isDirectoryGuestMode()) {
+            var canScanNewContact = travellerModalMode === 'contact' && familyModalContext && familyModalContext.source === 'manual';
+            if (!familyModalContext || (!familyModalContext.refId && !canScanNewContact)) {
+                setScanStatus('error', 'Open a contact before uploading documents.');
+                return;
+            }
+        } else if (!activeQuotationId) {
             setScanStatus('error', 'Open a quotation before uploading documents.');
             return;
         }
@@ -1420,8 +2044,19 @@
 
         var travellerId = currentScanTravellerId();
         var fd = new FormData();
-        fd.append('quotation_id', String(activeQuotationId));
-        fd.append('traveller_id', travellerId);
+        var scanUrl = 'crm/ajax/scan_traveller_document.php';
+        if (isDirectoryGuestMode()) {
+            scanUrl = 'ajax/scan_contact_family_document.php';
+            fd.append('contact_source', familyModalContext.source || 'lead');
+            fd.append('ref_id', String(familyModalContext.refId || 0));
+            fd.append('member_id', String(familyModalContext.memberId || 0));
+            if (scanState.familyToken) {
+                fd.append('scan_token', scanState.familyToken);
+            }
+        } else {
+            fd.append('quotation_id', String(activeQuotationId));
+            fd.append('traveller_id', travellerId);
+        }
         fd.append('hint', String($('#ctScanHint').val() || 'auto'));
         fd.append('file', file);
 
@@ -1432,7 +2067,7 @@
 
         var xhr = new XMLHttpRequest();
         scanState.xhr = xhr;
-        xhr.open('POST', 'crm/ajax/scan_traveller_document.php', true);
+        xhr.open('POST', scanUrl, true);
         xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
         xhr.upload.onprogress = function (e) {
             if (!e.lengthComputable) {
@@ -1473,6 +2108,9 @@
     }
 
     function handleScanResponse(res, travellerId) {
+        if (isDirectoryGuestMode() && res.scan_token) {
+            scanState.familyToken = String(res.scan_token);
+        }
         if (res.document_type) {
             scanState.uploads.push({ traveller_id: travellerId, type: res.document_type });
         }
@@ -1512,6 +2150,38 @@
     }
 
     function bindTravellerScanEvents() {
+        $(document).on('click', '#ctScanUploadBtn', function (e) {
+            e.preventDefault();
+            $('#ctScanFile').val('').trigger('click');
+        });
+        $(document).on('change', '#ctFamilyIdType', function () {
+            $('#ctTravellerIdType').val($(this).val() || '');
+        });
+        $(document).on('change', '#ctFamilyCountry', function () {
+            $('#ctTravellerCountry').val($(this).val() || '');
+        });
+        $(document).on('click', '.lc-fm-date-btn', function () {
+            openFamilyDatePicker($(this).attr('data-date-for'));
+        });
+        $(document).on('input', '.lc-fm-date-text', function () {
+            var digits = String(this.value || '').replace(/\D/g, '').slice(0, 8);
+            var next = digits;
+            if (digits.length > 4) {
+                next = digits.slice(0, 2) + '/' + digits.slice(2, 4) + '/' + digits.slice(4);
+            } else if (digits.length > 2) {
+                next = digits.slice(0, 2) + '/' + digits.slice(2);
+            }
+            this.value = next;
+        });
+        $(document).on('change blur', '.lc-fm-date-text', function () {
+            commitFamilyDateField(this.id.replace(/Text$/, ''), true);
+        });
+        $(document).on('change blur', '#ctTravellerDob, #ctTravellerPassportExpiry', function () {
+            this.classList.remove('is-picking');
+            if ($('#ctTravellerModal').hasClass('lc-family-guest-modal')) {
+                syncFamilyDateField(this.id);
+            }
+        });
         $(document).on('click keydown', '#ctScanDrop', function (e) {
             if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') {
                 return;
@@ -1539,6 +2209,16 @@
             e.preventDefault();
             e.stopPropagation();
             $(this).removeClass('is-drag');
+            var dt = e.originalEvent && e.originalEvent.dataTransfer;
+            if (dt && dt.files && dt.files[0]) {
+                uploadScanFile(dt.files[0]);
+            }
+        });
+        $(document).on('dragover dragenter', '#ctTravellerModal.lc-family-guest-modal #ctScanBox', function (e) {
+            e.preventDefault();
+        });
+        $(document).on('drop', '#ctTravellerModal.lc-family-guest-modal #ctScanBox', function (e) {
+            e.preventDefault();
             var dt = e.originalEvent && e.originalEvent.dataTransfer;
             if (dt && dt.files && dt.files[0]) {
                 uploadScanFile(dt.files[0]);
@@ -1616,6 +2296,17 @@
     }
 
     /* Nested modal stacking: Confirm Tour stays open; children always above it. */
+    var travellerModalMode = 'booking';
+    var familyModalContext = null;
+
+    function isFamilyGuestMode() {
+        return travellerModalMode === 'family';
+    }
+
+    function isDirectoryGuestMode() {
+        return travellerModalMode === 'family' || travellerModalMode === 'contact';
+    }
+
     var CT_MODAL_Z_BASE = 1050;
     var CT_MODAL_Z_STEP = 20;
     var ctParentBodyScroll = 0;
@@ -2630,8 +3321,13 @@
 
         $('#ctTravellerModal').on('hidden.bs.modal', function () {
             cleanupScanDraft();
-            if ($('#confirmTourModal').hasClass('show')) {
+            if ($('#confirmTourModal').hasClass('show') || $('#lcFamilyModal').hasClass('show')) {
                 $('body').addClass('modal-open');
+            }
+            if (isDirectoryGuestMode() && !$('#ctTravellerModal').hasClass('show')) {
+                travellerModalMode = 'booking';
+                familyModalContext = null;
+                restoreFamilyGuestLayout();
             }
         });
 
@@ -5309,6 +6005,14 @@
         });
 
         $('#ctTravellerSaveBtn').on('click', function () {
+            if (travellerModalMode === 'contact') {
+                saveContactGuest();
+                return;
+            }
+            if (isFamilyGuestMode()) {
+                saveFamilyGuest();
+                return;
+            }
             var name = $.trim($('#ctTravellerName').val());
             if (!name) {
                 alert('Guest name is required.');
@@ -5460,6 +6164,15 @@
         openBookings: openBookingsAfterConfirm,
         hide: function () {
             forceHideConfirmTourModal();
+        }
+    };
+
+    window.MzGuestModal = {
+        openFamily: function (member, context) {
+            openFamilyGuestModal(member, context);
+        },
+        openContact: function (profile, context) {
+            openContactGuestModal(profile, context);
         }
     };
 })(jQuery);
