@@ -320,6 +320,234 @@
         });
     }
 
+    var Q_SECTION_ENABLE = {
+        flights: { step: 2, payloadKey: 'section_flights_enabled' },
+        hotels: { step: 3, payloadKey: 'section_hotels_enabled' },
+        itinerary: { step: 4, payloadKey: 'section_itinerary_enabled' }
+    };
+
+    function quotationSectionSwitch(section) {
+        return $('.js-q-section-enable[data-section="' + String(section || '') + '"]');
+    }
+
+    function isQuotationSectionEnabled(section) {
+        var $sw = quotationSectionSwitch(section);
+        if (!$sw.length) {
+            return true;
+        }
+        return $sw.is(':checked');
+    }
+
+    function payloadQuotationSectionEnabled(p, payloadKey) {
+        if (!p || p[payloadKey] == null || p[payloadKey] === '') {
+            return true;
+        }
+        return parseInt(p[payloadKey], 10) !== 0;
+    }
+
+    function quotationSectionEnabledFromPayload(p, section) {
+        var meta = Q_SECTION_ENABLE[section];
+        if (!meta) {
+            return true;
+        }
+        return payloadQuotationSectionEnabled(p, meta.payloadKey);
+    }
+
+    function stripDisabledSectionAutoInclusions(html, p) {
+        html = String(html || '');
+        if (!quotationSectionEnabledFromPayload(p, 'flights')) {
+            html = html.replace(/<(p|div|li)([^>]*)\sdata-q-auto-return-airfare(?:=["'][^"']*["'])?([^>]*)>[\s\S]*?<\/\1>/gi, '');
+        }
+        if (!quotationSectionEnabledFromPayload(p, 'hotels')) {
+            html = html.replace(/<(p|div|li)([^>]*)\sdata-q-auto-accommodation(?:=["'][^"']*["'])?([^>]*)>[\s\S]*?<\/\1>/gi, '');
+        }
+        if (!quotationSectionEnabledFromPayload(p, 'itinerary')) {
+            html = html.replace(/<(p|div|li|h[1-6]|ul)([^>]*)\sdata-q-auto-sightseeing(?:=["'][^"']*["'])?([^>]*)>[\s\S]*?<\/\1>/gi, '');
+        }
+        if (!quotationSectionEnabledFromPayload(p, 'hotels')) {
+            html = html.replace(/<(p|div|li)([^>]*)\sdata-q-auto-meals(?:=["'][^"']*["'])?([^>]*)>\s*Daily (?:breakfast|lunch|dinner) at the hotel\.?\s*<\/\1>/gi, '');
+        }
+        if (!quotationSectionEnabledFromPayload(p, 'hotels') && !quotationSectionEnabledFromPayload(p, 'itinerary')) {
+            html = html.replace(/<(p|div|li)([^>]*)\sdata-q-auto-meals(?:=["'][^"']*["'])?([^>]*)>[\s\S]*?<\/\1>/gi, '');
+        }
+        return html;
+    }
+
+    function isWizardStepSectionDisabled(step) {
+        step = parseInt(step, 10) || 0;
+        if (step === 2) {
+            return !isQuotationSectionEnabled('flights');
+        }
+        if (step === 3) {
+            return !isQuotationSectionEnabled('hotels');
+        }
+        if (step === 4) {
+            return !isQuotationSectionEnabled('itinerary');
+        }
+        return false;
+    }
+
+    function nextEnabledWizardStep(fromStep) {
+        var next = (parseInt(fromStep, 10) || 0) + 1;
+        while (next < Q_WIZARD_TOTAL && isWizardStepSectionDisabled(next)) {
+            next += 1;
+        }
+        return Math.max(1, Math.min(Q_WIZARD_TOTAL, next));
+    }
+
+    function pricingCostKeySectionDisabled(key) {
+        if (key === 'flight_train') {
+            return !isQuotationSectionEnabled('flights');
+        }
+        if (key === 'hotel') {
+            return !isQuotationSectionEnabled('hotels');
+        }
+        if (key === 'land') {
+            return !isQuotationSectionEnabled('itinerary');
+        }
+        return false;
+    }
+
+    function setWizardSectionRequiredFields(step, enabled) {
+        var $fields = $('#qWizardSection' + step).find('input, select, textarea');
+        $fields.each(function () {
+            var $el = $(this);
+            if (enabled) {
+                if ($el.attr('data-q-was-required') === '1') {
+                    $el.prop('required', true);
+                    $el.removeAttr('data-q-was-required');
+                }
+            } else if ($el.prop('required')) {
+                $el.attr('data-q-was-required', '1');
+                $el.prop('required', false);
+            }
+        });
+    }
+
+    function applyQuotationSectionEnableState(section, enabled, opts) {
+        opts = opts || {};
+        var meta = Q_SECTION_ENABLE[section];
+        if (!meta) {
+            return;
+        }
+        enabled = !!enabled;
+        var $sw = quotationSectionSwitch(section);
+        if ($sw.length) {
+            $sw.prop('checked', enabled);
+        }
+        var $step = $('#qWizardSection' + meta.step);
+        var $card = $step.find('.q-section-accordion').first();
+        $step.toggleClass('is-section-disabled', !enabled);
+        $card.toggleClass('is-section-disabled', !enabled);
+        setWizardSectionRequiredFields(meta.step, enabled);
+
+        var $body = $('#qSectionBody' + meta.step);
+        var $head = $body.prev('.q-section-accordion-head');
+        if (!$head.length) {
+            $head = $step.find('.q-section-accordion-head').first();
+        }
+        if (!enabled) {
+            if ($head.length) {
+                toggleAccordionHead($head, false);
+            }
+        } else if (opts.expand && $head.length) {
+            toggleAccordionHead($head, true);
+        }
+    }
+
+    function restoreQuotationSectionEnableStates(source, opts) {
+        opts = opts || {};
+        source = source || {};
+        applyQuotationSectionEnableState('flights', payloadQuotationSectionEnabled(source, 'section_flights_enabled'), opts);
+        applyQuotationSectionEnableState('hotels', payloadQuotationSectionEnabled(source, 'section_hotels_enabled'), opts);
+        applyQuotationSectionEnableState('itinerary', payloadQuotationSectionEnabled(source, 'section_itinerary_enabled'), opts);
+    }
+
+    function collectQuotationSectionEnablePayload() {
+        return {
+            section_flights_enabled: isQuotationSectionEnabled('flights') ? 1 : 0,
+            section_hotels_enabled: isQuotationSectionEnabled('hotels') ? 1 : 0,
+            section_itinerary_enabled: isQuotationSectionEnabled('itinerary') ? 1 : 0
+        };
+    }
+
+    function quotationLeadServiceList(services) {
+        if (!Array.isArray(services)) {
+            return [];
+        }
+        return services.map(function (svc) {
+            return String(svc || '').trim().toLowerCase();
+        }).filter(function (svc) {
+            return svc !== '';
+        });
+    }
+
+    function applyQuotationTogglesFromLeadServices(services) {
+        var list = quotationLeadServiceList(services);
+        var map = [
+            { section: 'flights', service: 'flight' },
+            { section: 'hotels', service: 'hotel' },
+            { section: 'itinerary', service: 'sightseeing' }
+        ];
+        var changed = false;
+        map.forEach(function (item) {
+            var enabled = list.indexOf(item.service) >= 0;
+            if (isQuotationSectionEnabled(item.section) === enabled) {
+                return;
+            }
+            applyQuotationSectionEnableState(item.section, enabled, { expand: enabled });
+            changed = true;
+        });
+        if (!changed) {
+            return;
+        }
+        if (typeof renderPricingSheets === 'function' && $('#qPricingSheetsHost .q-pricing-option-sheet').length) {
+            renderPricingSheets();
+        }
+        if (typeof recalcCosts === 'function') {
+            recalcCosts();
+        }
+        if (typeof syncReturnAirfareInclusion === 'function') {
+            syncReturnAirfareInclusion(true);
+        }
+        if (typeof saveFormDraftToStorage === 'function') {
+            saveFormDraftToStorage();
+        }
+    }
+
+    function syncEditLeadServicesFromQuotationToggles($form) {
+        if (!$form || !$form.length) {
+            return;
+        }
+        var map = {
+            flight: 'flights',
+            hotel: 'hotels',
+            sightseeing: 'itinerary'
+        };
+        Object.keys(map).forEach(function (service) {
+            $form.find('input.js-service-checkbox[value="' + service + '"]').prop('checked', isQuotationSectionEnabled(map[service]));
+        });
+        $form.find('input.js-service-checkbox[value="flight"]').trigger('change');
+    }
+
+    function syncLinkedLeadServicesFromQuotationToggles() {
+        var leadId = parseInt($('#q_lead_id').val(), 10) || 0;
+        if (!leadId) {
+            return;
+        }
+        $.ajax({
+            url: 'crm/ajax/sync_lead_quotation_services.php',
+            method: 'POST',
+            dataType: 'json',
+            data: {
+                lead_id: leadId,
+                flight: isQuotationSectionEnabled('flights') ? 1 : 0,
+                hotel: isQuotationSectionEnabled('hotels') ? 1 : 0,
+                sightseeing: isQuotationSectionEnabled('itinerary') ? 1 : 0
+            }
+        });
+    }
+
     function toggleAccordionHead($head, forceOpen) {
         if (!$head || !$head.length) {
             return;
@@ -331,6 +559,12 @@
         }
         var shouldOpen = forceOpen === true ? true : (forceOpen === false ? false : $body.is(':hidden'));
         var onDone = typeof arguments[2] === 'function' ? arguments[2] : null;
+        if (shouldOpen && $head.closest('.is-section-disabled').length) {
+            if (typeof onDone === 'function') {
+                onDone();
+            }
+            return;
+        }
         if (shouldOpen) {
             $head.removeClass('collapsed').attr('aria-expanded', 'true');
             $body.stop(true, true).slideDown(150, function () {
@@ -369,6 +603,12 @@
             $head = $('#qWizardSection' + step).find('.q-section-accordion-head').first();
             $body = $('#qSectionBody' + step);
         }
+        if (isWizardStepSectionDisabled(step)) {
+            if (typeof onDone === 'function') {
+                onDone();
+            }
+            return;
+        }
         if ($head.length && $body.length && $head.hasClass('collapsed')) {
             toggleAccordionHead($head, true, onDone);
         } else if (typeof onDone === 'function') {
@@ -391,6 +631,9 @@
         if ($(e.target).closest('[data-accordion-ignore]').length) {
             return;
         }
+        if ($(this).closest('.is-section-disabled').length) {
+            return;
+        }
         toggleAccordionHead($(this));
     });
 
@@ -400,8 +643,40 @@
             if ($(e.target).closest('[data-accordion-ignore]').length) {
                 return;
             }
+            if ($(this).closest('.is-section-disabled').length) {
+                return;
+            }
             toggleAccordionHead($(this));
         }
+    });
+
+    $(document).on('click', '.q-section-enable-switch', function (e) {
+        e.stopPropagation();
+    });
+
+    $(document).on('change', '.js-q-section-enable', function (e) {
+        e.stopPropagation();
+        var section = String($(this).attr('data-section') || '');
+        var enabled = $(this).is(':checked');
+        applyQuotationSectionEnableState(section, enabled, { expand: enabled });
+        if (typeof renderPricingSheets === 'function' && $('#qPricingSheetsHost .q-pricing-option-sheet').length) {
+            renderPricingSheets();
+        }
+        if (typeof recalcCosts === 'function') {
+            recalcCosts();
+        }
+        if (typeof syncReturnAirfareInclusion === 'function') {
+            syncReturnAirfareInclusion(true);
+        }
+        if (typeof saveFormDraftToStorage === 'function') {
+            saveFormDraftToStorage();
+        }
+        if ($('#qPreviewModal').hasClass('show') && $('#qPreviewPrintArea').length) {
+            try {
+                $('#qPreviewPrintArea').html(buildPreviewHtml(collectPayload()));
+            } catch (previewErr) { /* keep current preview if rebuild fails */ }
+        }
+        syncLinkedLeadServicesFromQuotationToggles();
     });
 
     $(document).on('keydown', '.q-terms-item-head', function (e) {
@@ -994,6 +1269,7 @@
         refreshFlightLayovers();
         refreshFlightJourneyTypes();
         scheduleSyncReturnAirfareInclusion();
+        setWizardSectionRequiredFields(2, isQuotationSectionEnabled('flights'));
     }
 
     function flightSupplierOptionsHtml(selectedId, selectedName) {
@@ -1645,6 +1921,9 @@
 
     /** Auto inclusion line: return Ex-city, or full routing when endpoints differ. */
     function getAutoAirfareInclusionText() {
+        if (!isQuotationSectionEnabled('flights')) {
+            return '';
+        }
         var places = collectFlightRoutePlaces();
         if (places.length < 2) {
             return '';
@@ -1822,6 +2101,9 @@
 
     /** Active hotel option rows → inclusion lines. */
     function getAutoAccommodationInclusionHtml() {
+        if (!isQuotationSectionEnabled('hotels')) {
+            return '';
+        }
         var hotels = [];
         try {
             hotels = typeof collectHotels === 'function' ? (collectHotels() || []) : [];
@@ -1905,6 +2187,9 @@
 
     /** Itinerary day titles / Activities fields → inclusion lines. */
     function getAutoSightseeingInclusionHtml() {
+        if (!isQuotationSectionEnabled('itinerary')) {
+            return '';
+        }
         var days = readItineraryDaysForInclusions();
         var items = [];
         var seen = {};
@@ -1998,6 +2283,9 @@
     }
 
     function getHotelMealInclusionLines() {
+        if (!isQuotationSectionEnabled('hotels')) {
+            return [];
+        }
         var hotels = [];
         try {
             hotels = typeof collectHotels === 'function' ? (collectHotels() || []) : [];
@@ -2045,6 +2333,9 @@
     }
 
     function getItineraryMealInclusionLines() {
+        if (!isQuotationSectionEnabled('itinerary')) {
+            return [];
+        }
         var days = readItineraryDaysForInclusions();
         var lines = [];
         var seen = {};
@@ -4264,6 +4555,7 @@
         renderPricingSheets();
         scheduleSyncReturnAirfareInclusion();
         initHotelRowsSortable();
+        setWizardSectionRequiredFields(3, isQuotationSectionEnabled('hotels'));
     }
 
     function ensureHotelCategoriesReady() {
@@ -8091,6 +8383,7 @@
             }
             scheduleSyncReturnAirfareInclusion();
         }, 50);
+        setWizardSectionRequiredFields(4, isQuotationSectionEnabled('itinerary'));
     }
 
     function scheduleItineraryRebuild() {
@@ -10970,6 +11263,9 @@
     }
 
     function hotelTotalForCategory(cat) {
+        if (!isQuotationSectionEnabled('hotels')) {
+            return 0;
+        }
         var hotelTotal = 0;
         (cat.hotels || []).forEach(function (h) {
             var v = parseFloat(h.rate);
@@ -10995,6 +11291,9 @@
     }
 
     function getItineraryLandTotal() {
+        if (!isQuotationSectionEnabled('itinerary')) {
+            return 0;
+        }
         try {
             var meta = typeof collectItineraryMeta === 'function' ? collectItineraryMeta() : {};
             var entries = typeof normalizeItinerarySupplierEntries === 'function'
@@ -11025,10 +11324,10 @@
     function getVisiblePricingFixedKeys(cats, statesByCatId) {
         cats = cats || [];
         statesByCatId = statesByCatId || {};
-        var flightTotal = sumNumericFields('#qFlightRows .f-fare');
+        var flightTotal = isQuotationSectionEnabled('flights') ? sumNumericFields('#qFlightRows .f-fare') : 0;
         var hasFlightRate = flightTotal > 0;
-        var landFromItin = getItineraryLandTotal() > 0;
-        var anyHotelRate = cats.some(function (cat) {
+        var landFromItin = isQuotationSectionEnabled('itinerary') && getItineraryLandTotal() > 0;
+        var anyHotelRate = isQuotationSectionEnabled('hotels') && cats.some(function (cat) {
             return hotelTotalForCategory(cat) > 0;
         });
         var saved = {};
@@ -11054,6 +11353,9 @@
         });
 
         return pricingFixedCostKeys().filter(function (row) {
+            if (pricingCostKeySectionDisabled(row.key)) {
+                return false;
+            }
             if (row.key === 'flight_train') {
                 return saved.flight_train || hasFlightRate;
             }
@@ -12731,6 +13033,10 @@
     function getSheetPackageBase($sheet) {
         var total = 0;
         $sheet.find('.q-cost').each(function () {
+            var key = String($(this).attr('data-key') || $(this).data('key') || '');
+            if (pricingCostKeySectionDisabled(key)) {
+                return;
+            }
             var v = parseFloat($(this).val());
             if (!isNaN(v)) {
                 total += v;
@@ -13466,6 +13772,10 @@
 
         var total = 0;
         $sheet.find('.q-cost').each(function () {
+            var key = String($(this).attr('data-key') || $(this).data('key') || '');
+            if (pricingCostKeySectionDisabled(key)) {
+                return;
+            }
             var v = parseFloat($(this).val());
             if (!isNaN(v)) total += v;
         });
@@ -14412,6 +14722,9 @@
             quotation_total: rawNumber('#q_quotation_total'),
             without_itinerary: $('#q_without_itinerary').is(':checked') ? 1 : 0,
             hide_gst_note: $('#q_hide_gst_note').is(':checked') ? 1 : 0,
+            section_flights_enabled: isQuotationSectionEnabled('flights') ? 1 : 0,
+            section_hotels_enabled: isQuotationSectionEnabled('hotels') ? 1 : 0,
+            section_itinerary_enabled: isQuotationSectionEnabled('itinerary') ? 1 : 0,
             wizard_step: qWizardCurrent,
             cover_page_id: (window.CrmQuotationCover && typeof CrmQuotationCover.payload === 'function')
                 ? (CrmQuotationCover.payload().cover_page_id || 0)
@@ -16666,7 +16979,9 @@
             '<img class="qp-trust-img" src="' + esc(trustUrl) + '" alt="19 Years of Trust">' +
             '</div>';
         html += '</div>';
-        html += buildPreviewHotelRoutePillsHtml(hotelsData, String(p.active_option_id || hotelsData.active_category_id || ''));
+        if (quotationSectionEnabledFromPayload(p, 'hotels')) {
+            html += buildPreviewHotelRoutePillsHtml(hotelsData, String(p.active_option_id || hotelsData.active_category_id || ''));
+        }
         html += '</div>';
 
         /* —— 2. Guest Information —— */
@@ -16691,7 +17006,7 @@
         html += '</div></div>';
 
         /* —— 4. Flight Details —— */
-        if (flights.length) {
+        if (quotationSectionEnabledFromPayload(p, 'flights') && flights.length) {
             html += '<div class="qp-sec qp-sec-flights">';
             html += qpFlightSectionHead();
             html += buildPreviewFlightCardsHtml(flights);
@@ -16708,7 +17023,8 @@
             } catch (e) { /* ignore */ }
         }
         var activeOptionId = String(p.active_option_id || hotelsData.active_category_id || '');
-        var multiHotelOptions = hotelsData.categories.length > 1;
+        var hotelsSectionEnabled = quotationSectionEnabledFromPayload(p, 'hotels');
+        var multiHotelOptions = hotelsSectionEnabled && hotelsData.categories.length > 1;
 
         function findPricingOptionForCategory(cat, catIdx) {
             if (!cat) return null;
@@ -16908,11 +17224,13 @@
 
         /* —— 5. Hotel Details —— */
         var hotelCatsWithRows = [];
-        hotelsData.categories.forEach(function (cat, idx) {
-            if ((cat.hotels || []).length) {
-                hotelCatsWithRows.push({ cat: cat, idx: idx });
-            }
-        });
+        if (hotelsSectionEnabled) {
+            hotelsData.categories.forEach(function (cat, idx) {
+                if ((cat.hotels || []).length) {
+                    hotelCatsWithRows.push({ cat: cat, idx: idx });
+                }
+            });
+        }
         if (hotelCatsWithRows.length) {
             html += '<div class="qp-sec qp-sec-hotels' + (multiHotelOptions ? ' has-multi-options' : '') + '">';
             html += qpHotelSectionHead();
@@ -16981,7 +17299,7 @@
         }
 
         /* —— 6. Day Wise Itinerary —— */
-        if (!parseInt(p.without_itinerary, 10)) {
+        if (quotationSectionEnabledFromPayload(p, 'itinerary') && !parseInt(p.without_itinerary, 10)) {
             var itineraryHtml = '';
             itinerary.forEach(function (day, di) {
                 var dayTitle = day && day.title ? String(day.title).trim() : '';
@@ -17046,7 +17364,8 @@
         }
 
         /* —— 7. Inclusions —— */
-        if (previewHasHtmlContent(p.inclusion)) {
+        var previewInclusion = stripDisabledSectionAutoInclusions(p.inclusion || '', p);
+        if (previewHasHtmlContent(previewInclusion)) {
             html += '<div class="qp-sec qp-sec-incl">';
             html += '<div class="qp-incl-card">';
             html += '<div class="qp-incl-head">' +
@@ -17061,7 +17380,7 @@
                 '</div>' +
                 '</div>';
             html += '<div class="qp-incl-body">';
-            html += previewEditable(p.inclusion || '', 'inclusion', {
+            html += previewEditable(previewInclusion, 'inclusion', {
                 type: 'html',
                 multiline: true,
                 cls: 'q-preview-rich qp-incl-edit'
@@ -17171,9 +17490,12 @@
         }
     };
 
-    function openQuotationPreview() {
+        function openQuotationPreview() {
         var p;
         try {
+            if (typeof recalcCosts === 'function') {
+                recalcCosts();
+            }
             p = collectPayload();
         } catch (err) {
             alert('Could not prepare preview. ' + (err && err.message ? err.message : ''));
@@ -17586,6 +17908,15 @@
 
         if (parseInt(p.without_itinerary, 10)) $('#q_without_itinerary').prop('checked', true);
         if (parseInt(p.hide_gst_note, 10)) $('#q_hide_gst_note').prop('checked', true);
+        var sectionEnableSrc = p;
+        if (draft && (draft.section_flights_enabled != null || draft.section_hotels_enabled != null || draft.section_itinerary_enabled != null)) {
+            sectionEnableSrc = $.extend({}, p, {
+                section_flights_enabled: draft.section_flights_enabled != null ? draft.section_flights_enabled : p.section_flights_enabled,
+                section_hotels_enabled: draft.section_hotels_enabled != null ? draft.section_hotels_enabled : p.section_hotels_enabled,
+                section_itinerary_enabled: draft.section_itinerary_enabled != null ? draft.section_itinerary_enabled : p.section_itinerary_enabled
+            });
+        }
+        restoreQuotationSectionEnableStates(sectionEnableSrc);
         syncTourCostOptUiFromMasters();
 
         var notesVal = '';
@@ -17643,6 +17974,7 @@
             itinerary = draft.itinerary;
         }
         rebuildItinerary(itinerary);
+        restoreQuotationSectionEnableStates(sectionEnableSrc);
         richEditors.forEach(function (field) {
             if (p[field]) {
                 setRichEditorValue('qed_' + field, p[field]);
@@ -17655,6 +17987,9 @@
         }
         restoreTravelInsuranceInclusionState(p, tiSource);
         resumeItineraryRebuild();
+        if (typeof syncReturnAirfareInclusion === 'function') {
+            syncReturnAirfareInclusion(true);
+        }
         if (!tourCostRowsPresent()) {
             renderTourCostRows();
         }
@@ -17886,6 +18221,9 @@
                 quotation_total: p.quotation_total || 0,
                 wizard_step: p.wizard_step || 1,
                 hide_gst_note: p.hide_gst_note || 0,
+                section_flights_enabled: p.section_flights_enabled == null ? 1 : p.section_flights_enabled,
+                section_hotels_enabled: p.section_hotels_enabled == null ? 1 : p.section_hotels_enabled,
+                section_itinerary_enabled: p.section_itinerary_enabled == null ? 1 : p.section_itinerary_enabled,
                 cover_page_id: p.cover_page_id || 0,
                 cover_page_image: p.cover_page_image || ''
             });
@@ -18199,7 +18537,10 @@
                 cost_sheet: costSheet,
                 active_option_id: activeOptionId,
                 quotation_id: parseInt($('#q_id').val(), 10) || 0,
-                lead_id: parseInt($('#q_lead_id').val(), 10) || 0
+                lead_id: parseInt($('#q_lead_id').val(), 10) || 0,
+                section_flights_enabled: isQuotationSectionEnabled('flights') ? 1 : 0,
+                section_hotels_enabled: isQuotationSectionEnabled('hotels') ? 1 : 0,
+                section_itinerary_enabled: isQuotationSectionEnabled('itinerary') ? 1 : 0
             };
             var raw = JSON.stringify(payload);
             // Save only to this page's scoped key (quotation id / lead id / new).
@@ -18293,6 +18634,9 @@
     }
 
     function validateWizardStep(step) {
+        if (isWizardStepSectionDisabled(step)) {
+            return true;
+        }
         if (step === 1) {
             var guestName = $.trim($('[name=guest_name]').val());
             if (!guestName) {
@@ -18611,7 +18955,7 @@
         if (fromStep >= Q_WIZARD_TOTAL) {
             return setWizardStep(Q_WIZARD_TOTAL, true);
         }
-        var next = fromStep + 1;
+        var next = nextEnabledWizardStep(fromStep);
         var newlyUnlocked = next > qWizardMax;
         if (newlyUnlocked) {
             qWizardMax = next;
@@ -18734,7 +19078,7 @@
         updateWizardStepperUi({ save: false });
         if (!Q_WIZARD_SCROLL_MODE) {
             $('#qWizardNext').on('click', function () {
-                setWizardStep(qWizardCurrent + 1);
+                setWizardStep(nextEnabledWizardStep(qWizardCurrent));
             });
             $('#qWizardPrev').on('click', function () {
                 setWizardStep(qWizardCurrent - 1, false);
@@ -24235,6 +24579,9 @@
             if (data.sidebar && typeof data.sidebar === 'object') {
                 applyLeadSidebarPanel(data.sidebar);
             }
+            if (Array.isArray(data.services)) {
+                applyQuotationTogglesFromLeadServices(data.services);
+            }
             renderTourCostRows();
             recalcCosts();
             saveFormDraftToStorage();
@@ -24382,6 +24729,7 @@
                 localDraft = null;
             }
             if (localDraft) {
+                restoreQuotationSectionEnableStates(localDraft);
                 if (Array.isArray(localDraft.flights) && localDraft.flights.length) {
                     renderFlightList(localDraft.flights);
                 }
@@ -24424,6 +24772,12 @@
                 ensureItinerarySupplierRows();
             }
             ensureHotelCategoriesReady();
+            if (localDraft) {
+                restoreQuotationSectionEnableStates(localDraft);
+            }
+            if (typeof syncReturnAirfareInclusion === 'function') {
+                syncReturnAirfareInclusion(true);
+            }
             renderPricingSheets();
             if (!tourCostRowsPresent()) {
                 renderTourCostRows();
@@ -24806,6 +25160,7 @@
 
             function buildPrefillFromLead(editLead) {
                 var prefill = $.extend({}, editLead.payload || {}, {
+                    services: Array.isArray(editLead.services) ? editLead.services : ((editLead.payload && editLead.payload.services) || []),
                     customer_name: editLead.customer_name || '',
                     customer_phone: editLead.customer_phone || '',
                     customer_email: editLead.customer_email || '',
@@ -24852,12 +25207,14 @@
                         return;
                     }
                     $form.attr('data-save-url', 'crm/ajax/update_lead.php');
+                    $form.attr('data-q-section-service-sync', '1');
                     $form.find('input[name="lead_id"]').remove();
                     $form.prepend('<input type="hidden" name="lead_id" value="' + String(editLead.id) + '">');
                     $form.attr('data-lead-prefill', JSON.stringify(buildPrefillFromLead(editLead)));
                     if (typeof window.initLeadCreateForm === 'function') {
                         window.initLeadCreateForm($form[0]);
                     }
+                    syncEditLeadServicesFromQuotationToggles($form);
                     $form.find('.js-lead-submit-btn').html('Save Changes <i class="fas fa-arrow-right"></i>');
                 });
             }
@@ -24904,6 +25261,13 @@
                 if (myLeadId && myLeadId !== parseInt(lead.id, 10)) {
                     return;
                 }
+                var savedServices = Array.isArray(lead.services) ? lead.services : [];
+                if (!savedServices.length) {
+                    $('#qLeadFormModal form.crm-lead-create-form input.js-service-checkbox:checked').each(function () {
+                        savedServices.push(String($(this).val() || ''));
+                    });
+                }
+                applyQuotationTogglesFromLeadServices(savedServices);
                 var syncPayload = {
                     type: 'mz-data-changed',
                     resource: 'leads',
@@ -24918,6 +25282,7 @@
                     no_of_children: lead.no_of_children,
                     no_of_infants: lead.no_of_infants,
                     children_ages: Array.isArray(lead.children_ages) ? lead.children_ages : [],
+                    services: savedServices,
                     sidebar: response.sidebar || null,
                     at: Date.now()
                 };

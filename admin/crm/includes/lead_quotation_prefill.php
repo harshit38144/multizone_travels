@@ -217,6 +217,7 @@ function crmLeadRowToQuotationPrefill(array $row, array $destinationLookup = [])
     $email = trim((string) ($row['customer_email'] ?? ''));
     $preferredHotelCategories = crmLeadNormalizePreferredHotelCategories($payload['tp_hotel_category'] ?? []);
     $rooms = max(0, (int) ($payload['tp_rooms'] ?? 0));
+    $sectionFlags = crmLeadQuotationSectionFlagsFromRow($row);
 
     return [
         'lead_id' => (int) ($row['id'] ?? 0),
@@ -236,7 +237,128 @@ function crmLeadRowToQuotationPrefill(array $row, array $destinationLookup = [])
         'children_ages' => $childAgesNormalized,
         'preferred_hotel_categories' => $preferredHotelCategories,
         'no_of_rooms' => $rooms,
+        'section_flights_enabled' => $sectionFlags['section_flights_enabled'],
+        'section_hotels_enabled' => $sectionFlags['section_hotels_enabled'],
+        'section_itinerary_enabled' => $sectionFlags['section_itinerary_enabled'],
     ];
+}
+
+/**
+ * Saved lead service keys. Tour is ignored here so it cannot stand in for Flight, Hotel, or Sightseeing.
+ *
+ * @param array<string,mixed> $row
+ * @return list<string>
+ */
+function crmLeadDecodeSavedServices(array $row): array
+{
+    $raw = null;
+    if (isset($row['services']) && $row['services'] !== '' && $row['services'] !== null) {
+        $raw = $row['services'];
+    } elseif (!empty($row['payload_json'])) {
+        $payload = json_decode((string) $row['payload_json'], true);
+        if (is_array($payload) && isset($payload['services'])) {
+            $raw = $payload['services'];
+        }
+    }
+
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) {
+        return [];
+    }
+
+    $services = [];
+    foreach ($raw as $svc) {
+        $key = strtolower(trim((string) $svc));
+        $key = str_replace([' ', '-'], '_', $key);
+        if ($key === 'tour') {
+            $key = 'tour_package';
+        }
+        if ($key === '' || in_array($key, $services, true)) {
+            continue;
+        }
+        $services[] = $key;
+    }
+
+    return $services;
+}
+
+/**
+ * Map saved lead services onto quotation section toggles for a new quotation.
+ *
+ * @param array<string,mixed> $row
+ * @return array{section_flights_enabled:int,section_hotels_enabled:int,section_itinerary_enabled:int}
+ */
+function crmLeadQuotationSectionFlagsFromRow(array $row): array
+{
+    $services = crmLeadDecodeSavedServices($row);
+
+    return [
+        'section_flights_enabled' => in_array('flight', $services, true) ? 1 : 0,
+        'section_hotels_enabled' => in_array('hotel', $services, true) ? 1 : 0,
+        'section_itinerary_enabled' => in_array('sightseeing', $services, true) ? 1 : 0,
+    ];
+}
+
+/**
+ * Update only Flight, Hotel and Sightseeing on a lead. Other services stay as saved.
+ *
+ * @param array{flight?:bool|int,hotel?:bool|int,sightseeing?:bool|int} $flags
+ * @return list<string>|null
+ */
+function crmLeadSyncQuotationSectionServices(mysqli $conn, int $leadId, array $flags): ?array
+{
+    if ($leadId <= 0) {
+        return null;
+    }
+
+    $row = crmLeadFetchById($conn, $leadId, false);
+    if (!$row) {
+        return null;
+    }
+
+    $services = crmLeadDecodeSavedServices($row);
+    $map = [
+        'flight' => !empty($flags['flight']),
+        'hotel' => !empty($flags['hotel']),
+        'sightseeing' => !empty($flags['sightseeing']),
+    ];
+    foreach ($map as $key => $enabled) {
+        $idx = array_search($key, $services, true);
+        if ($enabled && $idx === false) {
+            $services[] = $key;
+        } elseif (!$enabled && $idx !== false) {
+            array_splice($services, (int) $idx, 1);
+        }
+    }
+    $services = array_values($services);
+
+    $payload = [];
+    if (!empty($row['payload_json'])) {
+        $decoded = json_decode((string) $row['payload_json'], true);
+        if (is_array($decoded)) {
+            $payload = $decoded;
+        }
+    }
+    $payload['services'] = $services;
+
+    $servicesJson = json_encode($services, JSON_UNESCAPED_UNICODE);
+    $payloadJson = json_encode($payload, JSON_UNESCAPED_UNICODE);
+    if ($servicesJson === false || $payloadJson === false) {
+        return null;
+    }
+
+    $stmt = $conn->prepare('UPDATE `crm_leads` SET `services` = ?, `payload_json` = ? WHERE `id` = ?');
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('ssi', $servicesJson, $payloadJson, $leadId);
+    $ok = $stmt->execute();
+    $stmt->close();
+
+    return $ok ? $services : null;
 }
 
 /**

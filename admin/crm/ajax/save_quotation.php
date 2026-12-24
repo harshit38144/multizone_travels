@@ -141,6 +141,42 @@ try {
     $quotationTotal = (float) ($_POST['quotation_total'] ?? 0);
     $withoutItinerary = !empty($_POST['without_itinerary']) ? 1 : 0;
     $hideGstNote = !empty($_POST['hide_gst_note']) ? 1 : 0;
+
+    $quotationPostedSectionEnabled = static function (string $key): int {
+        if (!array_key_exists($key, $_POST)) {
+            return 1;
+        }
+        $raw = $_POST[$key];
+        if (is_array($raw)) {
+            $raw = end($raw);
+        }
+        $raw = is_string($raw) ? strtolower(trim($raw)) : $raw;
+        if ($raw === 0 || $raw === '0' || $raw === false || $raw === 'false' || $raw === 'off' || $raw === '') {
+            return 0;
+        }
+
+        return 1;
+    };
+    $sectionFlightsEnabled = $quotationPostedSectionEnabled('section_flights_enabled');
+    $sectionHotelsEnabled = $quotationPostedSectionEnabled('section_hotels_enabled');
+    $sectionItineraryEnabled = $quotationPostedSectionEnabled('section_itinerary_enabled');
+
+    $quotationPersistSectionEnabledFlags = static function (mysqli $conn, int $quotationId, int $flightsOn, int $hotelsOn, int $itinOn): void {
+        if ($quotationId <= 0) {
+            return;
+        }
+        $stmt = $conn->prepare(
+            'UPDATE `crm_quotations`
+             SET `section_flights_enabled` = ?, `section_hotels_enabled` = ?, `section_itinerary_enabled` = ?
+             WHERE `id` = ?'
+        );
+        if (!$stmt) {
+            return;
+        }
+        $stmt->bind_param('iiii', $flightsOn, $hotelsOn, $itinOn, $quotationId);
+        $stmt->execute();
+        $stmt->close();
+    };
     $coverPageId = max(0, (int) ($_POST['cover_page_id'] ?? 0));
     $coverPageImage = trim((string) ($_POST['cover_page_image'] ?? ''));
     crmEnsureQuoteCoverPagesTable($conn);
@@ -413,6 +449,8 @@ try {
             }
             $stmt->close();
 
+            $quotationPersistSectionEnabledFlags($conn, $id, $sectionFlightsEnabled, $sectionHotelsEnabled, $sectionItineraryEnabled);
+
             $coverSave = $persistQuotationCover($conn, $id, $coverPageId, $coverPageImage);
 
             if ($leadIdPost > 0) {
@@ -577,6 +615,8 @@ try {
         }
         $newId = (int) $stmt->insert_id;
         $stmt->close();
+
+        $quotationPersistSectionEnabledFlags($conn, $newId, $sectionFlightsEnabled, $sectionHotelsEnabled, $sectionItineraryEnabled);
 
         $persistQuotationCover($conn, $newId, $coverPageId, $coverPageImage);
 

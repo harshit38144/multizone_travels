@@ -157,6 +157,7 @@ updateLeadJson(true, 'Lead updated successfully.', [
         'no_of_infants' => (int) ($leadPrefill['no_of_infants'] ?? 0),
         'children_ages' => array_values($leadPrefill['children_ages'] ?? []),
         'no_of_nights' => (int) ($leadPrefill['no_of_nights'] ?? 0),
+        'services' => $services,
     ],
     'sidebar' => $sidebar,
     'synced_quotations' => $syncedQuotations,

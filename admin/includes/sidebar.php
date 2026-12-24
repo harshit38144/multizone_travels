@@ -673,7 +673,7 @@ $crmParentPages = array_merge(
            
 
             <!-- Customers -->
-            <li class="nav-item has-treeview <?= in_array($page, $crmCustomersPages, true) ? 'menu-open' : '' ?>">
+            <!-- <li class="nav-item has-treeview <?= in_array($page, $crmCustomersPages, true) ? 'menu-open' : '' ?>">
               <a href="#" class="nav-link <?= in_array($page, $crmCustomersPages, true) ? 'active' : '' ?>">
                 <i class="nav-icon fas fa-address-book"></i>
                 <p>
@@ -695,7 +695,7 @@ $crmParentPages = array_merge(
                   </a>
                 </li>
               </ul>
-            </li>
+            </li> -->
 
             <!-- Suppliers -->
             <li class="nav-item">

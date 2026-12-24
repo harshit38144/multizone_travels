@@ -253,6 +253,9 @@ $showSaveDraft = !$isArchivedView && (!$quotation || crmQuotationIsDraft($quotat
 // Guest & tour details come from the lead / saved quotation; only Header Text stays editable.
 $qGuestTourLocked = $editId > 0 || (int) ($prefill['lead_id'] ?? ($quotation['lead_id'] ?? 0)) > 0;
 $qPreviewOnly = isset($_GET['preview_only']) && (string) $_GET['preview_only'] === '1';
+$qSectionFlightsEnabled = !isset($prefill['section_flights_enabled']) || (int) $prefill['section_flights_enabled'] !== 0;
+$qSectionHotelsEnabled = !isset($prefill['section_hotels_enabled']) || (int) $prefill['section_hotels_enabled'] !== 0;
+$qSectionItineraryEnabled = !isset($prefill['section_itinerary_enabled']) || (int) $prefill['section_itinerary_enabled'] !== 0;
 if ($qPreviewOnly && !isset($_GET['mz_embed'])) {
     $_GET['mz_embed'] = '1';
 }
@@ -2121,6 +2124,66 @@ $qWizardSteps = [
             gap: 0.4rem;
             flex: 0 0 auto;
             margin-left: auto;
+        }
+
+        .crm-quotation-gen .q-section-enable-switch {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            width: 36px;
+            height: 20px;
+            margin: 0;
+            flex: 0 0 auto;
+            cursor: pointer;
+        }
+
+        .crm-quotation-gen .q-section-enable-switch input {
+            position: absolute;
+            opacity: 0;
+            width: 0;
+            height: 0;
+            margin: 0;
+        }
+
+        .crm-quotation-gen .q-section-enable-slider {
+            position: absolute;
+            inset: 0;
+            background: #cbd5e1;
+            border-radius: 999px;
+            transition: background 0.15s ease;
+        }
+
+        .crm-quotation-gen .q-section-enable-slider::before {
+            content: '';
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            left: 2px;
+            top: 2px;
+            background: #fff;
+            border-radius: 50%;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
+            transition: transform 0.15s ease;
+        }
+
+        .crm-quotation-gen .q-section-enable-switch input:checked + .q-section-enable-slider {
+            background: #16a34a;
+        }
+
+        .crm-quotation-gen .q-section-enable-switch input:checked + .q-section-enable-slider::before {
+            transform: translateX(16px);
+        }
+
+        .crm-quotation-gen .q-section-enable-switch input:focus-visible + .q-section-enable-slider {
+            box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.28);
+        }
+
+        .crm-quotation-gen .q-wizard-step.is-section-disabled .q-section-accordion-head {
+            cursor: default;
+        }
+
+        .crm-quotation-gen .q-wizard-step.is-section-disabled .q-section-title {
+            color: #64748b;
         }
 
         .crm-quotation-gen .q-section-accordion-toggle {
@@ -9747,6 +9810,14 @@ $qWizardSteps = [
             border-top: 1px solid #eef2f7;
             gap: 0;
             box-sizing: border-box;
+        }
+
+        .crm-quotation-gen .q-section-accordion > .q-section-next-bar {
+            pointer-events: auto;
+        }
+
+        .crm-quotation-gen .q-section-accordion-head.collapsed ~ .q-section-next-bar {
+            margin-top: 0.55rem;
         }
 
         .crm-quotation-gen .q-section-next-btn {
@@ -20540,13 +20611,17 @@ $qWizardSteps = [
                         </div>
 
                         <!-- Flight / Train Details -->
-                        <div class="q-wizard-step" id="qWizardSection2" data-q-step="2">
-                        <div class="q-card q-flight-card q-section-accordion">
+                        <div class="q-wizard-step<?= $qSectionFlightsEnabled ? '' : ' is-section-disabled' ?>" id="qWizardSection2" data-q-step="2">
+                        <div class="q-card q-flight-card q-section-accordion<?= $qSectionFlightsEnabled ? '' : ' is-section-disabled' ?>">
                             <div class="q-section-accordion-head q-flight-head q-wizard-section-head collapsed" data-target="#qSectionBody2" role="button" tabindex="0" aria-expanded="false">
                                 <div class="q-section-accordion-head-main">
                                     <h3 class="q-section-title">Flight / Train Details</h3>
                                 </div>
                                 <div class="q-section-accordion-head-actions">
+                                    <label class="q-section-enable-switch" data-accordion-ignore title="Enable or disable Flight / Train Details">
+                                        <input type="checkbox" class="js-q-section-enable" data-section="flights" data-step="2" <?= $qSectionFlightsEnabled ? 'checked' : '' ?> data-accordion-ignore aria-label="Enable Flight / Train Details">
+                                        <span class="q-section-enable-slider" aria-hidden="true"></span>
+                                    </label>
                                     <span class="q-section-accordion-toggle" aria-hidden="true"><i class="fas fa-chevron-down toggle-icon"></i></span>
                                 </div>
                             </div>
@@ -20627,24 +20702,28 @@ $qWizardSteps = [
                                     <i class="fas fa-plus mr-1"></i>Add Another Segment
                                 </button>
                             </div>
+                            </div>
                             <div class="q-section-next-bar" data-accordion-ignore>
                                 <button type="button" class="btn btn-sm q-section-next-btn" data-q-next-from="2" data-accordion-ignore>
                                     Next <i class="fas fa-arrow-right ml-1"></i>
                                 </button>
                             </div>
-                            </div>
                         </div>
                         </div>
 
                         <!-- Hotel Details -->
-                        <div class="q-wizard-step" id="qWizardSection3" data-q-step="3">
-                        <div class="q-card q-section-accordion">
+                        <div class="q-wizard-step<?= $qSectionHotelsEnabled ? '' : ' is-section-disabled' ?>" id="qWizardSection3" data-q-step="3">
+                        <div class="q-card q-section-accordion<?= $qSectionHotelsEnabled ? '' : ' is-section-disabled' ?>">
                             <div class="q-section-accordion-head q-wizard-section-head collapsed" data-target="#qSectionBody3" role="button" tabindex="0" aria-expanded="false">
                                 <div class="q-section-accordion-head-main">
                                     <h3 class="q-section-title">Hotel Details</h3>
                                     <!-- <p class="q-wizard-section-subtitle">Add, edit or remove hotel options for your customer.</p> -->
                                 </div>
                                 <div class="q-section-accordion-head-actions">
+                                    <label class="q-section-enable-switch" data-accordion-ignore title="Enable or disable Hotel Details">
+                                        <input type="checkbox" class="js-q-section-enable" data-section="hotels" data-step="3" <?= $qSectionHotelsEnabled ? 'checked' : '' ?> data-accordion-ignore aria-label="Enable Hotel Details">
+                                        <span class="q-section-enable-slider" aria-hidden="true"></span>
+                                    </label>
                                     <span class="q-section-accordion-toggle" aria-hidden="true"><i class="fas fa-chevron-down toggle-icon"></i></span>
                                 </div>
                             </div>
@@ -20655,24 +20734,28 @@ $qWizardSteps = [
                                 </button>
                             </div>
                             <div id="qHotelCategories" class="q-hotel-categories-stack"></div>
+                            </div>
                             <div class="q-section-next-bar" data-accordion-ignore>
                                 <button type="button" class="btn btn-sm q-section-next-btn" data-q-next-from="3" data-accordion-ignore>
                                     Next <i class="fas fa-arrow-right ml-1"></i>
                                 </button>
                             </div>
-                            </div>
                         </div>
                         </div>
 
                         <!-- Itinerary -->
-                        <div class="q-wizard-step" id="qWizardSection4" data-q-step="4">
-                        <div class="q-card q-section-accordion q-itin-section">
+                        <div class="q-wizard-step<?= $qSectionItineraryEnabled ? '' : ' is-section-disabled' ?>" id="qWizardSection4" data-q-step="4">
+                        <div class="q-card q-section-accordion q-itin-section<?= $qSectionItineraryEnabled ? '' : ' is-section-disabled' ?>">
                             <div class="q-section-accordion-head q-wizard-section-head collapsed" data-target="#qSectionBody4" role="button" tabindex="0" aria-expanded="false">
                                 <div class="q-section-accordion-head-main">
                                     <h3 class="q-section-title">Itinerary</h3>
                                     <!-- <p class="q-wizard-section-subtitle">Load a package or build your day-wise itinerary.</p> -->
                                 </div>
                                 <div class="q-section-accordion-head-actions">
+                                    <label class="q-section-enable-switch" data-accordion-ignore title="Enable or disable Day Wise Itinerary">
+                                        <input type="checkbox" class="js-q-section-enable" data-section="itinerary" data-step="4" <?= $qSectionItineraryEnabled ? 'checked' : '' ?> data-accordion-ignore aria-label="Enable Day Wise Itinerary">
+                                        <span class="q-section-enable-slider" aria-hidden="true"></span>
+                                    </label>
                                     <span class="q-section-accordion-toggle" aria-hidden="true"><i class="fas fa-chevron-down toggle-icon"></i></span>
                                 </div>
                             </div>
@@ -20770,11 +20853,11 @@ $qWizardSteps = [
                                 </div>
 
                                 <div id="qItineraryDays" class="q-itin-days"></div>
+                            </div>
                             <div class="q-section-next-bar" data-accordion-ignore>
                                 <button type="button" class="btn btn-sm q-section-next-btn" data-q-next-from="4" data-accordion-ignore>
                                     Next <i class="fas fa-arrow-right ml-1"></i>
                                 </button>
-                            </div>
                             </div>
                         </div>
                         </div>
@@ -21868,7 +21951,7 @@ $qWizardSteps = [
     <script src="crm/assets/hotel_form_modal.js?v=7"></script>
     <script src="crm/assets/quotation_cover_design.js?v=8" charset="utf-8"></script>
     <script src="crm/assets/quotation_cover.js?v=11" charset="utf-8"></script>
-    <script src="crm/assets/quotation_generator.js?v=479" charset="utf-8"></script>
+    <script src="crm/assets/quotation_generator.js?v=483" charset="utf-8"></script>
     <script src="crm/assets/quotation_flight_search.js?v=41"></script>
     <script src="crm/assets/quotation_itinerary_images.js?v=9"></script>
     <script src="crm/assets/quotation_supplier_mail.js?v=26"></script>

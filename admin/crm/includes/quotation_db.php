@@ -58,6 +58,9 @@ function crmEnsureQuotationTables(mysqli $conn)
         'cover_page_id' => 'INT UNSIGNED NOT NULL DEFAULT 0',
         'cover_page_image' => "VARCHAR(255) NOT NULL DEFAULT ''",
         'cover_page_design' => 'LONGTEXT NULL',
+        'section_flights_enabled' => 'TINYINT(1) NOT NULL DEFAULT 1',
+        'section_hotels_enabled' => 'TINYINT(1) NOT NULL DEFAULT 1',
+        'section_itinerary_enabled' => 'TINYINT(1) NOT NULL DEFAULT 1',
     ];
     foreach ($cols as $col => $ddl) {
         $chk = $conn->query("SHOW COLUMNS FROM `crm_quotations` LIKE '" . $conn->real_escape_string($col) . "'");
@@ -2145,6 +2148,20 @@ function crmQuotationLoadArchivedVersion(mysqli $conn, int $quotationId, int $ve
 }
 
 /**
+ * Missing/legacy values stay enabled so existing quotations keep current behaviour.
+ *
+ * @param array<string, mixed> $row
+ */
+function crmQuotationSectionEnabledFlag(array $row, string $column): int
+{
+    if (!array_key_exists($column, $row) || $row[$column] === null || $row[$column] === '') {
+        return 1;
+    }
+
+    return ((int) $row[$column]) === 0 ? 0 : 1;
+}
+
+/**
  * @param array<string, mixed> $quotation
  * @return array<string, mixed>
  */
@@ -2214,6 +2231,9 @@ function crmQuotationRowToPrefill(array $quotation): array
         'price_per_adult' => (float) ($quotation['price_per_adult'] ?? 0),
         'without_itinerary' => (int) ($quotation['without_itinerary'] ?? 0),
         'hide_gst_note' => (int) ($quotation['hide_gst_note'] ?? 0),
+        'section_flights_enabled' => crmQuotationSectionEnabledFlag($quotation, 'section_flights_enabled'),
+        'section_hotels_enabled' => crmQuotationSectionEnabledFlag($quotation, 'section_hotels_enabled'),
+        'section_itinerary_enabled' => crmQuotationSectionEnabledFlag($quotation, 'section_itinerary_enabled'),
         'lead_id' => (int) ($quotation['lead_id'] ?? 0),
         'version' => max(1, (int) ($quotation['version'] ?? 1)),
         'status' => (string) ($quotation['status'] ?? 'published'),

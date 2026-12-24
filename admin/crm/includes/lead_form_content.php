@@ -4320,7 +4320,8 @@ if (empty($leadSourceOptions)) {
             }
 
             $form.off('change.leadServices').on('change.leadServices', 'input.js-service-checkbox', function () {
-                if (jQuery(this).val() === 'tour_package' && this.checked) {
+                var syncFromQuotation = $form.attr('data-q-section-service-sync') === '1';
+                if (!syncFromQuotation && jQuery(this).val() === 'tour_package' && this.checked) {
                     $form.find('input.js-service-checkbox[value="flight"], input.js-service-checkbox[value="hotel"], input.js-service-checkbox[value="sightseeing"]').prop('checked', true);
                 }
                 syncTravelDetailsByService();
@@ -4542,6 +4543,7 @@ if (empty($leadSourceOptions)) {
                                 no_of_children: syncedChildren,
                                 no_of_infants: syncedInfants,
                                 children_ages: syncedAges,
+                                services: Array.isArray(leadResp.services) ? leadResp.services : [],
                                 sidebar: response.sidebar || null,
                                 at: Date.now()
                             };
@@ -4640,12 +4642,14 @@ if (empty($leadSourceOptions)) {
                     if (prefillHasData(['vehicle_type'])) services.push('vehicle');
                 }
                 // Mirror the Create Lead cascade so dependent fields (hotel category, rooms) are revealed.
-                if (services.indexOf('tour_package') >= 0) {
+                // Quotation Edit Lead keeps Flight, Hotel and Sightseeing independent of Tour.
+                var syncFromQuotation = $form.attr('data-q-section-service-sync') === '1';
+                if (!syncFromQuotation && services.indexOf('tour_package') >= 0) {
                     ['flight', 'hotel', 'sightseeing'].forEach(function (s) {
                         if (services.indexOf(s) < 0) services.push(s);
                     });
                 }
-                if (prefillHasData(['tp_hotel_category', 'tp_rooms']) && services.indexOf('hotel') < 0) services.push('hotel');
+                if (!syncFromQuotation && prefillHasData(['tp_hotel_category', 'tp_rooms']) && services.indexOf('hotel') < 0) services.push('hotel');
                 if (prefillHasData(['vehicle_type']) && services.indexOf('vehicle') < 0) services.push('vehicle');
 
                 if (services.length) {

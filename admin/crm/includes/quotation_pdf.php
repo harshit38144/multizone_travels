@@ -13,7 +13,7 @@ const CRM_QUOTATION_PDF_MAX_BYTES = 30 * 1024 * 1024;
 /** Absolute floor — blank multi-page Chrome shells are typically ~15–25KB. */
 const CRM_QUOTATION_PDF_MIN_BYTES = 40000;
 /** Bump when print/PDF markup rendering changes (forces stale PDFs to regenerate). */
-const CRM_QUOTATION_PDF_RENDER_REV = 'cover-design-v18';
+const CRM_QUOTATION_PDF_RENDER_REV = 'cover-design-v19';
 
 function crmQuotationPdfRenderHtmlPath(string $token): string
 {
@@ -264,6 +264,9 @@ function crmQuotationPdfContentToken(array $row): string
         (string) ((int) ($row['cover_page_id'] ?? 0)),
         (string) ($row['cover_page_image'] ?? ''),
         hash('sha256', (string) ($row['cover_page_design'] ?? '')),
+        (string) ((isset($row['section_flights_enabled']) && (int) $row['section_flights_enabled'] === 0) ? 0 : 1),
+        (string) ((isset($row['section_hotels_enabled']) && (int) $row['section_hotels_enabled'] === 0) ? 0 : 1),
+        (string) ((isset($row['section_itinerary_enabled']) && (int) $row['section_itinerary_enabled'] === 0) ? 0 : 1),
         crmQuoteCoverDesignFingerprint(),
         crmQuoteServiceIconsFingerprint(),
     ];
