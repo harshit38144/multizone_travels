@@ -1783,7 +1783,9 @@
             var ageLabel = years === null ? '—' : (years + (years === 1 ? ' yr' : ' yrs'));
             var typeKey = memberTypeKey(m);
             var typeLabel = typeKey ? (typeKey.charAt(0).toUpperCase() + typeKey.slice(1)) : '—';
-            var fileCount = memberAttachments(m).length;
+            var fileCount = (typeof m.document_count !== 'undefined' && m.document_count !== null)
+                ? (parseInt(m.document_count, 10) || 0)
+                : memberAttachments(m).length;
             var fileLabel = fileCount === 1 ? '1 file' : (fileCount + ' files');
             html += '<tr class="lc-member-item" data-member-id="' + m.id + '">';
             html += '<td><div class="lc-member-namecell">';
@@ -1814,12 +1816,28 @@
         $('#lcFamilyListBody .js-lc-member-view, #lcFamilyListBody .js-lc-member-attach').off('click').on('click', function () {
             var id = parseInt($(this).closest('.lc-member-item').data('member-id'), 10);
             var member = familyCache.find(function (m) { return parseInt(m.id, 10) === id; });
-            pendingAttachments = [];
-            attachContext.rowKey = '';
-            openAttachModal({
-                mode: 'member',
+            if (!member || !window.MzTravellerAttachments || typeof window.MzTravellerAttachments.openContactFamily !== 'function') {
+                return;
+            }
+            window.MzTravellerAttachments.openContactFamily({
                 memberId: id,
-                name: member ? personName(member) : 'Member'
+                source: activeRef.source,
+                refId: activeRef.refId,
+                name: memberDisplayName(member),
+                relation: member.relation || '',
+                onChange: function (documents) {
+                    var count = Array.isArray(documents) ? documents.length : 0;
+                    familyCache.forEach(function (row) {
+                        if (parseInt(row.id, 10) === id) {
+                            row.document_count = count;
+                        }
+                    });
+                    var label = count === 1 ? '1 file' : (count + ' files');
+                    var $item = $('#lcFamilyListBody .lc-member-item[data-member-id="' + id + '"]');
+                    $item.find('.lc-member-docs')
+                        .toggleClass('is-empty', count === 0)
+                        .html('<i class="fas fa-paperclip"></i>' + esc(label));
+                }
             });
         });
         $('#lcPrimaryCard .js-lc-edit-primary').off('click').on('click', function () {

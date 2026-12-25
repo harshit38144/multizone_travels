@@ -274,11 +274,7 @@
                                                                     data-quotation-id="<?= $latestQuotationId ?>"
                                                                     title="<?= $latestTourConfirmed ? 'Tour Confirmed' : 'Book' ?>"
                                                                     aria-label="<?= $latestTourConfirmed ? 'Tour Confirmed' : 'Book quotation' ?>">
-                                                                    <?php if ($latestTourConfirmed) { ?>
-                                                                        <i class="fas fa-check"></i>
-                                                                    <?php } else { ?>
-                                                                        <img src="img/booking.png" alt="" class="btn-book-img" width="16" height="16" draggable="false">
-                                                                    <?php } ?>
+                                                                    <img src="img/booking.png?v=2" alt="" class="btn-book-img" width="16" height="16" draggable="false">
                                                                 </button>
                                                             <?php } ?>
                                                         <?php } else { ?>

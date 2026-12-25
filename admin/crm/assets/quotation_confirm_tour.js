@@ -929,7 +929,6 @@
                 : '<span class="text-muted">—</span>';
             var docCount = (t.documents && t.documents.length) ? t.documents.length : 0;
             var docLabel = docCount === 1 ? '1 file' : (docCount + ' files');
-            var isPrimary = idx === 0 && !isBlank;
             var nameHtml = isBlank
                 ? '<span class="ct-pax-name is-empty">—</span>'
                 : '<span class="ct-pax-name">' + esc(t.name) + '</span>';
@@ -944,10 +943,7 @@
             if (showStatus) {
                 var statusClass = 'is-empty';
                 var statusText = 'Not Added';
-                if (!isBlank && isPrimary) {
-                    statusClass = 'is-confirmed';
-                    statusText = 'Confirmed';
-                } else if (!isBlank) {
+                if (!isBlank) {
                     statusClass = 'is-pending';
                     statusText = 'Pending';
                 }
@@ -956,11 +952,7 @@
             $tbody.append(
                 '<tr data-traveller-id="' + esc(t.id) + '">' +
                 '<td>' + (idx + 1) + '</td>' +
-                '<td><span class="ct-pax-name-wrap">' + nameHtml +
-                (isPrimary
-                    ? '<span class="ct-pax-rel-badge is-primary" title="Primary Contact" aria-label="Primary Contact">P</span>'
-                    : '') +
-                '</span></td>' +
+                '<td><span class="ct-pax-name-wrap">' + nameHtml + '</span></td>' +
                 '<td>' + typeHtml + '</td>' +
                 '<td>' + (isBlank || t.age == null ? '<span class="text-muted">—</span>' : esc(String(t.age))) + '</td>' +
                 '<td>' + passportHtml + '</td>' +
@@ -971,9 +963,9 @@
                 (isBlank
                     ? ''
                     : '<button type="button" class="ct-row-btn js-ct-pax-attach' + (docCount ? ' is-attached' : '') + '" title="Add attachment"><i class="fas fa-paperclip"></i></button>') +
-                (isPrimary || isBlank
-                    ? '<span class="ct-row-btn-disabled-wrap" title="' + (isBlank ? 'Empty row' : 'Primary contact cannot be removed') + '">' +
-                        '<button type="button" class="ct-row-btn is-disabled" disabled aria-disabled="true" tabindex="-1" aria-label="' + (isBlank ? 'Empty row' : 'Primary contact cannot be removed') + '">' +
+                (idx === 0 || isBlank
+                    ? '<span class="ct-row-btn-disabled-wrap" title="' + (isBlank ? 'Empty row' : 'The first traveller cannot be removed') + '">' +
+                        '<button type="button" class="ct-row-btn is-disabled" disabled aria-disabled="true" tabindex="-1" aria-label="' + (isBlank ? 'Empty row' : 'The first traveller cannot be removed') + '">' +
                         '<i class="fas fa-trash-alt"></i></button></span>'
                     : '<button type="button" class="ct-row-btn ct-guest-clear js-ct-pax-delete" title="Remove from this tour"><i class="fas fa-trash-alt"></i></button>') +
                 '</div></td></tr>'
@@ -1019,12 +1011,25 @@
         }
         $('#ctTravellerMobile').val(mobile);
         $('#ctTravellerEmail').val(email);
-        var relation = traveller && traveller.relation && traveller.relation !== 'Self' ? traveller.relation : 'Relative';
+        var relation = traveller && traveller.relation ? traveller.relation : 'Relative';
         if (!$('#ctTravellerRelation option[value="' + relation.replace(/"/g, '') + '"]').length) {
             $('#ctTravellerRelation').append($('<option>').val(relation).text(relation));
         }
         $('#ctTravellerRelation').val(relation);
         updateTravellerDocsHint();
+    }
+
+    function useBookingGuestLayout() {
+        return $('body').hasClass('bk-page');
+    }
+
+    function syncOpenGuestLayoutFields() {
+        if (!$('#ctTravellerModal').hasClass('lc-family-guest-modal')) {
+            return;
+        }
+        syncFamilyGuestSelects();
+        syncFamilyDateField('ctTravellerDob');
+        syncFamilyDateField('ctTravellerPassportExpiry');
     }
 
     function openTravellerModal(traveller) {
@@ -1033,17 +1038,14 @@
         familyModalContext = null;
         $('#ctTravellerModal').removeClass('lc-family-guest-modal');
         $('#ctTravellerSaveBtn').html('Save Traveller');
-        var idx = traveller ? findTravellerIndex(traveller.id) : -1;
-        // First PAX slot is always the Primary Contact (also when adding into an empty list).
-        var isPrimary = traveller ? idx === 0 : travellersState.length === 0;
-        $('#ctTravellerModal').data('isPrimary', isPrimary);
-        fillTravellerForm(traveller, isPrimary);
+        $('#ctTravellerModal').data('isPrimary', false);
+        fillTravellerForm(traveller, false);
         resetTravellerScan(traveller);
-        $('#ctTravellerPrimaryNote').toggleClass('d-none', !isPrimary);
-        $('#ctTravellerRelationWrap').toggleClass('d-none', isPrimary);
+        $('#ctTravellerPrimaryNote').addClass('d-none');
+        $('#ctTravellerRelationWrap').removeClass('d-none');
 
         var isExisting = traveller && String(traveller.name || '').trim() !== '';
-        var saved = (!isExisting && !isPrimary) ? availableSavedGuests() : [];
+        var saved = !isExisting ? availableSavedGuests() : [];
         var $sel = $('#ctTravellerSaved').empty();
         if (saved.length) {
             $sel.append('<option value="">— New guest —</option>');
@@ -1053,9 +1055,12 @@
         }
         $('#ctTravellerSavedWrap').toggleClass('d-none', !saved.length);
 
-        $('#ctTravellerModalLabel').text(
-            isPrimary && isExisting ? 'Edit Primary Contact' : (isExisting ? 'Edit Traveller' : 'Add Guest')
-        );
+        $('#ctTravellerModalLabel').text(isExisting ? 'Edit Traveller' : 'Add Guest');
+        if (useBookingGuestLayout()) {
+            applyFamilyGuestLayout(!isExisting);
+            $('#ctTravellerSaveBtn').html('Save Traveller');
+            syncOpenGuestLayoutFields();
+        }
         $('#ctTravellerModal').modal('show');
     }
 
@@ -1309,6 +1314,16 @@
         }
     }
 
+    function placeGuestScanActionsInHeader() {
+        var $header = $('#ctTravellerModal .modal-header');
+        var $close = $header.children('.close').first();
+        var $actions = $('#ctScanActions');
+        if ($actions.length && $close.length) {
+            $actions.insertBefore($close);
+        }
+        $('#ctScanBox').addClass('d-none');
+    }
+
     function applyFamilyGuestLayout(isNew) {
         ensureTravellerScanUi();
         var $modal = $('#ctTravellerModal');
@@ -1332,8 +1347,6 @@
             var grid = function (cls) {
                 return $('<div class="lc-fm-grid ' + cls + '"></div>');
             };
-            $layout.append(rememberFamilyNode($('#ctScanBox'), moved));
-
             var $personal = section('fas fa-user', 'Personal Details');
             var $row1 = grid('lc-fm-grid-3');
             $row1.append(rememberFamilyNode(familyFieldGroup('ctTravellerName'), moved));
@@ -1432,6 +1445,7 @@
         $('label[for="ctTravellerDob"]').attr('for', 'ctTravellerDobText');
         $('label[for="ctTravellerPassportExpiry"]').attr('for', 'ctTravellerPassportExpiryText');
         $('.ct-scan-sub').text('JPG, PNG or PDF · Max 4 MB');
+        placeGuestScanActionsInHeader();
         $('#ctTravellerMore').addClass('d-none');
         $('#ctTravellerModal .modal-body > .form-row, #ctTravellerModal .modal-body > .small.text-muted').addClass('d-none');
 
@@ -1457,9 +1471,11 @@
         $('#ctFamilyLayout').remove();
         removeFamilyFieldIcons();
         if ($('#ctScanActions').length) {
+            $('#ctScanBox .ct-scan-head').append($('#ctScanActions'));
             $('#ctScanActions').children().unwrap();
         }
         $('#ctScanUploadBtn').remove();
+        $('#ctScanBox').removeClass('d-none');
         $('#ctFamilyIdType, #ctFamilyCountry').remove();
         $('#ctTravellerIdType, #ctTravellerCountry').removeClass('d-none');
         removeFamilyDateFields();
@@ -1817,6 +1833,23 @@
         return out;
     }
 
+    function useLeadContactsOrbitLoader() {
+        if (!(window.MzOrbitLoader && typeof window.MzOrbitLoader.show === 'function' && typeof window.MzOrbitLoader.hide === 'function')) {
+            return false;
+        }
+        return $('.lead-contacts-page').length > 0 || $('#ctTravellerModal').hasClass('lc-family-guest-modal');
+    }
+
+    function useGuestScanToast() {
+        return $('#ctTravellerModal').hasClass('lc-family-guest-modal') || (isDirectoryGuestMode() && $('.lead-contacts-page').length);
+    }
+
+    function hideLeadContactsOrbitLoader() {
+        if (window.MzOrbitLoader && typeof window.MzOrbitLoader.hide === 'function') {
+            window.MzOrbitLoader.hide();
+        }
+    }
+
     function setScanStatus(state, html) {
         var icons = {
             uploading: 'fas fa-circle-notch fa-spin',
@@ -1826,14 +1859,68 @@
             error: 'fas fa-times-circle'
         };
         var $s = $('#ctScanStatus');
-        if (!state) {
-            $s.addClass('d-none').empty().removeClass('is-uploading is-processing is-success is-warning is-error');
+        var busy = state === 'uploading' || state === 'processing';
+        var useOrbit = busy && useLeadContactsOrbitLoader();
+        if (useOrbit) {
+            window.MzOrbitLoader.show({
+                text: 'Extracting document details...',
+                color: '#6d28d9',
+                size: '20px'
+            });
+            $s.addClass('d-none').empty().removeClass('is-uploading is-processing is-success is-warning is-error is-mz-orbit-loader');
+            $('#ctScanDrop').toggleClass('is-busy', true);
             return;
         }
-        $s.removeClass('d-none is-uploading is-processing is-success is-warning is-error')
+        if (useLeadContactsOrbitLoader()) {
+            hideLeadContactsOrbitLoader();
+        }
+        if (!state) {
+            $s.addClass('d-none').empty().removeClass('is-uploading is-processing is-success is-warning is-error is-mz-orbit-loader');
+            $('#ctScanDrop').removeClass('is-busy');
+            return;
+        }
+        if (useGuestScanToast()) {
+            $s.addClass('d-none').empty().removeClass('is-uploading is-processing is-success is-warning is-error is-mz-orbit-loader');
+            $('#ctScanDrop').removeClass('is-busy');
+            showGuestScanToast(scanStatusPlainText(html), state);
+            return;
+        }
+        $s.removeClass('d-none is-uploading is-processing is-success is-warning is-error is-mz-orbit-loader')
             .addClass('is-' + state)
             .html('<i class="' + icons[state] + '"></i><div class="ct-scan-msg">' + html + '</div>');
-        $('#ctScanDrop').toggleClass('is-busy', state === 'uploading' || state === 'processing');
+        $('#ctScanDrop').toggleClass('is-busy', busy);
+    }
+
+    function scanStatusPlainText(html) {
+        var tmp = document.createElement('div');
+        tmp.innerHTML = String(html || '');
+        $(tmp).find('button, a').remove();
+        return $.trim(String(tmp.textContent || tmp.innerText || '')).replace(/\s+/g, ' ');
+    }
+
+    function showGuestScanToast(message, state) {
+        if (!message) {
+            return;
+        }
+        if (!document.getElementById('lcGuestToastStyles')) {
+            $('<style id="lcGuestToastStyles">').text(
+                '#lcGuestToastWrap{position:fixed;top:1rem;right:1rem;z-index:120000;display:flex;flex-direction:column;gap:.5rem;max-width:min(360px,calc(100vw - 1.5rem));pointer-events:none}' +
+                '.lc-guest-toast{pointer-events:auto;padding:.7rem .85rem;border-radius:10px;color:#fff;font-size:.84rem;line-height:1.4;box-shadow:0 8px 22px rgba(15,23,42,.2);opacity:0;transform:translateY(-8px);transition:opacity .2s ease,transform .2s ease}' +
+                '.lc-guest-toast.show{opacity:1;transform:none}' +
+                '.lc-guest-toast.is-success{background:#15803d}.lc-guest-toast.is-warning{background:#b45309}.lc-guest-toast.is-error{background:#b91c1c}'
+            ).appendTo('head');
+        }
+        var $wrap = $('#lcGuestToastWrap');
+        if (!$wrap.length) {
+            $wrap = $('<div id="lcGuestToastWrap" aria-live="polite"></div>').appendTo('body');
+        }
+        var tone = state === 'success' ? 'success' : (state === 'error' ? 'error' : 'warning');
+        var $toast = $('<div class="lc-guest-toast is-' + tone + '" role="status">').text(message).appendTo($wrap);
+        window.setTimeout(function () { $toast.addClass('show'); }, 10);
+        window.setTimeout(function () {
+            $toast.removeClass('show');
+            window.setTimeout(function () { $toast.remove(); }, 220);
+        }, 4600);
     }
 
     function setScanVerifyRequired(required) {
@@ -1852,7 +1939,11 @@
 
     function resetTravellerScan(traveller) {
         if (scanState.xhr) {
-            try { scanState.xhr.abort(); } catch (e) { /* ignore */ }
+            var resetScan = scanState.xhr;
+            if (useLeadContactsOrbitLoader()) {
+                scanState.xhr = null;
+            }
+            try { resetScan.abort(); } catch (e) { /* ignore */ }
         }
         scanState = {
             draftId: traveller ? String(traveller.id) : uidTraveller(),
@@ -1873,8 +1964,15 @@
     /** New guest closed without saving: remove documents uploaded against the throw-away draft id. */
     function cleanupScanDraft() {
         if (scanState.xhr) {
-            try { scanState.xhr.abort(); } catch (e) { /* ignore */ }
+            var pendingScan = scanState.xhr;
+            if (useLeadContactsOrbitLoader()) {
+                scanState.xhr = null;
+            }
+            try { pendingScan.abort(); } catch (e) { /* ignore */ }
             scanState.xhr = null;
+            if (useLeadContactsOrbitLoader()) {
+                setScanStatus(null);
+            }
         }
         if (isDirectoryGuestMode()) {
             var familyToken = scanState.familyToken || '';
@@ -1957,7 +2055,7 @@
         if (detailsFilled && !$('#ctTravellerMore').hasClass('is-open')) {
             setTravellerMoreOpen(true);
         }
-        if (isDirectoryGuestMode()) {
+        if (isDirectoryGuestMode() || $('#ctTravellerModal').hasClass('lc-family-guest-modal')) {
             syncFamilyGuestSelects();
             syncFamilyDateField('ctTravellerDob');
             syncFamilyDateField('ctTravellerPassportExpiry');
@@ -2006,7 +2104,7 @@
                 cls: 'is-info',
                 html: '<i class="fas fa-link mr-1"></i>Matches saved contact <strong>' + esc(match.name) + '</strong>' +
                     (match.relation ? ' (' + esc(match.relation) + ')' : '') + ' by ' + esc(match.by) +
-                    '. Saving will update that contact instead of creating a duplicate.'
+                    '. This booking traveller stays separate from that contact.'
             });
             if (match.relation && $('#ctTravellerRelation option').filter(function () { return this.value === match.relation; }).length) {
                 $('#ctTravellerRelation').val(match.relation);
@@ -2039,7 +2137,11 @@
             return;
         }
         if (scanState.xhr) {
-            try { scanState.xhr.abort(); } catch (e) { /* ignore */ }
+            var previousScan = scanState.xhr;
+            if (useLeadContactsOrbitLoader()) {
+                scanState.xhr = null;
+            }
+            try { previousScan.abort(); } catch (e) { /* ignore */ }
         }
 
         var travellerId = currentScanTravellerId();
@@ -2082,6 +2184,13 @@
                 setScanStatus('processing', 'Reading <strong>' + fileLabel + '</strong> with AI…' +
                     '<div class="ct-scan-meta">This usually takes a few seconds.</div>');
             }
+        };
+        xhr.onabort = function () {
+            if (!useLeadContactsOrbitLoader() || scanState.xhr !== xhr) {
+                return;
+            }
+            scanState.xhr = null;
+            setScanStatus(null);
         };
         xhr.onerror = function () {
             if (scanState.xhr === xhr) {
@@ -2548,10 +2657,11 @@
                     departure_city: String(q.departure_city || '')
                 };
                 leadPaxCount = Math.max(0, parseInt(q.lead_pax, 10) || 0);
+                var leadContact = res.lead || {};
                 setPrimaryContact(
-                    confirm.guest_name || q.guest_name || '',
-                    confirm.mobile_no || q.mobile_no || '',
-                    confirm.email || q.email || ''
+                    leadContact.customer_name || q.guest_name || confirm.guest_name || '',
+                    leadContact.customer_phone || q.mobile_no || confirm.mobile_no || '',
+                    leadContact.customer_email || q.email || confirm.email || ''
                 );
                 setGuestAttachment(confirm.guest_attachment_name || '', confirm.guest_attachment_path || '');
                 assignTravellers(confirm.travellers || []);
@@ -2612,7 +2722,7 @@
                 $bookBtn.removeClass('btn-book').addClass('btn-confirmed')
                     .attr('title', 'Tour Confirmed')
                     .attr('aria-label', 'Tour Confirmed')
-                    .html('<i class="fas fa-check"></i>');
+                    .html('<img src="img/booking.png?v=2" alt="" class="btn-book-img" width="16" height="16" draggable="false">');
             } else {
                 $bookBtn.removeClass('btn-book').addClass('btn-confirmed').text('Confirmed');
             }
@@ -2621,7 +2731,7 @@
                 $bookBtn.removeClass('btn-confirmed').addClass('btn-book')
                     .attr('title', 'Book')
                     .attr('aria-label', 'Book quotation')
-                    .html('<i class="fas fa-book"></i>');
+                    .html('<img src="img/booking.png?v=2" alt="" class="btn-book-img" width="16" height="16" draggable="false">');
             } else {
                 $bookBtn.removeClass('btn-confirmed').addClass('btn-book').text('Book');
             }
@@ -3263,8 +3373,13 @@
             if (Array.isArray(res.saved_guests)) {
                 setSavedGuests(res.saved_guests);
             }
-            if (confirm.guest_name) {
-                setPrimaryContact(confirm.guest_name, confirm.mobile_no || '', confirm.email || '');
+            var leadContact = res.lead || {};
+            if (leadContact.customer_name || confirm.guest_name) {
+                setPrimaryContact(
+                    leadContact.customer_name || confirm.guest_name || $('#ctGuestName').val() || '',
+                    leadContact.customer_phone || confirm.mobile_no || $('#ctMobileNo').val() || '',
+                    leadContact.customer_email || confirm.email || $('#ctEmail').val() || ''
+                );
             }
             renderTravellers();
             if (paxDocsIndex >= 0) {
@@ -3277,10 +3392,6 @@
                 return;
             }
             var guest = $.trim($('#ctGuestName').val());
-            if (!guest && travellersState[0] && travellersState[0].name) {
-                guest = travellersState[0].name;
-                setPrimaryContact(guest, $('#ctMobileNo').val(), $('#ctEmail').val());
-            }
             if (!guest) {
                 return;
             }
@@ -3328,6 +3439,8 @@
                 travellerModalMode = 'booking';
                 familyModalContext = null;
                 restoreFamilyGuestLayout();
+            } else if (useBookingGuestLayout() && travellerModalMode === 'booking' && !$('#ctTravellerModal').hasClass('show')) {
+                restoreFamilyGuestLayout();
             }
         });
 
@@ -3368,6 +3481,7 @@
             // Picking a saved contact replaces the form, so any scan done for the draft is discarded.
             cleanupScanDraft();
             fillTravellerForm(guest, false);
+            syncOpenGuestLayoutFields();
             setScanStatus(null);
             setScanVerifyRequired(false);
         });
@@ -3384,10 +3498,10 @@
         $(document).on('click', '.js-ct-pax-delete', function () {
             var id = $(this).closest('tr').attr('data-traveller-id');
             if (findTravellerIndex(id) === 0) {
-                alert('The Primary Contact cannot be removed from the tour.');
+                alert('The first traveller cannot be removed from the tour.');
                 return;
             }
-            if (!window.confirm('Remove this traveller from this tour? They stay saved under the Primary Contact for future tours.')) {
+            if (!window.confirm('Remove this traveller from this tour?')) {
                 return;
             }
             travellersState = travellersState.filter(function (t) {
@@ -3414,6 +3528,30 @@
         var paxDocsTravellerId = '';
         var docState = {};
         var docsCache = {};
+        // booking: Confirm Tour traveller. contact: family member on lead_contacts.php.
+        var docsContext = { mode: 'booking', memberId: 0, source: '', refId: 0, name: '', onChange: null };
+
+        function isContactDocsMode() {
+            return docsContext.mode === 'contact';
+        }
+
+        function docsEndpoint() {
+            return isContactDocsMode() ? 'ajax/contact_family_documents.php' : 'crm/ajax/traveller_documents.php';
+        }
+
+        function docsIdentity() {
+            if (isContactDocsMode()) {
+                return {
+                    member_id: docsContext.memberId,
+                    contact_source: docsContext.source,
+                    ref_id: docsContext.refId
+                };
+            }
+            return {
+                quotation_id: activeQuotationId,
+                traveller_id: paxDocsTravellerId
+            };
+        }
 
         function docTypeInfo(key) {
             for (var i = 0; i < DOC_TYPES.length; i++) {
@@ -3474,6 +3612,9 @@
         }
 
         function docsCacheKey(travellerId) {
+            if (isContactDocsMode()) {
+                return 'contact|' + docsContext.memberId + '|' + travellerId;
+            }
             return activeQuotationId + '|' + travellerId;
         }
 
@@ -3574,7 +3715,7 @@
 
         function renderPaxDocsList() {
             // Keep the popup bound to the row after the server re-links ids.
-            if (paxDocsIndex >= 0 && travellersState[paxDocsIndex]) {
+            if (!isContactDocsMode() && paxDocsIndex >= 0 && travellersState[paxDocsIndex]) {
                 paxDocsTravellerId = String(travellersState[paxDocsIndex].id);
             }
             $('#ctDocCards').html(DOC_TYPES.map(docCardHtml).join(''));
@@ -3590,7 +3731,13 @@
             $card.find('.js-doc-progress-text').text(pct >= 100 ? 'Compressing ' + info.label + '…' : 'Uploading ' + info.label + '...');
         }
 
-        function applyDocsSummary(summary) {
+        function applyDocsSummary(summary, documents) {
+            if (isContactDocsMode()) {
+                if (typeof docsContext.onChange === 'function') {
+                    docsContext.onChange(Array.isArray(documents) ? documents : [], summary);
+                }
+                return;
+            }
             var t = travellersState[paxDocsIndex];
             if (t && Array.isArray(summary)) {
                 t.documents = summary;
@@ -3608,11 +3755,7 @@
                 renderPaxDocsList();
                 $('#ctDocCards').addClass('is-loading');
             }
-            $.getJSON('crm/ajax/traveller_documents.php', {
-                action: 'list',
-                quotation_id: activeQuotationId,
-                traveller_id: travellerId
-            })
+            $.getJSON(docsEndpoint(), $.extend({ action: 'list' }, docsIdentity(), isContactDocsMode() ? {} : { traveller_id: travellerId }))
                 .done(function (res) {
                     if (travellerId !== paxDocsTravellerId) {
                         return;
@@ -3624,7 +3767,7 @@
                     docsCache[cacheKey] = res.documents || [];
                     resetDocState(docsCache[cacheKey]);
                     renderPaxDocsList();
-                    applyDocsSummary(res.summary);
+                    applyDocsSummary(res.summary, res.documents || []);
                 })
                 .fail(function () {
                     showToast('Could not load documents. Please try again.', 'error');
@@ -3639,11 +3782,36 @@
             if (idx < 0 || !activeQuotationId) {
                 return;
             }
+            docsContext = { mode: 'booking', memberId: 0, source: '', refId: 0, name: '', onChange: null };
             ensureDocStyles();
             paxDocsIndex = idx;
             paxDocsTravellerId = String(travellersState[idx].id);
             var t = travellersState[idx];
-            $('#ctPaxDocsMeta').text('Traveller ' + (idx + 1) + ' · ' + t.name + (idx === 0 ? ' (Primary Contact)' : ''));
+            $('#ctPaxDocsMeta').text('Traveller ' + (idx + 1) + ' · ' + t.name);
+            loadTravellerDocs(paxDocsTravellerId);
+            $('#ctPaxDocsModal').modal('show');
+        }
+
+        function openContactFamilyDocs(opts) {
+            opts = opts || {};
+            var memberId = parseInt(opts.memberId, 10) || 0;
+            var refId = parseInt(opts.refId, 10) || 0;
+            if (memberId <= 0 || refId <= 0 || !$('#ctPaxDocsModal').length) {
+                return;
+            }
+            docsContext = {
+                mode: 'contact',
+                memberId: memberId,
+                source: opts.source === 'manual' ? 'manual' : 'lead',
+                refId: refId,
+                name: $.trim(opts.name || '') || 'Family member',
+                onChange: typeof opts.onChange === 'function' ? opts.onChange : null
+            };
+            ensureDocStyles();
+            paxDocsIndex = -1;
+            paxDocsTravellerId = 'family_' + memberId;
+            var relation = $.trim(opts.relation || '');
+            $('#ctPaxDocsMeta').text(docsContext.name + (relation ? ' · ' + relation : ''));
             loadTravellerDocs(paxDocsTravellerId);
             $('#ctPaxDocsModal').modal('show');
         }
@@ -3676,7 +3844,6 @@
                 return;
             }
             var travellerId = paxDocsTravellerId;
-            var quotationId = activeQuotationId;
             st.status = 'uploading';
             st.pct = 0;
             st.error = '';
@@ -3686,13 +3853,18 @@
 
             var fd = new FormData();
             fd.append('action', 'upload');
-            fd.append('quotation_id', String(quotationId));
-            fd.append('traveller_id', travellerId);
+            var identity = docsIdentity();
+            Object.keys(identity).forEach(function (field) {
+                fd.append(field, String(identity[field]));
+            });
+            if (!isContactDocsMode()) {
+                fd.set('traveller_id', travellerId);
+            }
             fd.append('document_type', key);
             fd.append('file', file);
 
             $.ajax({
-                url: 'crm/ajax/traveller_documents.php',
+                url: docsEndpoint(),
                 type: 'POST',
                 data: fd,
                 processData: false,
@@ -3728,7 +3900,7 @@
                     st.lastFile = null;
                     st.justCompleted = true;
                     renderDocCard(key);
-                    applyDocsSummary(res.summary);
+                    applyDocsSummary(res.summary, res.documents || []);
                     var msg = info.label + ' uploaded (' + res.document.file_size_kb + ' KB).';
                     if (res.pdf_compressed === false) {
                         msg = info.label + ' uploaded (' + res.document.file_size_kb + ' KB, PDF stored without compression).';
@@ -3769,7 +3941,8 @@
         $('#ctPaxDocsModal').on('hidden.bs.modal', function () {
             paxDocsIndex = -1;
             paxDocsTravellerId = '';
-            if ($('#confirmTourModal').hasClass('show')) {
+            docsContext = { mode: 'booking', memberId: 0, source: '', refId: 0, name: '', onChange: null };
+            if ($('#confirmTourModal').hasClass('show') || $('#lcFamilyModal').hasClass('show')) {
                 $('body').addClass('modal-open');
             }
         });
@@ -3841,16 +4014,14 @@
             var travellerId = paxDocsTravellerId;
             var $btn = $('#ctDocCards .ct-doc-card[data-type="' + key + '"] .js-doc-delete').prop('disabled', true);
             $.ajax({
-                url: 'crm/ajax/traveller_documents.php',
+                url: docsEndpoint(),
                 type: 'POST',
                 dataType: 'json',
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
-                data: {
+                data: $.extend({
                     action: 'delete',
-                    quotation_id: activeQuotationId,
-                    traveller_id: travellerId,
                     document_type: key
-                }
+                }, docsIdentity(), isContactDocsMode() ? {} : { traveller_id: travellerId })
             })
                 .done(function (res) {
                     if (!res || !res.success) {
@@ -3866,7 +4037,7 @@
                     st.doc = null;
                     st.error = '';
                     renderDocCard(key);
-                    applyDocsSummary(res.summary);
+                    applyDocsSummary(res.summary, res.documents || []);
                     showToast(info.label + ' deleted.', 'success');
                 })
                 .fail(function () {
@@ -4361,7 +4532,7 @@
             preview.doc = doc;
             preview.zoom = 1;
             preview.kind = doc.mime_type === 'application/pdf' ? 'pdf' : 'image';
-            var owner = travellersState[paxDocsIndex];
+            var owner = isContactDocsMode() ? { name: docsContext.name } : travellersState[paxDocsIndex];
             $('#ctDocPreviewTitle').text(doc.label || 'Document');
             $('#ctDocPreviewMeta').text((owner ? owner.name + ' · ' : '') + doc.file_name + ' · ' + doc.file_size_kb + ' KB');
             $('#ctDocPreviewDownload').attr('href', doc.url + '&download=1');
@@ -4401,7 +4572,7 @@
             });
             $modal.on('hidden.bs.modal', function () {
                 cleanupPreview();
-                if ($('#ctPaxDocsModal').hasClass('show') || $('#confirmTourModal').hasClass('show')) {
+                if ($('#ctPaxDocsModal').hasClass('show') || $('#confirmTourModal').hasClass('show') || $('#lcFamilyModal').hasClass('show')) {
                     $('body').addClass('modal-open');
                 }
             });
@@ -6029,7 +6200,17 @@
                 $verify[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
                 return;
             }
-            var isPrimary = !!$('#ctTravellerModal').data('isPrimary');
+            if ($('#ctTravellerModal').hasClass('lc-family-guest-modal')) {
+                if ($('#ctFamilyIdType').length) {
+                    $('#ctTravellerIdType').val($('#ctFamilyIdType').val() || '');
+                }
+                if ($('#ctFamilyCountry').length) {
+                    $('#ctTravellerCountry').val($('#ctFamilyCountry').val() || '');
+                }
+                if (!commitFamilyDateField('ctTravellerDob') || !commitFamilyDateField('ctTravellerPassportExpiry')) {
+                    return;
+                }
+            }
             var details = readTravellerDetailFields();
             var ageRaw = $.trim($('#ctTravellerAge').val());
             if (ageRaw === '' && details.dob) {
@@ -6043,7 +6224,7 @@
                 age: ageRaw === '' ? null : ageRaw,
                 passport_number: $('#ctTravellerPassport').val(),
                 passport_expiry: $('#ctTravellerPassportExpiry').val(),
-                relation: isPrimary ? 'Self' : $('#ctTravellerRelation').val(),
+                relation: $('#ctTravellerRelation').val(),
                 mobile: $('#ctTravellerMobile').val(),
                 email: $('#ctTravellerEmail').val(),
                 documents: travellerDocsDraft
@@ -6071,13 +6252,6 @@
                 travellersState.push(traveller);
             }
             syncTravellersToLeadPax();
-            if (travellersState[0] && travellersState[0].id === traveller.id) {
-                setPrimaryContact(
-                    traveller.name,
-                    traveller.mobile || $('#ctMobileNo').val(),
-                    traveller.email || $('#ctEmail').val()
-                );
-            }
             scanState.saved = true;
             renderTravellers();
             persistTravellers();
@@ -6098,12 +6272,8 @@
 
         $('#ctSaveBtn').on('click', function () {
             var guest = $.trim($('#ctGuestName').val());
-            if (!guest && travellersState[0] && travellersState[0].name) {
-                guest = travellersState[0].name;
-                setPrimaryContact(guest, $('#ctMobileNo').val(), $('#ctEmail').val());
-            }
             if (!guest) {
-                alert('Add at least one traveller in Travellers (PAX).');
+                alert('Primary contact name is missing.');
                 return;
             }
             var $btn = $(this).prop('disabled', true);
@@ -6149,6 +6319,10 @@
                     $btn.prop('disabled', false);
                 });
         });
+
+        window.MzTravellerAttachments = {
+            openContactFamily: openContactFamilyDocs
+        };
     });
 
     window.CrmConfirmTour = {
@@ -6175,4 +6349,5 @@
             openContactGuestModal(profile, context);
         }
     };
+
 })(jQuery);

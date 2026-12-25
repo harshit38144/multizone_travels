@@ -103,11 +103,7 @@ if ($tentativeDate === '0000-00-00') {
     $tentativeDate = '';
 }
 
-if (!empty($payload['travellers']) && $leadId > 0) {
-    $payload['travellers'] = crmQuotationRefreshTravellersFromContacts($conn, $leadId, $payload['travellers']);
-}
-
-// Prefill travellers from lead contacts when none saved yet.
+// Saved booking travellers stay as stored. Contact records are only a first-time prefill.
 if (empty($payload['travellers']) && $leadId > 0) {
     $payload['travellers'] = crmQuotationBuildTravellersFromLead(
         $conn,
@@ -133,15 +129,35 @@ foreach ($payload['travellers'] as $i => $t) {
     $payload['travellers'][$i]['documents'] = tdDocumentsSummary($conn, tdTravellerKey($id, (string) $t['id']));
 }
 
-if (!empty($payload['travellers'][0])) {
-    $first = $payload['travellers'][0];
-    $payload['guest_name'] = (string) $first['name'];
-    if ((string) ($first['mobile'] ?? '') !== '') {
-        $payload['mobile_no'] = (string) $first['mobile'];
+$leadCustomer = [
+    'id' => $leadId,
+    'customer_name' => '',
+    'customer_phone' => '',
+    'customer_email' => '',
+];
+if ($leadId > 0) {
+    $custStmt = $conn->prepare('SELECT `customer_name`, `customer_phone`, `customer_email` FROM `crm_leads` WHERE `id` = ? LIMIT 1');
+    if ($custStmt) {
+        $custStmt->bind_param('i', $leadId);
+        $custStmt->execute();
+        $custRes = $custStmt->get_result();
+        $custRow = $custRes ? $custRes->fetch_assoc() : null;
+        $custStmt->close();
+        if ($custRow) {
+            $leadCustomer['customer_name'] = trim((string) ($custRow['customer_name'] ?? ''));
+            $leadCustomer['customer_phone'] = trim((string) ($custRow['customer_phone'] ?? ''));
+            $leadCustomer['customer_email'] = trim((string) ($custRow['customer_email'] ?? ''));
+        }
     }
-    if ((string) ($first['email'] ?? '') !== '') {
-        $payload['email'] = (string) $first['email'];
-    }
+}
+if ($leadCustomer['customer_name'] !== '') {
+    $payload['guest_name'] = $leadCustomer['customer_name'];
+}
+if ($leadCustomer['customer_phone'] !== '') {
+    $payload['mobile_no'] = $leadCustomer['customer_phone'];
+}
+if ($leadCustomer['customer_email'] !== '') {
+    $payload['email'] = $leadCustomer['customer_email'];
 }
 
 qConfirmJson(true, 'OK', [
@@ -167,6 +183,7 @@ qConfirmJson(true, 'OK', [
         'lead_pax' => $leadPax,
     ],
     'confirm' => $payload,
+    'lead' => $leadCustomer,
     'saved_guests' => crmQuotationSavedGuestsForLead($conn, $leadId),
     'services' => crmQuotationConfirmServiceMap(),
     'autofilled' => !is_array($stored) || empty($stored['services']),

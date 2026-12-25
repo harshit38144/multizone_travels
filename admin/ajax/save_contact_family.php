@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../connection.php';
 require_once __DIR__ . '/../includes/lead_contacts_db.php';
+require_once __DIR__ . '/../includes/contact_family_documents.php';
 
 lcRequireAdmin();
 lcEnsureContactTables($conn);
@@ -250,6 +251,7 @@ if ($scanToken !== '' && isset($_SESSION['lc_family_scans'][$scanToken])) {
 $family = $source === 'manual'
     ? lcGetFamilyByContact($conn, $refId)
     : lcGetFamily($conn, $refId);
+$family = cfdFamilyWithDocumentCounts($conn, $family);
 
 lcJson(true, $existing ? 'Family member updated.' : 'Family member added.', [
     'member_id' => $newId,

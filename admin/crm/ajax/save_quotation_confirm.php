@@ -27,32 +27,20 @@ if ($id <= 0) {
     qConfirmSaveJson(false, 'Invalid quotation.');
 }
 
-$guestName = trim($_POST['guest_name'] ?? '');
-$mobileNo = trim($_POST['mobile_no'] ?? '');
-$email = trim($_POST['email'] ?? '');
+$postedGuestName = trim($_POST['guest_name'] ?? '');
+$postedMobileNo = trim($_POST['mobile_no'] ?? '');
+$postedEmail = trim($_POST['email'] ?? '');
 
 $travellers = crmQuotationNormalizeConfirmTravellers(
     json_decode((string) ($_POST['travellers_json'] ?? '[]'), true)
 );
-if (!empty($travellers)) {
-    $guestName = (string) $travellers[0]['name'];
-    if ($travellers[0]['mobile'] !== '') {
-        $mobileNo = (string) $travellers[0]['mobile'];
-    }
-    if ($travellers[0]['email'] !== '') {
-        $email = (string) $travellers[0]['email'];
-    }
-}
-if ($guestName === '') {
-    qConfirmSaveJson(false, 'Guest name is required.');
-}
 
 // "travellers" mode persists PAX edits immediately without touching services or confirmed status.
 $travellersOnly = (($_POST['mode'] ?? '') === 'travellers');
 
 $current = null;
 $curStmt = $conn->prepare(
-    'SELECT `lead_id`, `mobile_no`, `email`, `tour_confirmed`, `tour_confirm_json` FROM `crm_quotations` WHERE `id` = ? LIMIT 1'
+    'SELECT `lead_id`, `guest_name`, `mobile_no`, `email`, `tour_confirmed`, `tour_confirm_json` FROM `crm_quotations` WHERE `id` = ? LIMIT 1'
 );
 if ($curStmt) {
     $curStmt->bind_param('i', $id);
@@ -77,28 +65,43 @@ if ($leadId <= 0) {
     ]);
 }
 
-// Primary Contact → Family / Friends → Travellers: write PAX back into lead contacts.
-$leadSynced = false;
-if ($leadId > 0 && !empty($travellers)) {
-    $idsBefore = array_column($travellers, 'id');
-    $sync = crmQuotationSyncTravellersWithContacts($conn, $leadId, $travellers, $mobileNo, $email);
-    $travellers = $sync['travellers'];
-    tdEnsureTable($conn);
-    foreach ($travellers as $i => $t) {
-        $before = (string) ($idsBefore[$i] ?? '');
-        if ($before !== '' && $before !== (string) $t['id']) {
-            tdRekeyTraveller($conn, tdTravellerKey($id, $before), tdTravellerKey($id, (string) $t['id']));
+// Primary contact stays on the lead / quotation. Traveller edits belong only to this booking.
+$leadCustomer = ['name' => '', 'phone' => '', 'email' => ''];
+if ($leadId > 0) {
+    $leadStmt = $conn->prepare('SELECT `customer_name`, `customer_phone`, `customer_email` FROM `crm_leads` WHERE `id` = ? LIMIT 1');
+    if ($leadStmt) {
+        $leadStmt->bind_param('i', $leadId);
+        $leadStmt->execute();
+        $leadRes = $leadStmt->get_result();
+        $leadRow = $leadRes ? $leadRes->fetch_assoc() : null;
+        $leadStmt->close();
+        if ($leadRow) {
+            $leadCustomer = [
+                'name' => trim((string) ($leadRow['customer_name'] ?? '')),
+                'phone' => trim((string) ($leadRow['customer_phone'] ?? '')),
+                'email' => trim((string) ($leadRow['customer_email'] ?? '')),
+            ];
         }
     }
-    if (!empty($sync['primary'])) {
-        $guestName = $sync['primary']['name'];
-        $mobileNo = $sync['primary']['mobile'];
-        $email = $sync['primary']['email'];
-        $leadSynced = true;
-    }
-} elseif ($leadId > 0) {
-    $leadSynced = lcSyncLeadGuestDetails($conn, $leadId, $guestName, $mobileNo, $email);
 }
+
+$guestName = $leadCustomer['name'] !== '' ? $leadCustomer['name'] : trim((string) ($current['guest_name'] ?? ''));
+$mobileNo = $leadCustomer['phone'] !== '' ? $leadCustomer['phone'] : trim((string) ($current['mobile_no'] ?? ''));
+$email = $leadCustomer['email'] !== '' ? $leadCustomer['email'] : trim((string) ($current['email'] ?? ''));
+if ($guestName === '') {
+    $guestName = $postedGuestName;
+}
+if ($mobileNo === '') {
+    $mobileNo = $postedMobileNo;
+}
+if ($email === '') {
+    $email = $postedEmail;
+}
+if ($guestName === '') {
+    qConfirmSaveJson(false, 'Guest name is required.');
+}
+
+$leadSynced = false;
 
 tdEnsureTable($conn);
 foreach ($travellers as $i => $t) {

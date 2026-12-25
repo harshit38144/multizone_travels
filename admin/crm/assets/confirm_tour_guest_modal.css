@@ -1,0 +1,136 @@
+/* Shared Add Contact / booking traveller guest modal.
+   Loaded by bookings.php. lead_contacts.php keeps its own copy of these rules. */
+#ctTravellerModal.lc-family-guest-modal { z-index: 1090; }
+#ctTravellerModal.lc-family-guest-modal .modal-dialog { max-width: 680px; }
+#ctTravellerModal.lc-family-guest-modal .modal-content {
+    border: 0; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, .22);
+}
+#ctTravellerModal.lc-family-guest-modal .modal-header {
+    display: flex; align-items: center; gap: .55rem;
+    background: linear-gradient(90deg, #c8102e 0%, #e11d2e 55%, #ef3346 100%);
+    border: 0; padding: .75rem 1.05rem;
+}
+#ctTravellerModal.lc-family-guest-modal .lc-fm-head-icon {
+    width: 28px; height: 28px; border-radius: 8px; color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 1rem;
+}
+#ctTravellerModal.lc-family-guest-modal .modal-title {
+    color: #fff; font-size: 1.15rem; font-weight: 700; margin: 0; min-width: 0;
+}
+#ctTravellerModal.lc-family-guest-modal .modal-header .close {
+    color: #fff; opacity: 1; text-shadow: none; font-size: 1.5rem; margin: 0; padding: 0; line-height: 1;
+}
+#ctTravellerModal.lc-family-guest-modal .modal-body {
+    max-height: calc(100vh - 180px); overflow-y: auto; padding: 1rem 1.1rem .4rem; background: #fff;
+}
+#ctTravellerModal.lc-family-guest-modal #ctScanBox,
+#ctTravellerModal.lc-family-guest-modal #ctScanStatus { display: none !important; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-scan-actions {
+    display: flex; align-items: center; gap: .4rem; flex: 0 0 auto; margin-left: auto;
+}
+#ctTravellerModal.lc-family-guest-modal .ct-scan-hint {
+    width: 118px; flex: 0 0 118px; height: 32px; border: 0; border-radius: 8px;
+    background: #fff; color: #111827; font-size: .75rem; padding: 0 .45rem;
+}
+#ctTravellerModal.lc-family-guest-modal .ct-scan-drop { display: none; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-upload {
+    height: 32px; border: 0; border-radius: 8px; padding: 0 .7rem;
+    background: #6d28d9; color: #fff; font-size: .76rem; font-weight: 700;
+    display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap;
+}
+#ctTravellerModal.lc-family-guest-modal .lc-fm-upload:hover { background: #5b21b6; color: #fff; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-section { margin-bottom: .95rem; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-section-title {
+    display: flex; align-items: center; gap: .45rem; margin: 0 0 .65rem;
+    color: #111827; font-size: .95rem; font-weight: 700;
+}
+#ctTravellerModal.lc-family-guest-modal .lc-fm-section-title i { color: #e11d2e; width: 16px; text-align: center; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-grid { display: grid; gap: .7rem .75rem; margin-bottom: .7rem; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-grid-2 { grid-template-columns: 1fr 1fr; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-grid-3 { grid-template-columns: 1.3fr .85fr .85fr; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-grid-4 { grid-template-columns: 1.2fr .75fr .9fr 1.05fr; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-grid-4eq { grid-template-columns: repeat(4, 1fr); }
+#ctTravellerModal.lc-family-guest-modal .form-group {
+    margin-bottom: 0; width: 100%; max-width: none; flex: none;
+    padding-left: 0; padding-right: 0;
+}
+#ctTravellerModal.lc-family-guest-modal .ct-label,
+#ctTravellerModal.lc-family-guest-modal label {
+    display: block; margin: 0 0 .28rem; color: #111827; font-size: .78rem; font-weight: 700;
+    white-space: nowrap;
+}
+#ctTravellerModal.lc-family-guest-modal .form-control { width: 100%; }
+#ctTravellerModal.lc-family-guest-modal .form-control {
+    height: 38px; border-radius: 8px; border-color: #e5e7eb; font-size: .86rem; color: #111827;
+    box-shadow: none;
+}
+#ctTravellerModal.lc-family-guest-modal .form-control:focus {
+    border-color: #fca5a5; box-shadow: 0 0 0 .12rem rgba(225, 29, 46, .12);
+}
+#ctTravellerModal.lc-family-guest-modal .form-control.ct-scan-hint { height: 34px; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-field-icon { position: relative; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-field-icon > i {
+    position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+    color: #9ca3af; font-size: .8rem; pointer-events: none;
+}
+#ctTravellerModal.lc-family-guest-modal .lc-fm-field-icon .form-control { padding-left: 2.05rem; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-date { position: relative; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-date-native {
+    position: absolute; inset: 0; width: 100%; height: 38px; opacity: 0; pointer-events: none;
+}
+#ctTravellerModal.lc-family-guest-modal .lc-fm-date-native.is-picking {
+    opacity: 1; pointer-events: auto; z-index: 2;
+}
+#ctTravellerModal.lc-family-guest-modal .lc-fm-date-text { padding-right: 2.1rem; }
+#ctTravellerModal.lc-family-guest-modal .lc-fm-date-btn {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    border: 0; background: transparent; color: #6b7280; padding: 0; line-height: 1;
+}
+#ctTravellerModal.lc-family-guest-modal .ct-scan-verify label {
+    display: flex; align-items: flex-start; gap: .5rem;
+    margin: 0; white-space: normal;
+}
+#ctTravellerModal.lc-family-guest-modal .ct-scan-verify input {
+    margin: .15rem 0 0; flex: 0 0 auto;
+}
+#ctTravellerModal.lc-family-guest-modal .modal-footer {
+    border-top: 1px solid #f1f5f9; padding: .8rem 1.1rem 1rem; background: #fff;
+}
+#ctTravellerModal.lc-family-guest-modal .modal-footer .btn {
+    min-width: 108px; height: 38px; border-radius: 8px; font-weight: 700;
+}
+#ctTravellerModal.lc-family-guest-modal .modal-footer .btn-outline-secondary {
+    background: #fff; border-color: #d1d5db; color: #111827;
+}
+#ctTravellerModal.lc-family-guest-modal #ctTravellerSaveBtn {
+    background: #e11d2e; border-color: #e11d2e; color: #fff;
+}
+#ctTravellerModal.lc-family-guest-modal #ctTravellerSaveBtn:hover { background: #c81a28; border-color: #c81a28; }
+#ctTravellerModal.lc-family-guest-modal #ctTravellerSavedWrap {
+    margin-bottom: .95rem;
+}
+#ctTravellerModal.lc-family-guest-modal #ctTravellerSavedWrap .form-control {
+    height: 38px;
+}
+#ctTravellerModal.lc-family-guest-modal button:focus:not(:focus-visible),
+#ctTravellerModal.lc-family-guest-modal .btn:focus:not(:focus-visible),
+#ctTravellerModal.lc-family-guest-modal button:active,
+#ctTravellerModal.lc-family-guest-modal .btn:active {
+    outline: none;
+    box-shadow: none;
+}
+@media (max-width: 640px) {
+    #ctTravellerModal.lc-family-guest-modal .ct-scan-head { flex-wrap: wrap; }
+    #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-2,
+    #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-3,
+    #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-4,
+    #ctTravellerModal.lc-family-guest-modal .lc-fm-grid-4eq { grid-template-columns: 1fr; }
+}
+@media (max-width: 575.98px) {
+    #ctTravellerModal.lc-family-guest-modal .modal-header { flex-wrap: wrap; }
+    #ctTravellerModal.lc-family-guest-modal .modal-title { flex: 1 1 auto; }
+    #ctTravellerModal.lc-family-guest-modal .lc-fm-scan-actions { margin-left: 0; order: 3; width: 100%; }
+    #ctTravellerModal.lc-family-guest-modal .ct-scan-hint { flex: 1 1 auto; width: auto; }
+    #ctTravellerModal.lc-family-guest-modal .modal-header .close { margin-left: auto; }
+}

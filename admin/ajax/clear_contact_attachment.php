@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../connection.php';
 require_once __DIR__ . '/../includes/lead_contacts_db.php';
+require_once __DIR__ . '/../includes/contact_family_documents.php';
 
 lcRequireAdmin();
 lcEnsureContactTables($conn);
@@ -56,7 +57,7 @@ if ($memberId > 0) {
     $stmt->close();
 
     lcJson(true, 'Attachment removed.', [
-        'family' => $source === 'manual' ? lcGetFamilyByContact($conn, $refId) : lcGetFamily($conn, $refId),
+        'family' => cfdFamilyWithDocumentCounts($conn, $source === 'manual' ? lcGetFamilyByContact($conn, $refId) : lcGetFamily($conn, $refId)),
         'profile' => $source === 'manual' ? lcGetManualContact($conn, $refId) : lcGetProfile($conn, $refId),
     ]);
 }
@@ -90,6 +91,6 @@ if (!$stmt->execute()) {
 $stmt->close();
 
 lcJson(true, 'Attachment removed.', [
-    'family' => $source === 'manual' ? lcGetFamilyByContact($conn, $refId) : lcGetFamily($conn, $refId),
+    'family' => cfdFamilyWithDocumentCounts($conn, $source === 'manual' ? lcGetFamilyByContact($conn, $refId) : lcGetFamily($conn, $refId)),
     'profile' => $source === 'manual' ? lcGetManualContact($conn, $refId) : lcGetProfile($conn, $refId),
 ]);

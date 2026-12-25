@@ -533,6 +533,66 @@ function tdStoreUpload(mysqli $conn, string $travellerKey, int $quotationId, int
 }
 
 /**
+ * Import an existing file (contact upload or AI Auto-fill scan) into a traveller slot.
+ * Uses the same compression as a normal upload. The source file is not deleted.
+ *
+ * @return array{ok: bool, message?: string, document?: array|null}
+ */
+function tdStoreExistingFile(mysqli $conn, string $travellerKey, int $quotationId, int $leadId, string $type, string $absPath, string $originalName): array
+{
+    $types = tdDocumentTypes();
+    if (!isset($types[$type]) || !is_file($absPath)) {
+        return ['ok' => false, 'message' => 'Document file is missing.'];
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = (string) $finfo->file($absPath);
+    $tmpCleanup = '';
+    if ($mime === 'image/gif' && function_exists('imagecreatefromgif')) {
+        $gif = @imagecreatefromgif($absPath);
+        if ($gif) {
+            $tmpCleanup = tdStorageDir() . '/gif_' . bin2hex(random_bytes(6)) . '.png';
+            imagepng($gif, $tmpCleanup);
+            imagedestroy($gif);
+            $absPath = $tmpCleanup;
+            $mime = 'image/png';
+        }
+    }
+    if ($mime === 'application/pdf') {
+        if (!$types[$type]['pdf']) {
+            if ($tmpCleanup !== '' && is_file($tmpCleanup)) {
+                @unlink($tmpCleanup);
+            }
+            return ['ok' => false, 'message' => 'Profile Photo must be an image.'];
+        }
+        $head = (string) @file_get_contents($absPath, false, null, 0, 5);
+        if ($head !== '%PDF-') {
+            if ($tmpCleanup !== '' && is_file($tmpCleanup)) {
+                @unlink($tmpCleanup);
+            }
+            return ['ok' => false, 'message' => 'Invalid PDF file.'];
+        }
+    } elseif (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || @getimagesize($absPath) === false) {
+        if ($tmpCleanup !== '' && is_file($tmpCleanup)) {
+            @unlink($tmpCleanup);
+        }
+        return ['ok' => false, 'message' => 'Unsupported document file.'];
+    }
+
+    $stored = tdStoreUpload($conn, $travellerKey, $quotationId, $leadId, $type, [
+        'name' => $originalName !== '' ? $originalName : basename($absPath),
+        'tmp_name' => $absPath,
+        'size' => (int) filesize($absPath),
+        'error' => 0,
+    ], ['ok' => true, 'mime' => $mime]);
+
+    if ($tmpCleanup !== '' && is_file($tmpCleanup)) {
+        @unlink($tmpCleanup);
+    }
+    return $stored;
+}
+
+/**
  * Move documents when a traveller gets linked to a contact (t_xxx → family_N, guest → primary_N).
  * A newer upload on the draft replaces the contact's existing file of the same type.
  */

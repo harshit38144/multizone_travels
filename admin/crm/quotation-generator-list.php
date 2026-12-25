@@ -832,9 +832,6 @@ function qlDestinationLine($destination, $nights)
                 </div>
                 <div class="modal-body">
                     <input type="hidden" id="ctTravellerEditId" value="">
-                    <div class="alert alert-info py-2 px-3 small d-none" id="ctTravellerPrimaryNote">
-                        <i class="fas fa-user-check mr-1"></i> Primary Contact â€” changes also update the lead and contact profile.
-                    </div>
                     <div class="form-group d-none" id="ctTravellerSavedWrap">
                         <label class="ct-label" for="ctTravellerSaved">Select saved family / friend</label>
                         <select class="form-control" id="ctTravellerSaved"></select>
@@ -905,7 +902,7 @@ function qlDestinationLine($destination, $nights)
     </div>
 
     <?php include __DIR__ . '/../includes/footer-links.php'; ?>
-    <script src="crm/assets/quotation_confirm_tour.js?v=72"></script>
+    <script src="crm/assets/quotation_confirm_tour.js?v=73"></script>
 
     <script>
         $(function () {

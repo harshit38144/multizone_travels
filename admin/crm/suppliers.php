@@ -908,7 +908,7 @@ function crmSupplierUpdatedLabel($value)
         window.SUPPLIER_SERVICE_MAP = <?= json_encode($serviceMap, JSON_UNESCAPED_UNICODE) ?>;
         window.SUPPLIER_TYPE_MAP = <?= json_encode($supplierTypeMap, JSON_UNESCAPED_UNICODE) ?>;
     </script>
-    <script src="crm/assets/quotation_confirm_tour.js?v=72"></script>
+    <script src="crm/assets/quotation_confirm_tour.js?v=73"></script>
     <script src="crm/assets/suppliers.js?v=20"></script>
 </body>
 </html>

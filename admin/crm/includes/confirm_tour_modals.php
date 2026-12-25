@@ -29,7 +29,7 @@
                                     <div class="ct-primary-identity">
                                         <div class="ct-primary-line">
                                             <div class="ct-primary-name" id="ctPrimaryName">—</div>
-                                            <span class="ct-primary-badge">Primary Traveller</span>
+                                            <span class="ct-primary-badge">Primary Contact</span>
                                 </div>
                                 <div class="ct-primary-meta">
                                             <span><i class="fas fa-phone-alt"></i><span id="ctPrimaryPhone">—</span></span>
@@ -291,9 +291,6 @@
                     </div>
                     <div class="modal-body">
                         <input type="hidden" id="ctTravellerEditId" value="">
-                        <div class="alert alert-info py-2 px-3 small d-none" id="ctTravellerPrimaryNote">
-                            <i class="fas fa-user-check mr-1"></i> Primary Contact — changes also update the lead and contact profile.
-                        </div>
                         <div class="form-group d-none" id="ctTravellerSavedWrap">
                             <label class="ct-label" for="ctTravellerSaved">Select saved family / friend</label>
                             <select class="form-control" id="ctTravellerSaved"></select>

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../connection.php';
 require_once __DIR__ . '/../includes/lead_contacts_db.php';
+require_once __DIR__ . '/../includes/contact_family_documents.php';
 
 lcRequireAdmin();
 lcEnsureContactTables($conn);
@@ -31,7 +32,7 @@ if ($source === 'manual') {
             'customer_email' => $contact['email'] ?? '',
         ],
         'profile' => lcManualContactAsProfile($contact),
-        'family' => lcGetFamilyByContact($conn, $refId),
+        'family' => cfdFamilyWithDocumentCounts($conn, lcGetFamilyByContact($conn, $refId)),
     ]);
 }
 
@@ -45,5 +46,5 @@ lcJson(true, '', [
     'ref_id' => $refId,
     'lead' => $lead,
     'profile' => lcGetProfile($conn, $refId),
-    'family' => lcGetFamily($conn, $refId),
+    'family' => cfdFamilyWithDocumentCounts($conn, lcGetFamily($conn, $refId)),
 ]);

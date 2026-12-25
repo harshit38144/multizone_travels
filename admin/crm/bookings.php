@@ -2,6 +2,256 @@
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/confirmed_bookings.php';
 
+function bkSchedIsoDate($raw): string
+{
+    $raw = trim((string) $raw);
+    if ($raw === '' || $raw === '0000-00-00') {
+        return '';
+    }
+    foreach (['Y-m-d', 'd/m/Y', 'd-m-Y', 'd.m.Y', 'j M Y', 'd M Y'] as $fmt) {
+        $d = DateTime::createFromFormat('!' . $fmt, $raw);
+        if ($d instanceof DateTime) {
+            return $d->format('Y-m-d');
+        }
+    }
+    if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $raw, $m)) {
+        return $m[1];
+    }
+    $ts = strtotime($raw);
+    return $ts === false ? '' : date('Y-m-d', $ts);
+}
+
+function bkSchedIsoTime($raw): string
+{
+    $raw = trim((string) $raw);
+    if ($raw === '') {
+        return '';
+    }
+    if (preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?$/', $raw, $m)) {
+        $h = (int) $m[1];
+        $min = (int) $m[2];
+        $ampm = strtoupper((string) ($m[3] ?? ''));
+        if ($ampm === 'PM' && $h < 12) {
+            $h += 12;
+        }
+        if ($ampm === 'AM' && $h === 12) {
+            $h = 0;
+        }
+        if ($h > 23 || $min > 59) {
+            return '';
+        }
+        return sprintf('%02d:%02d', $h, $min);
+    }
+    return '';
+}
+
+function bkSchedAddDays(string $iso, int $days): string
+{
+    if ($iso === '') {
+        return '';
+    }
+    $ts = strtotime($iso . ' +' . $days . ' days');
+    return $ts === false ? '' : date('Y-m-d', $ts);
+}
+
+function bkSchedIsTrain(array $row): bool
+{
+    $type = strtolower(trim((string) ($row['_legacy_type'] ?? $row['mode'] ?? $row['type'] ?? '')));
+    if ($type === 'train' || $type === 'rail') {
+        return true;
+    }
+    $blob = strtolower(
+        trim((string) ($row['name'] ?? '')) . ' ' .
+        trim((string) ($row['fl_tr_no'] ?? '')) . ' ' .
+        crmQuotationConfirmSupplierName($row)
+    );
+    return (bool) preg_match('/\b(train|rail|irctc)\b/', $blob);
+}
+
+function bkSchedPlain(string $html): string
+{
+    return strtolower(trim(html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8')));
+}
+
+/**
+ * Read-only schedule for Confirm Tour service rows. Does not change quotation data.
+ *
+ * @return list<array{source_id:string,key:string,label:string,date:string,time:string,seq:int}>
+ */
+function bkBookingServiceSchedule(mysqli $conn, int $quotationId): array
+{
+    if ($quotationId <= 0) {
+        return [];
+    }
+    $stmt = $conn->prepare(
+        'SELECT `flights_json`, `hotels_json`, `itinerary_json`, `cost_sheet_json`, `tentative_date`
+         FROM `crm_quotations` WHERE `id` = ? LIMIT 1'
+    );
+    if (!$stmt) {
+        return [];
+    }
+    $stmt->bind_param('i', $quotationId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $row = $res ? $res->fetch_assoc() : null;
+    $stmt->close();
+    if (!$row) {
+        return [];
+    }
+
+    $travelDate = bkSchedIsoDate($row['tentative_date'] ?? '');
+    $items = [];
+    $seqFor = static function (string $key): int {
+        $ranks = [
+            'flight' => 10,
+            'train' => 10,
+            'transfers' => 20,
+            'hotels' => 30,
+            'land_package' => 35,
+            'tours' => 40,
+            'cruise' => 50,
+        ];
+        return $ranks[$key] ?? 60;
+    };
+
+    $hotels = crmQuotationActiveHotelsFromJson($row['hotels_json'] ?? '[]');
+    $hotelSeen = [];
+    foreach ($hotels as $h) {
+        $label = crmQuotationHotelServiceLabel($h);
+        $supplier = crmQuotationConfirmSupplierName($h);
+        $amt = crmQuotationConfirmMoney($h['rate'] ?? ($h['amount'] ?? 0));
+        if ($label === 'Hotel' && $supplier === '' && $amt <= 0) {
+            continue;
+        }
+        $checkin = trim((string) ($h['checkin'] ?? ($h['check_in'] ?? '')));
+        $identity = strtolower($label) . '|' . strtolower(trim((string) ($h['city'] ?? '')))
+            . '|' . $checkin
+            . '|' . trim((string) ($h['checkout'] ?? ($h['check_out'] ?? '')))
+            . '|' . strtolower(trim((string) ($h['room_type'] ?? '')));
+        $dup = $hotelSeen[$identity] ?? 0;
+        $hotelSeen[$identity] = $dup + 1;
+        $items[] = [
+            'source_id' => crmQuotationConfirmSourceId('h', $identity, $dup),
+            'key' => 'hotels',
+            'label' => $label,
+            'date' => bkSchedIsoDate($checkin),
+            'time' => bkSchedIsoTime($h['checkin_time'] ?? ($h['check_in_time'] ?? ($h['arrival_time'] ?? ''))),
+            'seq' => $seqFor('hotels'),
+        ];
+    }
+
+    $flights = json_decode((string) ($row['flights_json'] ?? '[]'), true);
+    $flightSeen = [];
+    if (is_array($flights)) {
+        foreach ($flights as $f) {
+            if (!is_array($f)) {
+                continue;
+            }
+            $amt = crmQuotationConfirmMoney($f['fare'] ?? ($f['amount'] ?? 0));
+            $supplier = crmQuotationConfirmSupplierName($f);
+            $label = crmQuotationFlightServiceLabel($f);
+            $key = bkSchedIsTrain($f) ? 'train' : 'flight';
+            if ($label === 'Flight' && $supplier === '' && $amt <= 0) {
+                continue;
+            }
+            $identity = $key . '|' . strtolower(trim((string) ($f['name'] ?? '')))
+                . '|' . strtolower(trim((string) ($f['fl_tr_no'] ?? ($f['pnr'] ?? ''))))
+                . '|' . strtolower(trim((string) ($f['from'] ?? '')))
+                . '|' . strtolower(trim((string) ($f['to'] ?? '')))
+                . '|' . trim((string) ($f['dep_date'] ?? ($f['date'] ?? '')));
+            $dup = $flightSeen[$identity] ?? 0;
+            $flightSeen[$identity] = $dup + 1;
+            $items[] = [
+                'source_id' => crmQuotationConfirmSourceId($key === 'train' ? 't' : 'f', $identity, $dup),
+                'key' => $key,
+                'label' => $label,
+                'date' => bkSchedIsoDate($f['dep_date'] ?? ($f['date'] ?? '')),
+                'time' => bkSchedIsoTime($f['dep_time'] ?? ($f['time'] ?? '')),
+                'seq' => $seqFor($key),
+            ];
+        }
+    }
+
+    $days = json_decode((string) ($row['itinerary_json'] ?? '[]'), true);
+    $transferDays = [];
+    $tourDays = [];
+    $cruiseDays = [];
+    if (is_array($days)) {
+        foreach (array_values($days) as $index => $day) {
+            if (!is_array($day)) {
+                continue;
+            }
+            $dayDate = bkSchedIsoDate($day['date'] ?? ($day['day_date'] ?? ''));
+            if ($dayDate === '') {
+                $dayDate = bkSchedAddDays($travelDate, (int) $index);
+            }
+            $text = bkSchedPlain((string) ($day['title'] ?? '') . ' ' . (string) ($day['description'] ?? ''));
+            $transferMode = trim((string) ($day['transfers'] ?? ''));
+            $tourMode = trim((string) ($day['tours'] ?? ''));
+            $transferTime = bkSchedIsoTime($day['pickup_time'] ?? ($day['transfer_time'] ?? ($day['time'] ?? '')));
+            $tourTime = bkSchedIsoTime($day['tour_time'] ?? ($day['activity_time'] ?? ($day['time'] ?? '')));
+            if ($transferMode !== '' || preg_match('/\b(transfer|pickup|pick-up|airport)\b/', $text)) {
+                $transferDays[] = ['date' => $dayDate, 'time' => $transferTime];
+            }
+            if ($tourMode !== '' || preg_match('/\b(sightsee|sightseeing|activity|activities|excursion|tour)\b/', $text)) {
+                $tourDays[] = ['date' => $dayDate, 'time' => $tourTime];
+            }
+            if (preg_match('/\bcruise\b/', $text)) {
+                $cruiseDays[] = ['date' => $dayDate, 'time' => bkSchedIsoTime($day['dep_time'] ?? ($day['time'] ?? ''))];
+            }
+        }
+    }
+
+    $pushLoose = static function (string $key, string $label, array $slots) use (&$items, $seqFor): void {
+        if (!$slots) {
+            $items[] = [
+                'source_id' => '',
+                'key' => $key,
+                'label' => $label,
+                'date' => '',
+                'time' => '',
+                'seq' => $seqFor($key),
+            ];
+            return;
+        }
+        foreach ($slots as $slot) {
+            $items[] = [
+                'source_id' => '',
+                'key' => $key,
+                'label' => $label,
+                'date' => (string) ($slot['date'] ?? ''),
+                'time' => (string) ($slot['time'] ?? ''),
+                'seq' => $seqFor($key),
+            ];
+        }
+    };
+    $pushLoose('transfers', 'Transfers', $transferDays);
+    $pushLoose('tours', 'Tours', $tourDays);
+    $pushLoose('cruise', 'Cruise', $cruiseDays);
+    if ($travelDate !== '') {
+        $items[] = [
+            'source_id' => '',
+            'key' => 'land_package',
+            'label' => 'Land Package',
+            'date' => $travelDate,
+            'time' => '',
+            'seq' => $seqFor('land_package'),
+        ];
+    }
+
+    return $items;
+}
+
+if (isset($_GET['bk_service_schedule'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    $scheduleId = (int) $_GET['bk_service_schedule'];
+    echo json_encode([
+        'success' => $scheduleId > 0,
+        'items' => bkBookingServiceSchedule($conn, $scheduleId),
+    ]);
+    exit;
+}
+
 $bookings = array_values(array_filter(cbList($conn), static function (array $row): bool {
     // Confirmed tours only (exclude cancelled).
     return (string) ($row['phase'] ?? '') !== 'cancelled';
@@ -50,23 +300,184 @@ $boot = json_encode([
     <title>All Bookings</title>
     <?php include __DIR__ . '/../includes/header-links.php'; ?>
     <link rel="stylesheet" href="crm/assets/quotation_confirm_tour_page.css?v=2">
+    <link rel="stylesheet" href="crm/assets/confirm_tour_guest_modal.css?v=1">
+    <link rel="stylesheet" href="assets/mz_orbit_loader.css?v=3">
     <link rel="stylesheet" href="crm/assets/quotation_preview_modal.css?v=5">
+    <script>
+        try {
+            if (localStorage.getItem('mzBookingsSummaryCollapsed') === '1') {
+                document.documentElement.classList.add('bk-summary-collapsed');
+            }
+        } catch (e) {}
+    </script>
     <style>
         .bk-page { background: #f4f7fb; }
         .bk-page .content-wrapper, .bk-page .content { background: #f4f7fb; }
         .bk-page .content-header { display: none; }
         .bk-page .content { padding: 1rem 1.1rem 1.4rem; }
         .bk-page button, .bk-page input, .bk-page select { font-family: inherit; }
-        .bk-head, .bk-toolbar, .bk-foot { display: flex; justify-content: space-between; gap: 0.7rem; align-items: center; flex-wrap: wrap; }
-        .bk-title { margin: 0; font-size: 1.45rem; font-weight: 800; color: #0f172a; }
+        .bk-head, .bk-foot { display: flex; justify-content: space-between; gap: 0.7rem; align-items: center; flex-wrap: wrap; }
+        .bk-head { min-width: 0; align-items: center; }
+        .bk-head > div:first-child {
+            flex: 0 0 auto;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+        }
+        .bk-actions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.4rem;
+            flex-wrap: wrap;
+            margin-left: auto;
+            min-width: 0;
+        }
+        .bk-head .bk-actions {
+            align-items: center;
+            gap: 0.45rem;
+            flex-wrap: nowrap;
+        }
+        .bk-head .bk-search {
+            flex: 0 0 236px;
+            width: 236px;
+            min-width: 236px;
+            max-width: 236px;
+        }
+        .bk-head #bkSort {
+            min-width: 188px;
+            max-width: 210px;
+        }
+        .bk-head .bk-select,
+        .bk-head .bk-dates,
+        .bk-head .bk-btn { flex: 0 0 auto; }
+        .bk-head .bk-search,
+        .bk-head .bk-select,
+        .bk-head .bk-dates,
+        .bk-head .bk-btn {
+            height: 36px;
+            min-height: 36px;
+            max-height: 36px;
+            margin: 0;
+            box-sizing: border-box;
+            font-weight: 400;
+            font-size: 0.8rem;
+            line-height: 1;
+            align-self: center;
+            vertical-align: middle;
+        }
+        .bk-head .bk-search,
+        .bk-head .bk-dates,
+        .bk-head .bk-btn {
+            display: inline-flex;
+            align-items: center;
+        }
+        .bk-head .bk-search,
+        .bk-head .bk-dates { overflow: hidden; }
+        .bk-head .bk-search { padding: 0 0.7rem; gap: 0.4rem; }
+        .bk-head .bk-search i,
+        .bk-head .bk-btn i {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            line-height: 1;
+            flex: 0 0 auto;
+        }
+        .bk-head .bk-search input,
+        .bk-head .bk-dates input {
+            height: 34px;
+            min-height: 0;
+            max-height: 34px;
+            margin: 0;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            box-sizing: border-box;
+            font-weight: 400;
+            font-size: 0.8rem;
+            line-height: 34px;
+        }
+        .bk-head .bk-select {
+            padding: 0 1.7rem 0 0.7rem;
+            font-weight: 400;
+            line-height: 34px;
+            appearance: none;
+            -webkit-appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%2364748b' d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 0.6rem center;
+            background-size: 10px 6px;
+        }
+        .bk-head .bk-dates { padding: 0 0.55rem; gap: 0.35rem; }
+        .bk-head .bk-dates input { width: 118px; }
+        .bk-head .bk-dates input::-webkit-datetime-edit,
+        .bk-head .bk-dates input::-webkit-datetime-edit-fields-wrapper {
+            padding: 0;
+            line-height: 34px;
+        }
+        .bk-head .bk-dates input::-webkit-calendar-picker-indicator {
+            margin: 0;
+            padding: 0;
+        }
+        .bk-head .bk-dates span {
+            display: inline-flex;
+            align-items: center;
+            height: 34px;
+            margin: 0;
+            font-weight: 400;
+            font-size: 0.8rem;
+            line-height: 1;
+            color: #64748b;
+        }
+        .bk-head .bk-btn { padding: 0 0.75rem; gap: 0.35rem; }
+        .bk-head .bk-summary-toggle {
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            justify-content: center;
+        }
+        .bk-head .bk-summary-toggle i { display: block; line-height: 1; }
+        .bk-tabs-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.55rem;
+            flex-wrap: wrap;
+            margin: 0 0 0.55rem;
+        }
+        .bk-tabs-row .bk-tabs { flex: 1 1 auto; margin: 0; min-width: 0; }
+        .bk-add-booking {
+            flex: 0 0 auto;
+            margin-left: auto;
+            white-space: nowrap;
+            text-decoration: none;
+        }
+        .bk-add-booking:hover { color: #fff; text-decoration: none; }
+        .bk-title { margin: 0; font-size: 1.45rem; font-weight: 800; line-height: 36px; color: #0f172a; white-space: nowrap; }
         .bk-sub { margin: 0.2rem 0 0; color: #94a3b8; font-size: 0.86rem; max-width: 720px; }
-        .bk-actions, .bk-toolbar { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
+        .bk-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
         .bk-btn, .bk-search, .bk-select, .bk-dates { height: 36px; border-radius: 10px; border: 1px solid #e6ebf2; background: #fff; color: #334155; font-size: 0.8rem; font-weight: 700; }
         .bk-btn { padding: 0 0.75rem; display: inline-flex; align-items: center; gap: 0.35rem; }
         .bk-btn-red { background: #e11d48; border-color: #e11d48; color: #fff; }
         .bk-dates { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0 0.5rem; }
         .bk-dates input { border: 0; outline: none; width: 124px; font-weight: 600; }
         .bk-select { padding: 0 0.5rem; }
+        .bk-summary-toggle { width: 36px; padding: 0; justify-content: center; flex: 0 0 36px; }
+        .bk-summary-toggle i { transition: transform 300ms ease; }
+        .bk-summary-toggle.is-collapsed i,
+        html.bk-summary-collapsed .bk-summary-toggle i { transform: rotate(180deg); }
+        .bk-summary {
+            display: grid;
+            grid-template-rows: 1fr;
+            transition: grid-template-rows 300ms ease, opacity 300ms ease;
+        }
+        .bk-summary-inner { overflow: hidden; min-height: 0; }
+        .bk-summary.is-collapsed,
+        html.bk-summary-collapsed .bk-summary {
+            grid-template-rows: 0fr;
+            opacity: 0;
+            pointer-events: none;
+        }
         .bk-search { display: flex; align-items: center; gap: 0.35rem; padding: 0 0.65rem; min-width: 220px; flex: 1; font-weight: 500; }
         .bk-search input { border: 0; outline: none; width: 100%; font-weight: 500; }
         .bk-reset { border: 0; background: transparent; color: #e11d48; font-weight: 800; height: 36px; }
@@ -78,127 +489,249 @@ $boot = json_encode([
         .bk-stat span { color: #64748b; font-size: 0.75rem; font-weight: 700; }
         .bk-stat small { color: #16a34a; font-weight: 800; }
         .bk-stat small.is-down { color: #e11d48; }
-        .bk-grid { display: grid; grid-template-columns: 1.4fr 0.9fr 0.9fr; gap: 0.7rem; margin-bottom: 0.8rem; }
         .bk-card { background: #fff; border-radius: 16px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04); padding: 0.85rem; }
-        .bk-card h3 { margin: 0 0 0.6rem; font-size: 0.92rem; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
-        .bk-card h3 button { border: 0; background: transparent; color: #e11d48; font-weight: 800; font-size: 0.75rem; }
-        .bk-legend { display: flex; gap: 0.7rem; color: #64748b; font-size: 0.72rem; font-weight: 700; }
-        .bk-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 0.25rem; }
-        .bk-bars { display: flex; align-items: flex-end; gap: 0.45rem; height: 150px; }
-        .bk-bar { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 120px; position: relative; }
-        .bk-bar em { position: absolute; top: -2px; font-style: normal; font-size: 0.65rem; color: #94a3b8; }
-        .bk-bar span { display: block; width: 8px; border-radius: 4px 4px 0 0; background: #fb7185; min-height: 2px; }
-        .bk-bar span.is-rev { background: #fecdd3; }
-        .bk-bar label { position: absolute; bottom: -18px; font-size: 0.65rem; color: #94a3b8; }
-        .bk-donut-wrap { display: flex; gap: 0.7rem; align-items: center; }
-        .bk-donut { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; }
-        .bk-donut b { width: 68px; height: 68px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 0.95rem; }
-        .bk-key { font-size: 0.75rem; color: #64748b; }
-        .bk-key div { display: flex; justify-content: space-between; gap: 0.8rem; padding: 0.15rem 0; }
-        .bk-key i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 0.3rem; }
         .bk-mini { display: flex; gap: 0.5rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid #f8fafc; }
         .bk-mini:last-child { border-bottom: 0; }
         .bk-photo { width: 42px; height: 36px; border-radius: 8px; background: linear-gradient(135deg, #fecdd3, #ffe4e6); color: #e11d48; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
         .bk-mini b, .bk-guest b, .bk-code b { display: block; color: #0f172a; }
         .bk-muted { color: #94a3b8; font-size: 0.72rem; }
         .bk-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; align-items: start; }
-        .bk-tabs { display: flex; gap: 0.15rem; overflow: auto; border-bottom: 1px solid #f1f5f9; margin-bottom: 0.7rem; }
-        .bk-tabs button { border: 0; background: transparent; color: #64748b; font-weight: 800; font-size: 0.78rem; padding: 0.45rem 0.55rem; border-bottom: 2px solid transparent; white-space: nowrap; }
-        .bk-tabs button.is-on { color: #e11d48; border-bottom-color: #e11d48; }
-        .bk-table-wrap { overflow: auto; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; }
-        table.bk-table {
+        .bk-head { margin-bottom: 0.55rem; }
+        .bk-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; padding: 0; border: 0; }
+        .bk-tabs button {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            height: 32px; padding: 0 0.55rem 0 0.62rem;
+            border: 0; border-radius: 999px;
+            background: #f8fafc; color: #475569;
+            font-weight: 700; font-size: 0.76rem; line-height: 1;
+            white-space: nowrap; box-shadow: none;
+            transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+        }
+        .bk-tabs button i { font-size: 0.72rem; }
+        .bk-tab-count {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 1.25rem; height: 1.15rem; padding: 0 0.32rem;
+            border-radius: 999px; background: #fff; color: #334155;
+            font-size: 0.68rem; font-weight: 800; line-height: 1;
+        }
+        .bk-tabs button[data-tab="all"] { background: #fff1f2; color: #9f1239; }
+        .bk-tabs button[data-tab="upcoming"] { background: #eff6ff; color: #1d4ed8; }
+        .bk-tabs button[data-tab="ongoing"] { background: #fff7ed; color: #c2410c; }
+        .bk-tabs button[data-tab="completed"] { background: #f0fdf4; color: #15803d; }
+        .bk-tabs button[data-tab="customer"] { background: #ecfeff; color: #0e7490; }
+        .bk-tabs button[data-tab="supplier"] { background: #faf5ff; color: #7e22ce; }
+        .bk-tabs button[data-tab="timeline"] { background: #f8fafc; color: #475569; }
+        .bk-tabs button:hover { filter: brightness(0.97); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
+        .bk-tabs button.is-on,
+        .bk-tabs button.is-on:hover {
+            background: #e11d48; color: #fff; filter: none;
+            box-shadow: 0 4px 10px rgba(225, 29, 72, 0.18);
+        }
+        .bk-tabs button.is-on .bk-tab-count { background: rgba(255, 255, 255, 0.2); color: #fff; }
+        .bk-page .bk-table-wrap {
+            overflow: auto;
+            background: #fff;
+            border-top: 1px solid #e5e7eb;
+            scrollbar-width: thin;
+            scrollbar-color: #475569 #e5e7eb;
+        }
+        .bk-page table.bk-table {
             width: 100%;
-            min-width: 980px;
+            min-width: 1120px;
             table-layout: fixed;
             border-collapse: collapse;
-            font-size: 0.82rem;
+            font-family: inherit;
+            font-size: calc(0.8125rem + 1px);
             background: #fff;
+            border: 1px solid #e5e7eb;
+            box-sizing: border-box;
         }
-        .bk-table th {
+        .bk-page .bk-table th {
             text-align: left;
             color: #6b7280;
-            font-size: 0.72rem;
+            font-size: calc(0.72rem + 1px);
             font-weight: 700;
             letter-spacing: 0.04em;
             text-transform: uppercase;
             padding: 0.85rem 0.75rem;
+            border: none;
             border-bottom: 1px solid #e5e7eb;
             white-space: nowrap;
             background: #fff;
             position: sticky;
             top: 0;
             z-index: 2;
+            vertical-align: middle;
+            box-shadow: inset 0 -1px 0 #e5e7eb;
         }
-        .bk-table td {
-            padding: 0.4rem 0.75rem;
+        .bk-page .bk-table td {
+            padding: 0.35rem 0.75rem;
             border-top: 1px solid #f3f4f6;
             vertical-align: middle;
-            color: #334155;
+            color: #374151;
             line-height: 1.35;
             overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            background: #fff;
+            max-width: 0;
+            position: relative;
+            z-index: 0;
         }
-        .bk-table tr.is-highlight td { background: #fff1f2; }
-        .bk-table tr.is-highlight td:first-child { box-shadow: inset 3px 0 0 #e53935; }
-        .bk-table .col-bk-id { width: 12%; }
-        .bk-table .col-bk-guest { width: 15%; }
-        .bk-table .col-bk-dest { width: 13%; }
-        .bk-table .col-bk-date { width: 10%; text-align: center; }
-        .bk-table .col-bk-svc { width: 11%; text-align: center; }
-        .bk-table .col-bk-stage { width: 9%; text-align: center; overflow: visible; }
-        .bk-table .col-bk-status { width: 9%; text-align: center; }
-        .bk-table .col-bk-sup-pay { width: 12%; text-align: center; white-space: normal; }
-        .bk-table .col-bk-actions { width: 9%; text-align: center; overflow: visible; }
-        /* Supplier payment status — same traffic-light icons as leads.php */
+        .bk-page .bk-table tbody tr:hover td { background: #fafafa; }
+        .bk-page .bk-table tbody tr:last-child td { border-bottom: 1px solid #e5e7eb; }
+        .bk-page .bk-table tr.is-highlight td { background: #fff1f2; }
+        .bk-page .bk-table tr.is-highlight td:first-child { box-shadow: inset 3px 0 0 #e11d2e; }
+        .bk-page .bk-table tr.is-highlight:hover td { background: #ffe4e6; }
+        .bk-page .bk-table tr.is-svc-popup-open { position: relative; z-index: 40; }
+        .bk-page .bk-table tr.is-svc-popup-open td.col-bk-svc { overflow: visible; z-index: 41; }
+        .bk-page .bk-table td.bk-empty { white-space: normal; overflow: visible; max-width: none; }
+        .bk-page .bk-table .col-bk-id { width: 16%; }
+        .bk-page .bk-table .col-bk-guest { width: 14%; }
+        .bk-page .bk-table .col-bk-dest { width: 15%; }
+        .bk-page .bk-table .col-bk-date { width: 9%; text-align: center; }
+        .bk-page .bk-table .col-bk-svc { width: 8%; text-align: center; }
+        .bk-page .bk-table .col-bk-stage { width: 9%; text-align: center; overflow: visible; max-width: none; }
+        .bk-page .bk-table .col-bk-status { width: 8%; text-align: center; }
+        .bk-page .bk-table .col-bk-sup-pay { width: 168px; text-align: center; overflow: visible; max-width: none; }
+        .bk-page .bk-table .col-bk-actions { width: 118px; text-align: center; overflow: visible; max-width: none; }
+        .bk-page .bk-table th.col-bk-sup-pay { white-space: normal; line-height: 1.2; }
+        /* Supplier payment status — bookings listing badges only */
         .bk-page .ld-book-status {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            flex-wrap: wrap;
-            gap: 0.2rem;
+            flex-wrap: nowrap;
+            gap: 5px;
             max-width: 100%;
-            white-space: normal;
+            white-space: nowrap;
+            vertical-align: middle;
         }
         .bk-page .ld-book-status-empty {
             color: #94a3b8;
             font-weight: 600;
         }
         .bk-page .ld-book-status-icon {
-            width: 18px;
-            height: 18px;
-            border-radius: 50%;
+            position: relative;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            color: #fff;
-            font-size: 9px;
+            font-size: 15px;
             line-height: 1;
-            flex: 0 0 18px;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+            flex: 0 0 28px;
+            border: 1px solid transparent;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
             cursor: pointer;
+            transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+        }
+        .bk-page .ld-book-status-icon i {
+            font-size: 15px;
+            line-height: 1;
+        }
+        .bk-page .ld-book-status-icon::after {
+            content: '';
+            position: absolute;
+            right: 2px;
+            bottom: 2px;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            border: 1.5px solid #fff;
+            box-sizing: border-box;
+            pointer-events: none;
         }
         .bk-page .ld-book-status-icon:hover {
-            filter: brightness(1.08);
-            transform: translateY(-1px);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
         }
-        .bk-page .ld-book-status-icon:focus {
+        .bk-page .ld-book-status-icon:focus { outline: none; }
+        .bk-page .ld-book-status-icon:focus-visible {
             outline: 2px solid rgba(37, 99, 235, 0.45);
             outline-offset: 1px;
         }
         .bk-page .ld-book-status-icon.is-unpaid {
-            background: #dc2626;
+            background: #fef2f2;
+            border-color: #fecaca;
+            color: #b91c1c;
         }
+        .bk-page .ld-book-status-icon.is-unpaid::after { background: #b91c1c; }
         .bk-page .ld-book-status-icon.is-partial {
-            background: #facc15;
-            color: #713f12;
+            background: #fffbeb;
+            border-color: #fde68a;
+            color: #b45309;
         }
+        .bk-page .ld-book-status-icon.is-partial::after { background: #b45309; }
         .bk-page .ld-book-status-icon.is-paid {
-            background: #16a34a;
+            background: #f0fdf4;
+            border-color: #bbf7d0;
+            color: #15803d;
         }
-        .bk-table tbody td.col-bk-sup-pay {
-            overflow: hidden;
-            white-space: normal !important;
+        .bk-page .ld-book-status-icon.is-paid::after { background: #15803d; }
+        body.bk-page > .bk-sup-tip {
+            display: none;
+            position: fixed;
+            z-index: 2100;
+            min-width: 228px;
+            max-width: 300px;
+            padding: 0.6rem 0.75rem 0.65rem;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+            color: #334155;
+            font-size: 0.75rem;
+            line-height: 1.35;
+            pointer-events: none;
+        }
+        body.bk-page > .bk-sup-tip.is-open { display: block; }
+        body.bk-page > .bk-sup-tip .bk-sup-tip-name {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.6rem;
+            margin-bottom: 0.4rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        body.bk-page > .bk-sup-tip .bk-sup-tip-status {
+            flex: 0 0 auto;
+            border-radius: 999px;
+            padding: 0.08rem 0.42rem;
+            font-size: 0.66rem;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+        }
+        body.bk-page > .bk-sup-tip .bk-sup-tip-status.is-paid { background: #dcfce7; color: #15803d; }
+        body.bk-page > .bk-sup-tip .bk-sup-tip-status.is-partial { background: #fef3c7; color: #b45309; }
+        body.bk-page > .bk-sup-tip .bk-sup-tip-status.is-unpaid { background: #fee2e2; color: #b91c1c; }
+        body.bk-page > .bk-sup-tip .bk-sup-tip-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 0.85rem;
+            padding: 0.16rem 0;
+        }
+        body.bk-page > .bk-sup-tip .bk-sup-tip-row span {
+            flex: 0 0 5.6rem;
+            color: #94a3b8;
+        }
+        body.bk-page > .bk-sup-tip .bk-sup-tip-row b {
+            flex: 1 1 auto;
+            min-width: 0;
+            font-weight: 700;
+            color: #1e293b;
+            text-align: right;
+            overflow-wrap: anywhere;
+        }
+        .bk-page .bk-table tbody td.col-bk-sup-pay {
+            overflow: visible;
+            white-space: nowrap !important;
             text-align: center;
             vertical-align: middle;
+            max-width: none;
         }
         .bk-table .lead-stage-select {
             font-weight: 700;
@@ -258,15 +791,21 @@ $boot = json_encode([
             overflow: hidden;
             text-overflow: ellipsis;
         }
+        .bk-id-cell { line-height: 1.35; }
         .bk-id-uid { font-weight: 700; color: #e53935; }
-        .bk-id-cell:hover .bk-id-uid { color: #c62828; text-decoration: underline; }
-        .bk-id-meta { color: #9ca3af; font-size: 0.72rem; font-weight: 400; }
+        .bk-id-cell:hover .bk-id-uid,
+        .bk-id-cell:focus .bk-id-uid { color: #c62828; text-decoration: underline; }
+        .bk-id-cell:focus { outline: none; }
+        .bk-id-meta { color: #9ca3af; font-size: calc(0.72rem + 1px); font-weight: 400; }
         .bk-guest-wrap {
-            display: inline-flex;
+            display: flex;
             align-items: center;
+            flex-wrap: nowrap;
             gap: 0.35rem;
             min-width: 0;
             max-width: 100%;
+            font-weight: 600;
+            color: #111827;
         }
         .bk-guest-initials {
             flex: 0 0 auto;
@@ -281,6 +820,7 @@ $boot = json_encode([
             font-size: 0.68rem;
             font-weight: 700;
             letter-spacing: 0.02em;
+            line-height: 1;
         }
         .bk-guest-name {
             text-transform: capitalize;
@@ -290,74 +830,150 @@ $boot = json_encode([
             overflow: hidden;
             text-overflow: ellipsis;
             min-width: 0;
+            cursor: help;
         }
         .bk-pax-badge {
+            display: inline-flex;
+            align-items: center;
             flex-shrink: 0;
             background: #ecfdf5;
             color: #047857;
             border-radius: 999px;
-            padding: 0.1rem 0.4rem;
-            font-size: 0.68rem;
-            font-weight: 700;
+            padding: 0.2rem 0.5rem;
+            font-size: calc(0.72rem + 1px);
+            font-weight: 600;
         }
-        .bk-dest-name { font-weight: 700; color: #0f172a; text-transform: uppercase; }
-        .bk-dest-sub { color: #9ca3af; font-size: 0.72rem; }
+        .bk-route {
+            display: block;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: calc(0.8125rem + 1px);
+            font-weight: 600;
+            color: #374151;
+            line-height: 1.25;
+        }
+        .bk-route-nights { color: #e53935; font-weight: 700; }
+        .bk-route-sep, .bk-route-extra { font-weight: 400; color: #6b7280; }
         .bk-date-badge {
             display: inline-block;
             color: #e53935;
             font-weight: 700;
             white-space: nowrap;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            vertical-align: middle;
         }
         .bk-date-badge i { margin-right: 0.2rem; color: #e53935; }
-        .bk-svc-pills { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; justify-content: center; }
-        .bk-svc-pill {
+        .bk-table .col-bk-date, .bk-table .col-bk-svc, .bk-table .col-bk-stage, .bk-table .col-bk-status, .bk-table .col-bk-sup-pay, .bk-table .col-bk-actions { text-align: center; }
+        .bk-svc-pills {
+            display: inline-flex;
+            flex-wrap: nowrap;
+            align-items: center;
+            justify-content: center;
+            gap: 0.3rem;
+            max-width: 100%;
+            min-width: 0;
+            overflow: hidden;
+            white-space: nowrap;
+            vertical-align: middle;
+        }
+        .bk-svc-pills.svc-pills-collapsible { position: relative; cursor: default; }
+        .bk-svc-pills.svc-pills-collapsible.is-open { overflow: visible; z-index: 5; }
+        .bk-page .svc-pills-popup { display: none; }
+        .bk-svc-pill, body.bk-page > .svc-pills-popup .svc-pill {
             display: inline-flex;
             align-items: center;
             gap: 4px;
-            padding: 0.18rem 0.5rem;
+            padding: 0.22rem 0.55rem;
             border-radius: 999px;
-            font-size: 0.72rem;
+            font-size: calc(0.72rem + 1px);
             font-weight: 600;
             white-space: nowrap;
+            line-height: 1.2;
+            border: none;
             background: #ede9fe;
             color: #6d28d9;
         }
-        .bk-svc-pill.is-flight { background: #dbeafe; color: #1d4ed8; }
-        .bk-svc-pill.is-hotel { background: #ffedd5; color: #c2410c; }
-        .bk-svc-pill.is-tour { background: #ede9fe; color: #6d28d9; }
+        .bk-svc-pill i, body.bk-page > .svc-pills-popup .svc-pill i { font-size: calc(0.72rem + 1px); }
+        .bk-svc-pill.is-flight, body.bk-page > .svc-pills-popup .svc-pill.is-flight { background: #dbeafe; color: #1d4ed8; }
+        .bk-svc-pill.is-hotel, body.bk-page > .svc-pills-popup .svc-pill.is-hotel { background: #ffedd5; color: #c2410c; }
+        .bk-svc-pill.is-tour, body.bk-page > .svc-pills-popup .svc-pill.is-tour { background: #ede9fe; color: #6d28d9; }
+        .bk-svc-pill.is-vehicle, body.bk-page > .svc-pills-popup .svc-pill.is-vehicle { background: #ccfbf1; color: #0f766e; }
+        .bk-svc-pill.is-sight, body.bk-page > .svc-pills-popup .svc-pill.is-sight { background: #fce7f3; color: #be185d; }
+        .bk-svc-pill.is-cruise, body.bk-page > .svc-pills-popup .svc-pill.is-cruise { background: #e0e7ff; color: #4338ca; }
+        .bk-svc-pill.is-visa, body.bk-page > .svc-pills-popup .svc-pill.is-visa { background: #fef3c7; color: #b45309; }
+        .bk-svc-pill.is-passport, body.bk-page > .svc-pills-popup .svc-pill.is-passport { background: #f1f5f9; color: #475569; }
+        .bk-svc-pill.is-forex, body.bk-page > .svc-pills-popup .svc-pill.is-forex { background: #ecfccb; color: #3f6212; }
+        .bk-svc-pill.is-train, body.bk-page > .svc-pills-popup .svc-pill.is-train { background: #e0f2fe; color: #0369a1; }
+        .bk-svc-pill.is-insure, body.bk-page > .svc-pills-popup .svc-pill.is-insure { background: #f1f5f9; color: #334155; }
+        body.bk-page > .svc-pills-popup {
+            display: none;
+            position: fixed;
+            z-index: 2050;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.35rem;
+            padding: 0.45rem 0.55rem;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
+            min-width: 9rem;
+            pointer-events: auto;
+        }
+        body.bk-page > .svc-pills-popup.is-open { display: flex !important; }
+        body.bk-page > .svc-pills-popup::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: -8px;
+            height: 8px;
+        }
         .bk-due { color: #e11d48; font-weight: 700; }
         .bk-ok { color: #15803d; font-weight: 800; }
         .bk-pill {
             display: inline-flex;
+            align-items: center;
+            justify-content: center;
             border-radius: 999px;
-            padding: 0.18rem 0.55rem;
-            font-weight: 800;
-            font-size: 0.68rem;
+            padding: 0.28rem 0.65rem;
+            font-weight: 700;
+            font-size: calc(0.68rem + 1px);
             text-transform: uppercase;
             letter-spacing: 0.02em;
+            line-height: 1.25;
+            white-space: nowrap;
         }
         .bk-pill.is-confirmed, .bk-pill.is-paid { background: #dcfce7; color: #15803d; }
         .bk-pill.is-progress, .bk-pill.is-partial { background: #ffedd5; color: #c2410c; }
         .bk-pill.is-completed { background: #dbeafe; color: #1d4ed8; }
         .bk-pill.is-cancelled, .bk-pill.is-pending { background: #f1f5f9; color: #64748b; }
         .bk-pill.is-overdue { background: #ffe4e6; color: #be123c; }
-        .bk-action-btns {
+        .bk-page .bk-action-btns {
             display: inline-flex;
-            gap: 2px;
+            gap: 4px;
             align-items: center;
             justify-content: center;
+            flex-wrap: nowrap;
             white-space: nowrap;
         }
         .bk-action-btns .btn-icon {
             width: 28px;
             height: 28px;
+            min-width: 28px;
+            min-height: 28px;
             padding: 0;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             border-radius: 7px;
             border: 1px solid transparent;
-            font-size: 0.78rem;
+            font-size: calc(0.72rem + 1px);
+            line-height: 1;
             text-decoration: none;
             background: #f5f5f5;
             color: #616161;
@@ -380,9 +996,10 @@ $boot = json_encode([
             border-color: #fed7aa;
             color: #c2410c !important;
         }
-        .bk-action-btns .btn-book .btn-book-img {
-            width: 14px;
-            height: 14px;
+        .bk-action-btns .btn-book .btn-book-img,
+        .bk-action-btns .btn-confirmed .btn-book-img {
+            width: 16px;
+            height: 16px;
             object-fit: contain;
             display: block;
             pointer-events: none;
@@ -459,10 +1076,86 @@ $boot = json_encode([
         .bk-kv span { color: #94a3b8; }
         @media (max-width: 1199.98px) {
             .bk-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-            .bk-grid, .bk-layout { grid-template-columns: 1fr; }
+            .bk-layout { grid-template-columns: 1fr; }
+            .bk-head .bk-actions { flex-wrap: wrap; }
+            .bk-head .bk-search { width: 236px; flex-basis: 236px; min-width: 236px; max-width: 236px; }
         }
         @media (max-width: 767.98px) {
             .bk-stats { grid-template-columns: 1fr 1fr; }
+            .bk-actions { width: 100%; margin-left: 0; justify-content: flex-start; }
+            .bk-head .bk-actions { flex-wrap: wrap; }
+            .bk-head .bk-search { flex: 1 1 100%; width: 100%; min-width: 0; max-width: none; }
+            .bk-tabs-row { align-items: stretch; }
+            .bk-add-booking { margin-left: 0; }
+        }
+        body.bk-page #confirmTourModal #ctDetailRows.bk-svc-chrono {
+            display: flex;
+            flex-direction: column;
+        }
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-head,
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-row {
+            grid-template-columns: minmax(156px, 1.25fr) 112px minmax(128px, 1fr) 104px 100px 92px 118px 104px !important;
+            align-items: center !important;
+            min-width: 1040px !important;
+        }
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-head > div:first-child {
+            text-align: left;
+        }
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-label {
+            min-width: 0;
+            align-items: center;
+        }
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-label > span:last-child {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        body.bk-page #confirmTourModal .bk-svc-date-head,
+        body.bk-page #confirmTourModal .bk-svc-date {
+            min-width: 0;
+            white-space: nowrap;
+        }
+        body.bk-page #confirmTourModal .bk-svc-date {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: flex-start;
+            line-height: 1.15;
+        }
+        body.bk-page #confirmTourModal .bk-svc-date-day {
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #334155;
+        }
+        body.bk-page #confirmTourModal .bk-svc-date-time {
+            margin-top: 1px;
+            font-size: 0.66rem;
+            font-weight: 500;
+            color: #94a3b8;
+        }
+        body.bk-page #confirmTourModal .bk-svc-date.is-empty .bk-svc-date-day {
+            color: #94a3b8;
+            font-weight: 600;
+        }
+        body.bk-page button:focus:not(:focus-visible),
+        body.bk-page .btn:focus:not(:focus-visible),
+        body.bk-page a.bk-btn:focus:not(:focus-visible),
+        body.bk-page button:active,
+        body.bk-page .btn:active,
+        body.bk-page a.bk-btn:active {
+            outline: none !important;
+            box-shadow: none !important;
+        }
+        body.bk-page .bk-tabs button.is-on:focus:not(:focus-visible),
+        body.bk-page .bk-tabs button.is-on:active {
+            box-shadow: 0 4px 10px rgba(225, 29, 72, 0.18) !important;
+        }
+        body.bk-page button:focus-visible,
+        body.bk-page .btn:focus-visible,
+        body.bk-page a.bk-btn:focus-visible {
+            outline: 2px solid #e11d48;
+            outline-offset: 2px;
         }
     </style>
 </head>
@@ -475,9 +1168,31 @@ $boot = json_encode([
             <div class="bk-head">
                 <div>
                     <h1 class="bk-title">Confirmed Bookings Management</h1>
-                    <p class="bk-sub">View and manage all confirmed tours, customer and supplier payments, upcoming tours and booking timeline.</p>
                 </div>
                 <div class="bk-actions">
+                    <label class="bk-search"><i class="fas fa-search"></i><input type="search" id="bkSearch" placeholder="Search booking ID, customer, destination"></label>
+                    <select id="bkPay" class="bk-select" aria-label="Payment status">
+                        <option value="">Payment Status</option>
+                        <option value="paid">Paid</option>
+                        <option value="partial">Partial</option>
+                        <option value="pending">Pending</option>
+                        <option value="overdue">Overdue</option>
+                    </select>
+                    <select id="bkSort" class="bk-select" aria-label="Sort by">
+                        <option value="nearest">Nearest Tour First</option>
+                        <option value="farthest">Farthest Tour First</option>
+                        <option value="travel_asc">Travel Date – Oldest First</option>
+                        <option value="travel_desc">Travel Date – Newest First</option>
+                        <option value="booked_desc">Booking Date – Newest First</option>
+                        <option value="booked_asc">Booking Date – Oldest First</option>
+                        <option value="guest_asc">Guest Name – A to Z</option>
+                        <option value="guest_desc">Guest Name – Z to A</option>
+                        <option value="dest_asc">Destination – A to Z</option>
+                        <option value="dest_desc">Destination – Z to A</option>
+                    </select>
+                    <button type="button" class="bk-btn bk-summary-toggle" id="bkSummaryToggle" aria-controls="bkSummary" aria-expanded="true" title="Hide summary">
+                        <i class="fas fa-chevron-up" aria-hidden="true"></i>
+                    </button>
                     <select id="bkDest" class="bk-select" aria-label="Destination">
                         <option value="">All Tours</option>
                         <?php foreach ($destinations as $name) { ?>
@@ -490,47 +1205,25 @@ $boot = json_encode([
                 </div>
             </div>
 
-            <div class="bk-stats" id="bkStats"></div>
-            <div class="bk-grid">
-                <div class="bk-card">
-                    <h3>Monthly Booking Trend <span class="bk-legend"><i style="background:#fb7185"></i> Bookings <i style="background:#fecdd3"></i> Revenue (Lakh)</span></h3>
-                    <div class="bk-bars" id="bkBars"></div>
-                </div>
-                <div class="bk-card">
-                    <h3>Customer Payment Status</h3>
-                    <div class="bk-donut-wrap" id="bkCustDonut"></div>
-                </div>
-                <div class="bk-card">
-                    <h3>Supplier Payment Status</h3>
-                    <div class="bk-donut-wrap" id="bkSupDonut"></div>
+            <div class="bk-summary" id="bkSummary">
+                <div class="bk-summary-inner">
+                    <div class="bk-stats" id="bkStats"></div>
                 </div>
             </div>
 
             <div class="bk-layout">
                 <div class="bk-card">
+                    <div class="bk-tabs-row">
                     <div class="bk-tabs" id="bkTabs">
-                        <button type="button" data-tab="all" class="is-on">All Bookings</button>
-                        <button type="button" data-tab="upcoming">Upcoming</button>
-                        <button type="button" data-tab="ongoing">Ongoing</button>
-                        <button type="button" data-tab="completed">Completed</button>
-                        <button type="button" data-tab="customer">Customer Payments</button>
-                        <button type="button" data-tab="supplier">Supplier Payments</button>
-                        <button type="button" data-tab="timeline">Timeline</button>
+                        <button type="button" data-tab="all" class="is-on"><i class="fas fa-clipboard-list" aria-hidden="true"></i><span class="bk-tab-label">All Bookings</span><span class="bk-tab-count">0</span></button>
+                        <button type="button" data-tab="upcoming"><i class="fas fa-calendar-alt" aria-hidden="true"></i><span class="bk-tab-label">Upcoming</span><span class="bk-tab-count">0</span></button>
+                        <button type="button" data-tab="ongoing"><i class="fas fa-route" aria-hidden="true"></i><span class="bk-tab-label">Ongoing</span><span class="bk-tab-count">0</span></button>
+                        <button type="button" data-tab="completed"><i class="fas fa-check-circle" aria-hidden="true"></i><span class="bk-tab-label">Completed</span><span class="bk-tab-count">0</span></button>
+                        <button type="button" data-tab="customer"><i class="fas fa-wallet" aria-hidden="true"></i><span class="bk-tab-label">Customer Payments</span><span class="bk-tab-count">0</span></button>
+                        <button type="button" data-tab="supplier"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i><span class="bk-tab-label">Supplier Payments</span><span class="bk-tab-count">0</span></button>
+                        <button type="button" data-tab="timeline"><i class="fas fa-stream" aria-hidden="true"></i><span class="bk-tab-label">Timeline</span><span class="bk-tab-count">0</span></button>
                     </div>
-                    <div class="bk-toolbar">
-                        <label class="bk-search"><i class="fas fa-search"></i><input type="search" id="bkSearch" placeholder="Search booking ID, customer, destination"></label>
-                        <select id="bkCustomer" class="bk-select" aria-label="Customer"><option value="">Customer</option><?php foreach ($customers as $name) { ?><option value="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?></option><?php } ?></select>
-                        <select id="bkSupplier" class="bk-select" aria-label="Supplier"><option value="">Supplier</option><?php foreach ($suppliers as $name) { ?><option value="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?></option><?php } ?></select>
-                        <select id="bkPay" class="bk-select" aria-label="Payment status">
-                            <option value="">Payment Status</option>
-                            <option value="paid">Paid</option>
-                            <option value="partial">Partial</option>
-                            <option value="pending">Pending</option>
-                            <option value="overdue">Overdue</option>
-                        </select>
-                        <select id="bkType" class="bk-select" aria-label="Tour type"><option value="">Tour Type</option><?php foreach ($tourTypes as $name) { ?><option value="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?></option><?php } ?></select>
-                        <button type="button" class="bk-reset" id="bkReset">Reset</button>
-                        <a class="bk-btn bk-btn-red" href="crm/leads.php"><i class="fas fa-plus"></i> Add Booking</a>
+                    <a class="bk-btn bk-btn-red bk-add-booking" href="crm/leads.php"><i class="fas fa-plus"></i> Add Booking</a>
                     </div>
                     <div id="bkBody"></div>
                     <div class="bk-foot">
@@ -593,7 +1286,17 @@ $boot = json_encode([
         highlightId = 0;
     }
     var highlightScrolled = false;
-    var state = { page: 1, size: 10, tab: 'all' };
+    var sortStorageKey = 'mzBookingsSort';
+    var sortModes = {
+        nearest: 1, farthest: 1, travel_asc: 1, travel_desc: 1, booked_desc: 1, booked_asc: 1,
+        guest_asc: 1, guest_desc: 1, dest_asc: 1, dest_desc: 1
+    };
+    function storedSortMode() {
+        var saved = '';
+        try { saved = String(localStorage.getItem(sortStorageKey) || ''); } catch (e) { saved = ''; }
+        return sortModes[saved] ? saved : 'nearest';
+    }
+    var state = { page: 1, size: 10, tab: 'all', sort: storedSortMode() };
     var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
     function esc(s) { return $('<div>').text(s == null ? '' : String(s)).html(); }
@@ -638,23 +1341,87 @@ $boot = json_encode([
         if (b.children > 0) parts.push(b.children + 'C');
         if (b.infants > 0) parts.push(b.infants + 'I');
         if (!parts.length && b.pax > 0) parts.push(b.pax + 'P');
-        return parts.join(' ');
+        return parts.join(' + ');
+    }
+    var bkServiceMap = {
+        visa: { cls: 'is-visa', icon: 'fas fa-stamp', label: 'Visa' },
+        hotels: { cls: 'is-hotel', icon: 'fas fa-hotel', label: 'Hotel' },
+        land_package: { cls: 'is-tour', icon: 'fas fa-suitcase-rolling', label: 'Tour' },
+        forex: { cls: 'is-forex', icon: 'fas fa-exchange-alt', label: 'Forex' },
+        train: { cls: 'is-train', icon: 'fas fa-train', label: 'Train' },
+        flight: { cls: 'is-flight', icon: 'fas fa-plane', label: 'Flight' },
+        travel_insurance: { cls: 'is-insure', icon: 'fas fa-shield-alt', label: 'Insurance' },
+        transfers: { cls: 'is-vehicle', icon: 'fas fa-car', label: 'Vehicle' },
+        tours: { cls: 'is-sight', icon: 'fas fa-binoculars', label: 'Sightseeing' },
+        cruise: { cls: 'is-cruise', icon: 'fas fa-ship', label: 'Cruise' }
+    };
+    function bookingServiceMeta(b) {
+        var seen = {};
+        var list = [];
+        (b.services || []).forEach(function (svc) {
+            var key = String((svc && svc.key) || '');
+            var meta = bkServiceMap[key];
+            if (!meta || seen[key]) return;
+            seen[key] = true;
+            list.push(meta);
+        });
+        if (!list.length) {
+            if ((b.flight_count || 0) > 0) list.push(bkServiceMap.flight);
+            if ((b.hotel_count || 0) > 0) list.push(bkServiceMap.hotels);
+        }
+        if (!list.length) list.push(bkServiceMap.land_package);
+        var order = ['land_package', 'cruise', 'flight', 'hotels', 'transfers', 'tours', 'visa', 'forex', 'train', 'travel_insurance'];
+        list.sort(function (a, bMeta) {
+            var aKey = '';
+            var bKey = '';
+            Object.keys(bkServiceMap).forEach(function (key) {
+                if (bkServiceMap[key] === a) aKey = key;
+                if (bkServiceMap[key] === bMeta) bKey = key;
+            });
+            return order.indexOf(aKey) - order.indexOf(bKey);
+        });
+        return list;
+    }
+    function servicePillHtml(meta) {
+        return '<span class="bk-svc-pill svc-pill ' + meta.cls + '"><i class="' + meta.icon + '"></i> ' + esc(meta.label) + '</span>';
     }
     function servicesHtml(b) {
-        var pills = [];
-        if ((b.flight_count || 0) > 0) {
-            pills.push('<span class="bk-svc-pill is-flight"><i class="fas fa-plane"></i> Flight</span>');
+        var list = bookingServiceMeta(b);
+        if (!list.length) return '<span class="text-muted">—</span>';
+        var extras = list.slice(1);
+        var html = '<div class="bk-svc-pills svc-pills' + (extras.length ? ' svc-pills-collapsible' : '') + '"' +
+            (extras.length ? ' title="' + extras.length + ' more service' + (extras.length === 1 ? '' : 's') + '"' : '') + '>' +
+            servicePillHtml(list[0]);
+        if (extras.length) {
+            html += '<div class="svc-pills-popup">' + extras.map(servicePillHtml).join('') + '</div>';
         }
-        if ((b.hotel_count || 0) > 0) {
-            pills.push('<span class="bk-svc-pill is-hotel"><i class="fas fa-hotel"></i> Hotel</span>');
+        return html + '</div>';
+    }
+    function destRouteHtml(b) {
+        var dest = String(b.destination || '').trim();
+        var nights = parseInt(b.nights, 10) || 0;
+        var extra = String(b.tour_type || '').trim();
+        if (!dest && nights <= 0 && !extra) {
+            return '<span class="text-muted">—</span>';
         }
-        var type = String(b.tour_type || '').trim();
-        if (!pills.length) {
-            pills.push('<span class="bk-svc-pill is-tour"><i class="fas fa-suitcase-rolling"></i> ' + esc(type || 'Tour') + '</span>');
-        } else if (type && !/^(flight|hotel)s?$/i.test(type)) {
-            pills.unshift('<span class="bk-svc-pill is-tour"><i class="fas fa-suitcase-rolling"></i> Tour</span>');
+        var titleParts = [];
+        var html = '<span class="bk-route">';
+        if (dest) {
+            html += '<span class="bk-route-name">' + esc(dest.toUpperCase()) + '</span>';
+            titleParts.push(dest.toUpperCase());
         }
-        return '<div class="bk-svc-pills">' + pills.join('') + '</div>';
+        if (nights > 0) {
+            var nightText = (nights < 10 ? '0' : '') + nights + ' N';
+            html += (dest ? '-' : '') + '<span class="bk-route-nights">' + esc(nightText) + '</span>';
+            titleParts.push(nightText);
+        }
+        if (extra) {
+            html += ((dest || nights > 0) ? '<span class="bk-route-sep"> | </span>' : '') +
+                '<span class="bk-route-extra">' + esc(extra) + '</span>';
+            titleParts.push(extra);
+        }
+        html += '</span>';
+        return '<span title="' + esc(titleParts.join(' | ')) + '">' + html + '</span>';
     }
     function payStatusPill(status) {
         status = String(status || 'pending');
@@ -712,6 +1479,89 @@ $boot = json_encode([
         }
         return list;
     }
+    function isoDay(value) {
+        var day = String(value || '').slice(0, 10);
+        return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : '';
+    }
+    function bookingStamp(b) {
+        return String((b && (b.confirmed_at || b.created_at)) || '');
+    }
+    function tourSortDay(b, tab) {
+        if (tab === 'ongoing' || (tab === 'all' && b.phase === 'ongoing')) {
+            return isoDay(b.end) || isoDay(b.start);
+        }
+        if (tab === 'completed' || (tab === 'all' && b.phase === 'completed')) {
+            return isoDay(b.end) || isoDay(b.start);
+        }
+        return isoDay(b.start);
+    }
+    function phaseSortRank(b) {
+        if (b.phase === 'ongoing') return 1;
+        if (b.phase === 'upcoming' || b.phase === 'confirmed') return 2;
+        if (b.phase === 'completed') return 3;
+        if (b.phase === 'cancelled') return 4;
+        return 5;
+    }
+    function compareText(a, b, dir) {
+        var left = String(a || '').trim().toLowerCase();
+        var right = String(b || '').trim().toLowerCase();
+        if (!left && !right) return 0;
+        if (!left) return 1;
+        if (!right) return -1;
+        if (left < right) return -dir;
+        if (left > right) return dir;
+        return 0;
+    }
+    function compareDay(a, b, dir) {
+        if (!a && !b) return 0;
+        if (!a) return 1;
+        if (!b) return -1;
+        if (a < b) return -dir;
+        if (a > b) return dir;
+        return 0;
+    }
+    function sortBookings(list) {
+        var mode = sortModes[state.sort] ? state.sort : 'nearest';
+        var tab = state.tab;
+        return list.slice().sort(function (a, b) {
+            var cmp = 0;
+            if (mode === 'nearest' || mode === 'farthest') {
+                var farthest = mode === 'farthest';
+                var startA = isoDay(a.start);
+                var startB = isoDay(b.start);
+                if (!startA || !startB) {
+                    cmp = compareDay(startA, startB, 1);
+                } else if (tab === 'all') {
+                    var rankA = phaseSortRank(a);
+                    var rankB = phaseSortRank(b);
+                    if (rankA !== rankB) {
+                        cmp = rankA - rankB;
+                    } else {
+                        var dir = 1;
+                        if (a.phase === 'completed') dir = farthest ? 1 : -1;
+                        else dir = farthest ? -1 : 1;
+                        cmp = compareDay(tourSortDay(a, 'all'), tourSortDay(b, 'all'), dir);
+                    }
+                } else if (tab === 'completed') {
+                    cmp = compareDay(tourSortDay(a, 'completed'), tourSortDay(b, 'completed'), farthest ? 1 : -1);
+                } else if (tab === 'ongoing') {
+                    cmp = compareDay(tourSortDay(a, 'ongoing'), tourSortDay(b, 'ongoing'), farthest ? -1 : 1);
+                } else {
+                    cmp = compareDay(startA, startB, farthest ? -1 : 1);
+                }
+            } else if (mode === 'travel_asc' || mode === 'travel_desc') {
+                cmp = compareDay(isoDay(a.start), isoDay(b.start), mode === 'travel_asc' ? 1 : -1);
+            } else if (mode === 'booked_asc' || mode === 'booked_desc') {
+                cmp = compareText(bookingStamp(a), bookingStamp(b), mode === 'booked_asc' ? 1 : -1);
+            } else if (mode === 'guest_asc' || mode === 'guest_desc') {
+                cmp = compareText(a.guest, b.guest, mode === 'guest_asc' ? 1 : -1);
+            } else if (mode === 'dest_asc' || mode === 'dest_desc') {
+                cmp = compareText(a.destination, b.destination, mode === 'dest_asc' ? 1 : -1);
+            }
+            if (cmp) return cmp;
+            return (parseInt(b.id, 10) || 0) - (parseInt(a.id, 10) || 0);
+        });
+    }
     function delta(list) {
         var now = new Date();
         var thisKey = monthKey(now);
@@ -750,72 +1600,6 @@ $boot = json_encode([
         $('#bkStats').html(cards.map(function (c) {
             return '<div class="bk-stat"><span class="bk-ico" style="background:' + c[0] + '"><i class="fas ' + c[1] + '"></i></span><b>' + esc(c[2]) + '</b><span>' + esc(c[3]) + '</span>' + (c[4] && c[4].indexOf('<small') === 0 ? c[4] : (c[4] ? '<small>' + esc(c[4]) + '</small>' : '')) + '</div>';
         }).join(''));
-    }
-    function donut(parts) {
-        var total = parts.reduce(function (s, p) { return s + p.value; }, 0);
-        var acc = 0;
-        var stops = parts.map(function (p) {
-            var pct = total ? (p.value / total) * 100 : 0;
-            var stop = p.color + ' ' + acc + '% ' + (acc + pct) + '%';
-            acc += pct;
-            return stop;
-        });
-        if (!total) stops = ['#e2e8f0 0 100%'];
-        var head = total ? Math.round((parts[0].value / total) * 100) + '%' : '0%';
-        var key = parts.map(function (p) {
-            return '<div><span><i style="background:' + p.color + '"></i>' + esc(p.label) + '</span><b>' + esc(money(p.value)) + '</b></div>';
-        }).join('');
-        return '<div class="bk-donut" style="background:conic-gradient(' + stops.join(',') + ')"><b>' + head + '</b></div><div class="bk-key">' + key + '</div>';
-    }
-    function sumStatus(list, prefix) {
-        var received = 0, pending = 0, overdue = 0;
-        list.forEach(function (b) {
-            if (b.phase === 'cancelled') return;
-            var paid = b[prefix + '_paid'];
-            var balance = b[prefix + '_balance'];
-            var status = b[prefix + '_pay'];
-            received += paid;
-            if (status === 'overdue') overdue += balance;
-            else pending += balance;
-        });
-        return [
-            { label: prefix === 'customer' ? 'Received' : 'Paid', value: received, color: '#22c55e' },
-            { label: 'Pending', value: pending, color: '#f59e0b' },
-            { label: 'Overdue', value: overdue, color: '#ef4444' }
-        ];
-    }
-    function renderCharts() {
-        var list = filtered();
-        var keys = {};
-        list.forEach(function (b) {
-            var k = (b.start || String(b.created_at || '').slice(0, 10)).slice(0, 7);
-            if (k.length === 7) keys[k] = true;
-        });
-        var labels = Object.keys(keys).sort();
-        if (!labels.length) {
-            var y = new Date().getFullYear();
-            for (var m = 1; m <= 12; m++) labels.push(y + '-' + pad(m));
-        }
-        if (labels.length > 12) labels = labels.slice(labels.length - 12);
-        var maxCount = 1, maxRev = 1, series = labels.map(function (key) {
-            var count = 0, rev = 0;
-            list.forEach(function (b) {
-                var k = (b.start || String(b.created_at || '').slice(0, 10)).slice(0, 7);
-                if (k === key && b.phase !== 'cancelled') { count++; rev += b.total; }
-            });
-            maxCount = Math.max(maxCount, count);
-            maxRev = Math.max(maxRev, rev);
-            return { key: key, count: count, rev: rev };
-        });
-        $('#bkBars').html(series.map(function (s) {
-            var h1 = Math.max(2, Math.round((s.count / maxCount) * 100));
-            var h2 = Math.max(2, Math.round((s.rev / maxRev) * 100));
-            var name = months[parseInt(s.key.slice(5), 10) - 1] || s.key;
-            return '<div class="bk-bar" title="' + esc(s.count + ' bookings') + '"><em>' + (s.count || '') + '</em><span style="height:' + h1 + '%"></span><span class="is-rev" style="height:' + h2 + '%"></span><label>' + name + '</label></div>';
-        }).join(''));
-        var active = list.filter(function (b) { return b.phase !== 'cancelled'; });
-        $('#bkCustDonut').html(donut(sumStatus(active, 'customer')));
-        $('#bkSupDonut').html(donut(sumStatus(active, 'supplier')));
     }
     function payCell(paid, balance) {
         if (balance > 0.009) return esc(money(paid)) + '<div class="bk-due">' + esc(money(balance)) + ' due</div>';
@@ -856,7 +1640,7 @@ $boot = json_encode([
             '<div class="bk-action-btns">' +
             '<button type="button" class="btn-icon btn-view js-lead-q-preview" data-quotation-id="' + b.id + '" data-edit-href="' + esc(editHref) + '" title="Preview Quotation" aria-label="Preview Quotation"><i class="far fa-eye"></i></button>' +
             '<button type="button" class="btn-icon js-q-book btn-book btn-confirmed" data-id="' + b.id + '" data-open-confirm="1" title="Confirm Tour" aria-label="Confirm Tour">' +
-            '<img src="img/booking.png" alt="" class="btn-book-img" width="16" height="16">' +
+            '<img src="img/booking.png?v=2" alt="" class="btn-book-img" width="16" height="16">' +
             '</button>' +
             '<div class="bk-actions-more">' +
             '<button type="button" class="btn-icon btn-more bk-more" aria-haspopup="true" aria-expanded="false" title="More actions" aria-label="More actions"><i class="fas fa-ellipsis-v"></i></button>' +
@@ -888,8 +1672,7 @@ $boot = json_encode([
         };
         $('#bkTabs button').each(function () {
             var tab = $(this).data('tab');
-            var label = $(this).text().replace(/\s+\(\d+\)$/, '');
-            $(this).text(label + ' (' + (counts[tab] || 0) + ')');
+            $(this).find('.bk-tab-count').text(counts[tab] || 0);
         });
         var ids = {};
         list.forEach(function (b) { ids[b.id] = true; });
@@ -901,7 +1684,8 @@ $boot = json_encode([
             renderTimeline(tabbed(list));
             return;
         }
-        var view = tabbed(list);
+        closeBkSvcPopup();
+        var view = sortBookings(tabbed(list));
         var pages = Math.max(1, Math.ceil(view.length / state.size));
         if (state.page > pages) state.page = pages;
         var start = (state.page - 1) * state.size;
@@ -925,9 +1709,7 @@ $boot = json_encode([
             var travel = fmtTravelShort(b.start);
             var initials = guestInitials(b.guest);
             var pax = paxBadge(b);
-            var destSub = [];
-            if (b.nights > 0) destSub.push(b.nights + ' N');
-            if (b.tour_type) destSub.push(b.tour_type);
+            var guestTitle = [b.phone ? ('Phone: ' + b.phone) : '', b.email ? ('Email: ' + b.email) : ''].filter(Boolean).join('\n') || (b.guest || '');
             var supPayHtml = b.booking_status_html || '<span class="ld-book-status-empty">—</span>';
             html += '<tr class="' + (highlightId && b.id === highlightId ? 'is-highlight' : '') + '" data-booking="' + b.id + '">' +
                 '<td class="col-bk-id">' +
@@ -937,12 +1719,10 @@ $boot = json_encode([
                 '</button></td>' +
                 '<td class="col-bk-guest"><div class="bk-guest-wrap">' +
                 (initials ? '<span class="bk-guest-initials" aria-hidden="true">' + esc(initials) + '</span>' : '') +
-                '<span class="bk-guest-name" title="' + esc(b.guest || '') + '">' + esc(b.guest || '—') + '</span>' +
+                '<span class="bk-guest-name" title="' + esc(guestTitle) + '">' + esc(b.guest || '—') + '</span>' +
                 (pax ? '<span class="bk-pax-badge">' + esc(pax) + '</span>' : '') +
                 '</div></td>' +
-                '<td class="col-bk-dest"><span class="bk-dest-name">' + esc(b.destination || '—') + '</span>' +
-                (destSub.length ? '<div class="bk-dest-sub">' + esc(destSub.join(' · ')) + '</div>' : '') +
-                '</td>' +
+                '<td class="col-bk-dest">' + destRouteHtml(b) + '</td>' +
                 '<td class="col-bk-date">' +
                 (travel
                     ? '<span class="bk-date-badge"><i class="far fa-calendar"></i> ' + esc(travel) + '</span>'
@@ -956,6 +1736,7 @@ $boot = json_encode([
         });
         html += '</tbody></table></div>';
         $('#bkBody').html(html);
+        decorateSupplierStatusIcons();
         renderPager(view.length, start, slice.length);
     }
     function inSet(list, id) {
@@ -963,6 +1744,7 @@ $boot = json_encode([
         return false;
     }
     function renderLedger(kind, ids) {
+        closeBkSvcPopup();
         var source = kind === 'supplier' ? (boot.supplier_payments || []) : (boot.customer_payments || []);
         var view = source.filter(function (p) { return ids[p.quotation_id]; });
         var pages = Math.max(1, Math.ceil(view.length / state.size));
@@ -986,6 +1768,7 @@ $boot = json_encode([
         renderPager(view.length, start, slice.length);
     }
     function renderTimeline(view) {
+        closeBkSvcPopup();
         var sorted = view.slice().sort(function (a, b) { return String(a.start || '9999').localeCompare(String(b.start || '9999')); });
         var pages = Math.max(1, Math.ceil(sorted.length / state.size));
         if (state.page > pages) state.page = pages;
@@ -1013,7 +1796,7 @@ $boot = json_encode([
         $('#bkTabs button[data-tab="all"]').addClass('is-on');
         // Prefer All Bookings with no restrictive filters so the new row is visible
         var idx = 0;
-        var list = filtered();
+        var list = sortBookings(filtered());
         for (var i = 0; i < list.length; i++) {
             if (list[i].id === highlightId) { idx = i; break; }
         }
@@ -1022,7 +1805,7 @@ $boot = json_encode([
         if (!list.some(function (b) { return b.id === highlightId; })) {
             $('#bkSearch, #bkFrom, #bkTo').val('');
             $('#bkDest, #bkCustomer, #bkSupplier, #bkPay, #bkType').val('');
-            list = filtered();
+            list = sortBookings(filtered());
             for (i = 0; i < list.length; i++) {
                 if (list[i].id === highlightId) { idx = i; break; }
             }
@@ -1104,7 +1887,7 @@ $boot = json_encode([
         });
         return refreshInFlight;
     }
-    function render() { renderStats(); renderCharts(); renderTable(); scrollHighlight(); }
+    function render() { renderStats(); renderTable(); scrollHighlight(); }
     window.CrmBookings = {
         refresh: refreshBookingsData,
         highlight: function (id) {
@@ -1237,6 +2020,207 @@ $boot = json_encode([
             $sel.prop('disabled', false);
         });
     });
+    var $activeBkSvcPopup = null;
+    var $activeBkSvcWrap = null;
+    var bkSvcPopupHideTimer = null;
+    var bkSupTipLabels = {
+        visa: 'Visa',
+        hotels: 'Hotels',
+        land_package: 'Land Package',
+        forex: 'Forex',
+        train: 'Train',
+        flight: 'Flight',
+        travel_insurance: 'Travel Insurance',
+        transfers: 'Transfers',
+        tours: 'Tours',
+        cruise: 'Cruise'
+    };
+    function decorateSupplierStatusIcons() {
+        $('#bkBody .js-booking-status-open').each(function () {
+            var title = this.getAttribute('title');
+            if (title) {
+                this.setAttribute('data-bk-sup-tip', title);
+                this.removeAttribute('title');
+            }
+        });
+    }
+    function supplierPaySummary(b, key) {
+        var total = 0;
+        var paid = 0;
+        var outstanding = 0;
+        var suppliers = [];
+        var found = false;
+        (b && b.services ? b.services : []).forEach(function (svc) {
+            if (String((svc && svc.key) || '') !== key) return;
+            found = true;
+            var lineTotal = parseFloat(svc.total) || 0;
+            var linePaid = parseFloat(svc.paid) || 0;
+            var lineBalance = parseFloat(svc.balance);
+            total += lineTotal;
+            paid += linePaid;
+            outstanding += isFinite(lineBalance) ? lineBalance : Math.max(0, lineTotal - linePaid);
+            var name = String((svc && svc.supplier) || '').trim();
+            if (name && suppliers.indexOf(name) === -1) suppliers.push(name);
+        });
+        if (!found) outstanding = 0;
+        return {
+            service: bkSupTipLabels[key] || key || 'Service',
+            supplier: suppliers.length ? suppliers.join(', ') : '—',
+            total: total,
+            paid: paid,
+            outstanding: Math.max(0, outstanding)
+        };
+    }
+    function supplierPayStatus(icon) {
+        if (icon.classList.contains('is-paid')) return { key: 'paid', label: 'Paid' };
+        if (icon.classList.contains('is-partial')) return { key: 'partial', label: 'Partially Paid' };
+        return { key: 'unpaid', label: 'Unpaid' };
+    }
+    function hideSupplierPayTip() {
+        $('body.bk-page > .bk-sup-tip').removeClass('is-open').hide();
+    }
+    function showSupplierPayTip(icon) {
+        if (!icon) return;
+        var $icon = $(icon);
+        var id = parseInt($icon.closest('tr').attr('data-booking') || '0', 10) || 0;
+        var booking = byId(id);
+        var key = String($icon.attr('data-key') || '').trim();
+        var status = supplierPayStatus(icon);
+        var info = booking ? supplierPaySummary(booking, key) : null;
+        var $tip = $('body.bk-page > .bk-sup-tip');
+        if (!$tip.length) {
+            $tip = $('<div class="bk-sup-tip" role="tooltip"></div>').appendTo(document.body);
+        }
+        if (info) {
+            $tip.html(
+                '<div class="bk-sup-tip-name"><span>' + esc(info.service) + '</span><span class="bk-sup-tip-status is-' + status.key + '">' + esc(status.label) + '</span></div>' +
+                '<div class="bk-sup-tip-row"><span>Supplier</span><b>' + esc(info.supplier) + '</b></div>' +
+                '<div class="bk-sup-tip-row"><span>Total</span><b>' + esc(money(info.total)) + '</b></div>' +
+                '<div class="bk-sup-tip-row"><span>Paid</span><b>' + esc(money(info.paid)) + '</b></div>' +
+                '<div class="bk-sup-tip-row"><span>Outstanding</span><b>' + esc(money(info.outstanding)) + '</b></div>' +
+                '<div class="bk-sup-tip-row"><span>Status</span><b>' + esc(status.label) + '</b></div>'
+            );
+        } else {
+            $tip.text(icon.getAttribute('data-bk-sup-tip') || status.label);
+        }
+        $tip.addClass('is-open').css({ display: 'block', visibility: 'hidden', left: '0px', top: '0px' });
+        var rect = icon.getBoundingClientRect();
+        var tipWidth = $tip.outerWidth() || 196;
+        var tipHeight = $tip.outerHeight() || 120;
+        var left = rect.left + (rect.width / 2) - (tipWidth / 2);
+        left = Math.max(8, Math.min(left, window.innerWidth - tipWidth - 8));
+        var top = rect.bottom + 8;
+        if (top + tipHeight > window.innerHeight - 8) {
+            top = Math.max(8, rect.top - tipHeight - 8);
+        }
+        $tip.css({ left: left + 'px', top: top + 'px', visibility: 'visible' });
+    }
+    $(document).on('mouseenter focus', '.bk-page .js-booking-status .js-booking-status-open', function () {
+        decorateSupplierStatusIcons();
+        showSupplierPayTip(this);
+    });
+    $(document).on('mouseleave blur', '.bk-page .js-booking-status .js-booking-status-open', function () {
+        hideSupplierPayTip();
+    });
+    $(document).on('click', '.bk-page .js-booking-status .js-booking-status-open', function () {
+        hideSupplierPayTip();
+    });
+    $(window).on('scroll resize', hideSupplierPayTip);
+    $(document).on('scroll', '.bk-page .bk-table-wrap', hideSupplierPayTip);
+    if (window.MutationObserver) {
+        var bkSupStatusObserver = new MutationObserver(function () {
+            decorateSupplierStatusIcons();
+        });
+        var bkBodyEl = document.getElementById('bkBody');
+        if (bkBodyEl) bkSupStatusObserver.observe(bkBodyEl, { childList: true, subtree: true });
+    }
+    function closeBkSvcPopup() {
+        if (bkSvcPopupHideTimer) {
+            window.clearTimeout(bkSvcPopupHideTimer);
+            bkSvcPopupHideTimer = null;
+        }
+        if ($activeBkSvcPopup && $activeBkSvcPopup.length) {
+            $activeBkSvcPopup.removeClass('is-open').hide().css({ visibility: '', left: '', top: '', zIndex: '' });
+            if ($activeBkSvcWrap && $activeBkSvcWrap.length) {
+                $activeBkSvcWrap.append($activeBkSvcPopup);
+            }
+        }
+        $('.bk-page .bk-table tbody tr.is-svc-popup-open').removeClass('is-svc-popup-open');
+        $('.bk-page .svc-pills-collapsible.is-open').removeClass('is-open');
+        $activeBkSvcPopup = null;
+        $activeBkSvcWrap = null;
+    }
+    function positionBkSvcPopup($wrap) {
+        if (!$wrap || !$wrap.length) return;
+        var $popup = $wrap.children('.svc-pills-popup');
+        if (!$popup.length && $activeBkSvcWrap && $activeBkSvcWrap[0] === $wrap[0] && $activeBkSvcPopup) {
+            $popup = $activeBkSvcPopup;
+        }
+        if (!$popup.length) return;
+        if ($activeBkSvcWrap && $activeBkSvcWrap[0] !== $wrap[0]) {
+            closeBkSvcPopup();
+            $popup = $wrap.children('.svc-pills-popup');
+            if (!$popup.length) return;
+        }
+        $wrap.closest('tr').addClass('is-svc-popup-open');
+        $wrap.addClass('is-open');
+        if ($popup.parent()[0] !== document.body) {
+            $popup.appendTo(document.body);
+        }
+        $popup.addClass('is-open').css({
+            display: 'flex',
+            visibility: 'hidden',
+            position: 'fixed',
+            zIndex: 2050
+        });
+        var trigger = $wrap.find('.svc-pill').first()[0] || $wrap[0];
+        var rect = trigger.getBoundingClientRect();
+        var gap = 6;
+        var popupWidth = $popup.outerWidth() || 144;
+        var popupHeight = $popup.outerHeight() || 40;
+        var left = Math.min(rect.left, window.innerWidth - popupWidth - 8);
+        left = Math.max(8, left);
+        var top = rect.bottom + gap;
+        if (top + popupHeight > window.innerHeight - 8) {
+            top = Math.max(8, rect.top - popupHeight - gap);
+        }
+        $popup.css({
+            left: left + 'px',
+            top: top + 'px',
+            visibility: 'visible'
+        });
+        $activeBkSvcPopup = $popup;
+        $activeBkSvcWrap = $wrap;
+    }
+    $(document).on('mouseenter', '.bk-page .svc-pills-collapsible', function () {
+        if (bkSvcPopupHideTimer) {
+            window.clearTimeout(bkSvcPopupHideTimer);
+            bkSvcPopupHideTimer = null;
+        }
+        positionBkSvcPopup($(this));
+    });
+    $(document).on('mouseleave', '.bk-page .svc-pills-collapsible', function () {
+        bkSvcPopupHideTimer = window.setTimeout(closeBkSvcPopup, 140);
+    });
+    $(document).on('mouseenter', 'body.bk-page > .svc-pills-popup', function () {
+        if (bkSvcPopupHideTimer) {
+            window.clearTimeout(bkSvcPopupHideTimer);
+            bkSvcPopupHideTimer = null;
+        }
+    });
+    $(document).on('mouseleave', 'body.bk-page > .svc-pills-popup', function () {
+        bkSvcPopupHideTimer = window.setTimeout(closeBkSvcPopup, 140);
+    });
+    $(window).on('scroll resize', function () {
+        if ($activeBkSvcWrap && $activeBkSvcWrap.length && $activeBkSvcPopup && $activeBkSvcPopup.length) {
+            positionBkSvcPopup($activeBkSvcWrap);
+        }
+    });
+    $(document).on('scroll', '.bk-page .bk-table-wrap', function () {
+        if ($activeBkSvcWrap && $activeBkSvcWrap.length && $activeBkSvcPopup && $activeBkSvcPopup.length) {
+            positionBkSvcPopup($activeBkSvcWrap);
+        }
+    });
     function closeBkActionsMenus() {
         $('.bk-actions-menu').removeClass('is-open').css({ top: '', left: '' });
         $('.bk-more').attr('aria-expanded', 'false');
@@ -1285,6 +2269,15 @@ $boot = json_encode([
             window.location.reload();
         }, 'json').fail(function () { alert('Could not save payment.'); });
     });
+    $('#bkSort').val(state.sort);
+    $('#bkSort').on('change', function () {
+        var next = String(this.value || '');
+        state.sort = sortModes[next] ? next : 'nearest';
+        this.value = state.sort;
+        try { localStorage.setItem(sortStorageKey, state.sort); } catch (e) {}
+        state.page = 1;
+        renderTable();
+    });
     $('#bkSearch, #bkFrom, #bkTo, #bkDest, #bkCustomer, #bkSupplier, #bkPay, #bkType').on('input change', function () { state.page = 1; render(); });
     $('#bkReset').on('click', function () {
         $('#bkSearch, #bkFrom, #bkTo').val('');
@@ -1305,10 +2298,33 @@ $boot = json_encode([
     $(document).on('keydown', function (e) {
         if (e.key === 'Escape') {
             closeBkActionsMenus();
+            closeBkSvcPopup();
         }
     });
+    var summaryStorageKey = 'mzBookingsSummaryCollapsed';
+    function summaryCollapsed() {
+        return $('#bkSummary').hasClass('is-collapsed');
+    }
+    function setSummaryCollapsed(collapsed, persist) {
+        collapsed = !!collapsed;
+        $('#bkSummary').toggleClass('is-collapsed', collapsed);
+        $('#bkSummaryToggle')
+            .toggleClass('is-collapsed', collapsed)
+            .attr('aria-expanded', collapsed ? 'false' : 'true')
+            .attr('title', collapsed ? 'Show summary' : 'Hide summary');
+        document.documentElement.classList.toggle('bk-summary-collapsed', collapsed);
+        if (persist) {
+            try { localStorage.setItem(summaryStorageKey, collapsed ? '1' : '0'); } catch (e) {}
+        }
+    }
+    var storedCollapsed = false;
+    try { storedCollapsed = localStorage.getItem(summaryStorageKey) === '1'; } catch (e) {}
+    setSummaryCollapsed(storedCollapsed, false);
+    $('#bkSummaryToggle').on('click', function () {
+        setSummaryCollapsed(!summaryCollapsed(), true);
+    });
     $('#bkExport').on('click', function () {
-        var list = state.tab === 'all' || state.tab === 'upcoming' || state.tab === 'ongoing' || state.tab === 'completed' || state.tab === 'timeline' ? tabbed(filtered()) : filtered();
+        var list = state.tab === 'all' || state.tab === 'upcoming' || state.tab === 'ongoing' || state.tab === 'completed' ? sortBookings(tabbed(filtered())) : (state.tab === 'timeline' ? tabbed(filtered()) : filtered());
         var head = ['Booking ID', 'Lead', 'Customer', 'Phone', 'Destination', 'Travel start', 'Travel end', 'Pax', 'Tour type', 'Total', 'Customer paid', 'Customer balance', 'Supplier paid', 'Supplier balance', 'Status'];
         var body = list.map(function (b) {
             return [b.code, b.lead_uid, b.guest, b.phone, b.destination, b.start, b.end, b.pax, b.tour_type, b.total, b.customer_paid, b.customer_balance, b.supplier_paid, b.supplier_balance, b.status];
@@ -1327,7 +2343,8 @@ $boot = json_encode([
     render();
 })(jQuery);
 </script>
-<script src="crm/assets/quotation_confirm_tour.js?v=72"></script>
+<script src="assets/mz_orbit_loader.js?v=4"></script>
+<script src="crm/assets/quotation_confirm_tour.js?v=78"></script>
 <script src="crm/assets/quotation_preview_modal.js?v=6"></script>
 <script>
 (function () {
@@ -1389,6 +2406,199 @@ $boot = json_encode([
             $(document).off('click.ctQuickBook', '.js-q-book');
         });
     }
+})();
+</script>
+<script>
+(function () {
+    var scheduleCache = {};
+    var schedulePending = {};
+    var sortTimer = null;
+    var applying = false;
+
+    function months() {
+        return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    }
+    function formatDate(date) {
+        if (!date) return '';
+        var parts = String(date).split('-');
+        if (parts.length !== 3) return '';
+        var day = parseInt(parts[2], 10);
+        var month = months()[parseInt(parts[1], 10) - 1] || '';
+        if (!day || !month || !parts[0]) return '';
+        return (day < 10 ? '0' : '') + day + ' ' + month + ' ' + parts[0];
+    }
+    function formatTime(time) {
+        if (!time) return '';
+        var bits = String(time).split(':');
+        var hour = parseInt(bits[0], 10);
+        var minute = bits[1] || '00';
+        if (isNaN(hour)) return '';
+        var ampm = hour >= 12 ? 'PM' : 'AM';
+        var h12 = hour % 12;
+        if (!h12) h12 = 12;
+        return (h12 < 10 ? '0' : '') + h12 + ':' + minute + ' ' + ampm;
+    }
+    function ensureDateHeader() {
+        var head = document.querySelector('#confirmTourModal .ct-detail-head');
+        if (!head || head.querySelector('.bk-svc-date-head')) return;
+        var cell = document.createElement('div');
+        cell.className = 'bk-svc-date-head';
+        cell.textContent = 'Date';
+        if (head.children[0] && head.children[0].nextSibling) {
+            head.insertBefore(cell, head.children[0].nextSibling);
+        } else {
+            head.appendChild(cell);
+        }
+    }
+    function restoreServiceName(row) {
+        var label = row.querySelector('.ct-detail-label');
+        if (!label) return;
+        var wrap = label.querySelector('.bk-svc-namewrap');
+        if (!wrap) return;
+        while (wrap.firstChild) {
+            if (wrap.firstChild.classList && wrap.firstChild.classList.contains('bk-svc-when')) {
+                wrap.removeChild(wrap.firstChild);
+            } else {
+                label.appendChild(wrap.firstChild);
+            }
+        }
+        wrap.remove();
+    }
+    function sortValue(item, index) {
+        if (!item || !item.date) {
+            return '9-' + String(index).padStart(4, '0');
+        }
+        var time = item.time || '99:99';
+        var seq = String(item.seq || 60).padStart(2, '0');
+        return '1-' + item.date + '-' + time + '-' + seq + '-' + String(index).padStart(4, '0');
+    }
+    function takeMatch(items, used, row) {
+        var source = String(row.getAttribute('data-source') || '');
+        var key = String(row.getAttribute('data-key') || '');
+        var label = String(row.getAttribute('data-label') || '').trim().toLowerCase();
+        var i;
+        if (source) {
+            for (i = 0; i < items.length; i++) {
+                if (!used[i] && items[i].source_id && items[i].source_id === source) {
+                    used[i] = true;
+                    return items[i];
+                }
+            }
+        }
+        for (i = 0; i < items.length; i++) {
+            if (!used[i] && items[i].key === key && String(items[i].label || '').trim().toLowerCase() === label) {
+                used[i] = true;
+                return items[i];
+            }
+        }
+        for (i = 0; i < items.length; i++) {
+            if (!used[i] && items[i].key === key) {
+                used[i] = true;
+                return items[i];
+            }
+        }
+        return null;
+    }
+    function paintRow(row, item) {
+        restoreServiceName(row);
+        var label = row.querySelector('.ct-detail-label');
+        if (!label) return;
+        var cell = row.querySelector('.bk-svc-date');
+        if (!cell) {
+            cell = document.createElement('div');
+            cell.className = 'bk-svc-date';
+            if (label.nextSibling) row.insertBefore(cell, label.nextSibling);
+            else row.appendChild(cell);
+        }
+        var dateText = item ? formatDate(item.date) : '';
+        var timeText = item && dateText ? formatTime(item.time) : '';
+        cell.classList.toggle('is-empty', !dateText);
+        cell.innerHTML = '<span class="bk-svc-date-day"></span>' + (timeText ? '<span class="bk-svc-date-time"></span>' : '');
+        cell.querySelector('.bk-svc-date-day').textContent = dateText || '—';
+        if (timeText) cell.querySelector('.bk-svc-date-time').textContent = timeText;
+    }
+    function ensureDateCells() {
+        var box = document.getElementById('ctDetailRows');
+        if (!box) return;
+        ensureDateHeader();
+        box.classList.add('bk-svc-chrono');
+        Array.prototype.forEach.call(box.querySelectorAll('.ct-detail-row'), function (row) {
+            if (!row.querySelector('.bk-svc-date')) paintRow(row, null);
+            else restoreServiceName(row);
+        });
+    }
+    function applySchedule(items) {
+        var box = document.getElementById('ctDetailRows');
+        if (!box || applying) return;
+        applying = true;
+        ensureDateHeader();
+        box.classList.add('bk-svc-chrono');
+        var rows = Array.prototype.slice.call(box.querySelectorAll('.ct-detail-row'));
+        var used = {};
+        var ranked = rows.map(function (row, index) {
+            var item = takeMatch(items || [], used, row);
+            paintRow(row, item);
+            return { row: row, key: sortValue(item, index) };
+        });
+        ranked.sort(function (a, b) { return a.key < b.key ? -1 : (a.key > b.key ? 1 : 0); });
+        ranked.forEach(function (entry, index) {
+            entry.row.style.order = String(index + 1);
+        });
+        applying = false;
+    }
+    function quotationId() {
+        var input = document.getElementById('ctQuotationId');
+        return input ? (parseInt(input.value || '0', 10) || 0) : 0;
+    }
+    function loadAndSort() {
+        var id = quotationId();
+        var box = document.getElementById('ctDetailRows');
+        if (!id || !box || !box.querySelector('.ct-detail-row')) return;
+        ensureDateCells();
+        if (scheduleCache[id]) {
+            applySchedule(scheduleCache[id]);
+            return;
+        }
+        if (schedulePending[id]) return;
+        schedulePending[id] = true;
+        fetch('crm/bookings.php?bk_service_schedule=' + encodeURIComponent(String(id)), { credentials: 'same-origin' })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                scheduleCache[id] = (data && data.items) ? data.items : [];
+                schedulePending[id] = false;
+                if (quotationId() === id) applySchedule(scheduleCache[id]);
+            })
+            .catch(function () {
+                schedulePending[id] = false;
+                if (quotationId() === id) applySchedule([]);
+            });
+    }
+    function queueSort() {
+        if (sortTimer) window.clearTimeout(sortTimer);
+        sortTimer = window.setTimeout(loadAndSort, 30);
+    }
+    function watchRows() {
+        var box = document.getElementById('ctDetailRows');
+        if (!box || box.getAttribute('data-bk-chrono') === '1') return;
+        box.setAttribute('data-bk-chrono', '1');
+        ensureDateCells();
+        if (window.MutationObserver) {
+            new MutationObserver(queueSort).observe(box, { childList: true });
+        }
+        queueSort();
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', watchRows);
+    } else {
+        watchRows();
+    }
+    document.addEventListener('click', function (e) {
+        var target = e.target;
+        if (target && target.closest && target.closest('.js-q-book, .js-booking-status-open')) {
+            window.setTimeout(watchRows, 0);
+            queueSort();
+        }
+    }, true);
 })();
 </script>
 </body>

@@ -363,45 +363,37 @@ function lcRelativeActivity(?string $createdAt): string
             box-shadow: 0 18px 40px rgba(15, 23, 42, .22);
         }
         #ctTravellerModal.lc-family-guest-modal .modal-header {
-            display: flex; align-items: center; gap: .65rem;
+            display: flex; align-items: center; gap: .55rem;
             background: linear-gradient(90deg, #c8102e 0%, #e11d2e 55%, #ef3346 100%);
-            border: 0; padding: .9rem 1.05rem;
+            border: 0; padding: .75rem 1.05rem;
         }
         #ctTravellerModal.lc-family-guest-modal .lc-fm-head-icon {
             width: 28px; height: 28px; border-radius: 8px; color: #fff;
             display: inline-flex; align-items: center; justify-content: center; font-size: 1rem;
         }
         #ctTravellerModal.lc-family-guest-modal .modal-title {
-            color: #fff; font-size: 1.15rem; font-weight: 700; margin: 0;
+            color: #fff; font-size: 1.15rem; font-weight: 700; margin: 0; min-width: 0;
         }
         #ctTravellerModal.lc-family-guest-modal .modal-header .close {
-            color: #fff; opacity: 1; text-shadow: none; font-size: 1.5rem; margin: 0 0 0 auto; padding: 0;
+            color: #fff; opacity: 1; text-shadow: none; font-size: 1.5rem; margin: 0; padding: 0; line-height: 1;
         }
         #ctTravellerModal.lc-family-guest-modal .modal-body {
             max-height: calc(100vh - 180px); overflow-y: auto; padding: 1rem 1.1rem .4rem; background: #fff;
         }
-        #ctTravellerModal.lc-family-guest-modal .ct-scan-box {
-            border: 1px solid #e5e7eb; background: #f6f7fb; border-radius: 12px;
-            padding: .7rem .8rem; margin-bottom: .95rem;
-        }
-        #ctTravellerModal.lc-family-guest-modal .ct-scan-head {
-            display: flex; align-items: center; justify-content: space-between; gap: .7rem; margin: 0;
-        }
-        #ctTravellerModal.lc-family-guest-modal .ct-scan-title { color: #312e81; font-size: .9rem; }
-        #ctTravellerModal.lc-family-guest-modal .ct-scan-title i { color: #7c3aed; }
-        #ctTravellerModal.lc-family-guest-modal .ct-scan-sub { color: #6b7280; font-size: .74rem; }
+        #ctTravellerModal.lc-family-guest-modal #ctScanBox,
+        #ctTravellerModal.lc-family-guest-modal #ctScanStatus { display: none !important; }
         #ctTravellerModal.lc-family-guest-modal .lc-fm-scan-actions {
-            display: flex; align-items: center; gap: .45rem; flex: 0 0 auto;
+            display: flex; align-items: center; gap: .4rem; flex: 0 0 auto; margin-left: auto;
         }
         #ctTravellerModal.lc-family-guest-modal .ct-scan-hint {
-            width: 132px; flex: 0 0 132px; height: 34px; border-radius: 8px; background: #fff;
-            padding-top: 0; padding-bottom: 0;
+            width: 118px; flex: 0 0 118px; height: 32px; border: 0; border-radius: 8px;
+            background: #fff; color: #111827; font-size: .75rem; padding: 0 .45rem;
         }
         #ctTravellerModal.lc-family-guest-modal .ct-scan-drop { display: none; }
         #ctTravellerModal.lc-family-guest-modal .lc-fm-upload {
-            height: 34px; border: 0; border-radius: 8px; padding: 0 .8rem;
-            background: #6d28d9; color: #fff; font-size: .8rem; font-weight: 700;
-            display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap;
+            height: 32px; border: 0; border-radius: 8px; padding: 0 .7rem;
+            background: #6d28d9; color: #fff; font-size: .76rem; font-weight: 700;
+            display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap;
         }
         #ctTravellerModal.lc-family-guest-modal .lc-fm-upload:hover { background: #5b21b6; color: #fff; }
         #ctTravellerModal.lc-family-guest-modal .lc-fm-section { margin-bottom: .95rem; }
@@ -450,6 +442,13 @@ function lcRelativeActivity(?string $createdAt): string
         #ctTravellerModal.lc-family-guest-modal .lc-fm-date-btn {
             position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
             border: 0; background: transparent; color: #6b7280; padding: 0; line-height: 1;
+        }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-verify label {
+            display: flex; align-items: flex-start; gap: .5rem;
+            margin: 0; white-space: normal;
+        }
+        #ctTravellerModal.lc-family-guest-modal .ct-scan-verify input {
+            margin: .15rem 0 0; flex: 0 0 auto;
         }
         #ctTravellerModal.lc-family-guest-modal .modal-footer {
             border-top: 1px solid #f1f5f9; padding: .8rem 1.1rem 1rem; background: #fff;
@@ -1134,6 +1133,106 @@ function lcRelativeActivity(?string $createdAt): string
             .lead-contacts-page .lc-summary-item { border-right:0; border-bottom:1px solid var(--lc-border); }
             .lead-contacts-page .lc-filter { flex:1 1 calc(50% - .5rem); }
         }
+        @media (max-width:575.98px) {
+            #ctTravellerModal.lc-family-guest-modal .modal-header { flex-wrap: wrap; }
+            #ctTravellerModal.lc-family-guest-modal .modal-title { flex: 1 1 auto; }
+            #ctTravellerModal.lc-family-guest-modal .lc-fm-scan-actions { margin-left: 0; order: 3; width: 100%; }
+            #ctTravellerModal.lc-family-guest-modal .ct-scan-hint { flex: 1 1 auto; width: auto; }
+            #ctTravellerModal.lc-family-guest-modal .modal-header .close { margin-left: auto; }
+        }
+
+        .lead-contacts-page button:focus:not(:focus-visible),
+        .lead-contacts-page .btn:focus:not(:focus-visible),
+        .lead-contacts-page a.btn:focus:not(:focus-visible),
+        .lead-contacts-page button:active,
+        .lead-contacts-page .btn:active,
+        .lead-contacts-page a.btn:active,
+        #ctTravellerModal button:focus:not(:focus-visible),
+        #ctTravellerModal .btn:focus:not(:focus-visible),
+        #ctTravellerModal button:active,
+        #ctTravellerModal .btn:active,
+        #lcFamilyModal button:focus:not(:focus-visible),
+        #lcFamilyModal .btn:focus:not(:focus-visible),
+        #lcFamilyModal button:active,
+        #lcFamilyModal .btn:active,
+        #lcProfileModal button:focus:not(:focus-visible),
+        #lcProfileModal .btn:focus:not(:focus-visible),
+        #lcProfileModal button:active,
+        #lcProfileModal .btn:active,
+        #lcAttachModal button:focus:not(:focus-visible),
+        #lcAttachModal .btn:focus:not(:focus-visible),
+        #lcAttachModal button:active,
+        #lcAttachModal .btn:active,
+        #lcAttachViewerModal button:focus:not(:focus-visible),
+        #lcAttachViewerModal .btn:focus:not(:focus-visible),
+        #lcAttachViewerModal button:active,
+        #lcAttachViewerModal .btn:active,
+        #confirmTourModal button:focus:not(:focus-visible),
+        #confirmTourModal .btn:focus:not(:focus-visible),
+        #confirmTourModal button:active,
+        #confirmTourModal .btn:active,
+        #ctPaxDocsModal button:focus:not(:focus-visible),
+        #ctPaxDocsModal .btn:focus:not(:focus-visible),
+        #ctPaxDocsModal button:active,
+        #ctPaxDocsModal .btn:active {
+            outline: none !important;
+        }
+        .lead-contacts-page button:focus:not(:focus-visible):not(:hover),
+        .lead-contacts-page .btn:focus:not(:focus-visible):not(:hover),
+        .lead-contacts-page a.btn:focus:not(:focus-visible):not(:hover),
+        .lead-contacts-page button:active:not(:hover),
+        .lead-contacts-page .btn:active:not(:hover),
+        .lead-contacts-page a.btn:active:not(:hover),
+        #ctTravellerModal button:focus:not(:focus-visible):not(:hover),
+        #ctTravellerModal .btn:focus:not(:focus-visible):not(:hover),
+        #ctTravellerModal button:active:not(:hover),
+        #ctTravellerModal .btn:active:not(:hover),
+        #lcFamilyModal button:focus:not(:focus-visible):not(:hover),
+        #lcFamilyModal .btn:focus:not(:focus-visible):not(:hover),
+        #lcFamilyModal button:active:not(:hover),
+        #lcFamilyModal .btn:active:not(:hover),
+        #lcProfileModal button:focus:not(:focus-visible):not(:hover),
+        #lcProfileModal .btn:focus:not(:focus-visible):not(:hover),
+        #lcProfileModal button:active:not(:hover),
+        #lcProfileModal .btn:active:not(:hover),
+        #lcAttachModal button:focus:not(:focus-visible):not(:hover),
+        #lcAttachModal .btn:focus:not(:focus-visible):not(:hover),
+        #lcAttachModal button:active:not(:hover),
+        #lcAttachModal .btn:active:not(:hover),
+        #lcAttachViewerModal button:focus:not(:focus-visible):not(:hover),
+        #lcAttachViewerModal .btn:focus:not(:focus-visible):not(:hover),
+        #lcAttachViewerModal button:active:not(:hover),
+        #lcAttachViewerModal .btn:active:not(:hover),
+        #confirmTourModal button:focus:not(:focus-visible):not(:hover),
+        #confirmTourModal .btn:focus:not(:focus-visible):not(:hover),
+        #confirmTourModal button:active:not(:hover),
+        #confirmTourModal .btn:active:not(:hover),
+        #ctPaxDocsModal button:focus:not(:focus-visible):not(:hover),
+        #ctPaxDocsModal .btn:focus:not(:focus-visible):not(:hover),
+        #ctPaxDocsModal button:active:not(:hover),
+        #ctPaxDocsModal .btn:active:not(:hover) {
+            box-shadow: none;
+        }
+        .lead-contacts-page button:focus-visible,
+        .lead-contacts-page .btn:focus-visible,
+        .lead-contacts-page a.btn:focus-visible,
+        #ctTravellerModal button:focus-visible,
+        #ctTravellerModal .btn:focus-visible,
+        #lcFamilyModal button:focus-visible,
+        #lcFamilyModal .btn:focus-visible,
+        #lcProfileModal button:focus-visible,
+        #lcProfileModal .btn:focus-visible,
+        #lcAttachModal button:focus-visible,
+        #lcAttachModal .btn:focus-visible,
+        #lcAttachViewerModal button:focus-visible,
+        #lcAttachViewerModal .btn:focus-visible,
+        #confirmTourModal button:focus-visible,
+        #confirmTourModal .btn:focus-visible,
+        #ctPaxDocsModal button:focus-visible,
+        #ctPaxDocsModal .btn:focus-visible {
+            outline: 2px solid #2563eb;
+            outline-offset: 2px;
+        }
     </style>
 </head>
 <body class="hold-transition sidebar-mini layout-fixed">
@@ -1516,8 +1615,10 @@ function lcRelativeActivity(?string $createdAt): string
         <?php include __DIR__ . '/crm/includes/confirm_tour_modals.php'; ?>
         <?php include 'includes/footer-links.php'; ?>
         <link rel="stylesheet" href="crm/assets/quotation_confirm_tour_page.css?v=2">
-        <script src="crm/assets/quotation_confirm_tour.js?v=72"></script>
-        <script src="assets/lead_contacts.js?v=43"></script>
+        <link rel="stylesheet" href="assets/mz_orbit_loader.css?v=3">
+        <script src="assets/mz_orbit_loader.js?v=4"></script>
+        <script src="crm/assets/quotation_confirm_tour.js?v=76"></script>
+        <script src="assets/lead_contacts.js?v=44"></script>
     </div>
 </body>
 </html>

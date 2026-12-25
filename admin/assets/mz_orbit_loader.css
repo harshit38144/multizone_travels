@@ -1,0 +1,85 @@
+/* Reusable dual-orbit loader. Size and colour are set with CSS variables. */
+.mz-orbit-loader {
+    --mz-orbit-loader-size: 15px;
+    --mz-orbit-loader-color: #6d28d9;
+    --s: var(--mz-orbit-loader-size);
+    width: calc(var(--s) * 2.33);
+    aspect-ratio: 1;
+    display: inline-flex;
+    justify-content: space-between;
+    flex: 0 0 auto;
+    vertical-align: middle;
+}
+
+.mz-orbit-loader::before,
+.mz-orbit-loader::after {
+    content: "";
+    width: var(--s);
+    --_g: no-repeat radial-gradient(farthest-side, var(--mz-orbit-loader-color) 94%, #0000);
+    background: var(--_g) top, var(--_g) bottom;
+    background-size: 100% var(--s);
+    transform-origin: 50% calc(100% - var(--s) / 2);
+    animation: mzOrbitLoaderSpin 1s infinite;
+}
+
+.mz-orbit-loader::after {
+    transform-origin: 50% calc(var(--s) / 2);
+}
+
+@keyframes mzOrbitLoaderSpin {
+    70%,
+    100% {
+        transform: rotate(-270deg);
+    }
+}
+
+.mz-orbit-loader-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin: 0;
+    padding: 24px;
+    background: rgba(15, 23, 42, 0.34);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+
+.mz-orbit-loader-overlay.is-visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.mz-orbit-loader-overlay .mz-orbit-loader {
+    --mz-orbit-loader-size: 20px;
+}
+
+.mz-orbit-loader-overlay-text {
+    margin: 0;
+    color: #fff;
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: center;
+    text-shadow: 0 1px 10px rgba(15, 23, 42, 0.45);
+}
+
+html.mz-orbit-loader-lock,
+html.mz-orbit-loader-lock body {
+    overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mz-orbit-loader-overlay {
+        transition: none;
+    }
+}
