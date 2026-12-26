@@ -520,7 +520,6 @@ $boot = json_encode([
         .bk-tabs button[data-tab="completed"] { background: #f0fdf4; color: #15803d; }
         .bk-tabs button[data-tab="customer"] { background: #ecfeff; color: #0e7490; }
         .bk-tabs button[data-tab="supplier"] { background: #faf5ff; color: #7e22ce; }
-        .bk-tabs button[data-tab="timeline"] { background: #f8fafc; color: #475569; }
         .bk-tabs button:hover { filter: brightness(0.97); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
         .bk-tabs button.is-on,
         .bk-tabs button.is-on:hover {
@@ -1064,12 +1063,228 @@ $boot = json_encode([
             margin: 0.3rem 0;
             border-top: 1px solid #e2e8f0;
         }
+        #bkChart .modal-dialog { max-width: 1280px; width: calc(100% - 1.25rem); margin: 0.65rem auto; }
+        #bkChart .modal-content {
+            border: 0;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22);
+            max-height: calc(100vh - 1.5rem);
+        }
+        #bkChart .modal-header {
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(90deg, #c8102e 0%, #d4142a 48%, #be1026 100%);
+            border: 0;
+            color: #fff;
+            align-items: center;
+            padding: 0.95rem 1.15rem 0.95rem 1rem;
+        }
+        #bkChart .modal-header:before,
+        #bkChart .modal-header:after {
+            content: "";
+            position: absolute;
+            pointer-events: none;
+            background: rgba(255, 255, 255, 0.06);
+            transform: skewX(-24deg);
+        }
+        #bkChart .modal-header:before { right: 78px; top: -28px; width: 92px; height: 140px; }
+        #bkChart .modal-header:after { right: 18px; top: -36px; width: 54px; height: 150px; background: rgba(0, 0, 0, 0.08); }
+        #bkChart .bk-chart-brand { display: flex; align-items: center; gap: 0.8rem; position: relative; z-index: 1; min-width: 0; }
+        #bkChart .bk-chart-logo {
+            width: 46px;
+            height: 46px;
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.16);
+            color: #fff !important;
+            font-size: 1.35rem;
+            flex: 0 0 auto;
+        }
+        #bkChart .bk-chart-logo i { color: #fff !important; }
+        #bkChart .bk-chart-brand-copy { padding-left: 0.8rem; border-left: 1px solid rgba(255, 255, 255, 0.35); min-width: 0; }
+        #bkChart .modal-title { font-size: 1.28rem; font-weight: 800; margin: 0; line-height: 1.15; color: #fff !important; }
+        #bkChart .bk-chart-sub { display: block; margin-top: 0.18rem; font-size: 0.78rem; font-weight: 500; color: #fff !important; opacity: 0.95; }
+        #bkChart .modal-header .close,
+        #bkChart .modal-header .close span {
+            position: relative;
+            z-index: 1;
+            color: #fff !important;
+            opacity: 1 !important;
+            text-shadow: none;
+            font-size: 1.7rem;
+            font-weight: 300;
+            margin: 0;
+            padding: 0 0.15rem;
+            line-height: 1;
+            background: transparent;
+        }
+        #bkChart .modal-body {
+            background: #fff;
+            padding: 0.95rem 1rem 1rem;
+            max-height: calc(100vh - 118px);
+            overflow-y: auto;
+        }
+        #bkChart .bk-chart-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.78fr);
+            gap: 0.85rem;
+            align-items: stretch;
+        }
+        #bkChart .bk-chart-panel {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            border: 1px solid #f0d7db;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #fff;
+        }
+        #bkChart .bk-chart-panel-head {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: linear-gradient(90deg, #c8102e, #d7192f);
+            color: #fff;
+            font-size: 0.95rem;
+            font-weight: 800;
+            padding: 0.62rem 0.85rem;
+        }
+        #bkChart .bk-chart-panel-body { flex: 1 1 auto; padding: 0.7rem 0.7rem 0.55rem; min-width: 0; }
+        #bkChart .bk-chart-history-title {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            margin: 0.1rem 0.15rem 0.45rem;
+            color: #d4142a;
+            font-size: 0.9rem;
+            font-weight: 800;
+        }
+        #bkChart .bk-chart-table-wrap { overflow-x: auto; }
+        #bkChart .bk-chart-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        #bkChart .bk-chart-table th,
+        #bkChart .bk-chart-table td {
+            padding: 0.5rem 0.28rem;
+            border-bottom: 1px solid #eef1f5;
+            font-size: 0.74rem;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        #bkChart .bk-chart-table-supplier th:nth-child(2),
+        #bkChart .bk-chart-table-supplier td:nth-child(2) { width: 27%; }
+        #bkChart .bk-chart-table-supplier th:nth-child(3),
+        #bkChart .bk-chart-table-supplier td:nth-child(3) { width: 18%; }
+        #bkChart .bk-chart-table-supplier th:nth-child(7),
+        #bkChart .bk-chart-table-supplier td:nth-child(7) { width: 118px; }
+        #bkChart .bk-chart-table-supplier td:nth-child(2),
+        #bkChart .bk-chart-table-supplier td:nth-child(3) { white-space: normal; }
+        #bkChart .bk-chart-table-history th:nth-child(2),
+        #bkChart .bk-chart-table-history td:nth-child(2) { width: 24%; }
+        #bkChart .bk-chart-table-history th:nth-child(4),
+        #bkChart .bk-chart-table-history td:nth-child(4) { width: 24%; white-space: normal; }
+        #bkChart .bk-chart-table th {
+            color: #334155;
+            font-weight: 800;
+            background: #f4f5f7;
+        }
+        #bkChart .bk-chart-table th:first-child,
+        #bkChart .bk-chart-table td:first-child { width: 28px; color: #64748b; font-weight: 700; text-align: center; }
+        #bkChart .bk-chart-table td { color: #1e293b; font-weight: 600; }
+        #bkChart .bk-chart-table td.bk-chart-amt { font-weight: 800; }
+        #bkChart .bk-chart-svc { display: inline-flex; align-items: flex-start; gap: 0.35rem; font-weight: 800; color: #0f172a; white-space: normal; line-height: 1.25; }
+        #bkChart .bk-chart-svc i { margin-top: 0.12rem; flex: 0 0 auto; }
+        #bkChart .bk-chart-svc i { width: 14px; text-align: center; font-size: 0.78rem; }
+        #bkChart .bk-chart-svc.is-hotel i, #bkChart .bk-chart-svc.is-flight i, #bkChart .bk-chart-svc.is-land i, #bkChart .bk-chart-svc.is-sight i { color: #e11d48; }
+        #bkChart .bk-chart-svc.is-hotel i { color: #f59e0b; }
+        #bkChart .bk-chart-svc.is-car i, #bkChart .bk-chart-svc.is-train i, #bkChart .bk-chart-svc.is-other i { color: #e11d48; }
+        #bkChart .bk-pay-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.28rem;
+            border-radius: 999px;
+            padding: 0.16rem 0.48rem 0.16rem 0.22rem;
+            font-size: 0.68rem;
+            font-weight: 800;
+        }
+        #bkChart .bk-pay-status i {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-size: 0.52rem;
+        }
+        #bkChart .bk-pay-status.is-paid { background: #dcfce7; color: #15803d; }
+        #bkChart .bk-pay-status.is-paid i { background: #16a34a; }
+        #bkChart .bk-pay-status.is-partial { background: #ffedd5; color: #c2410c; }
+        #bkChart .bk-pay-status.is-partial i { background: #ea580c; }
+        #bkChart .bk-pay-status.is-unpaid { background: #fee2e2; color: #dc2626; }
+        #bkChart .bk-pay-status.is-unpaid i { background: #dc2626; }
+        #bkChart .bk-chart-method { display: inline-flex; align-items: center; gap: 0.38rem; font-weight: 700; }
+        #bkChart .bk-chart-method-ico {
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.62rem;
+            font-weight: 800;
+        }
+        #bkChart .bk-chart-method.is-upi .bk-chart-method-ico { background: #ede9fe; color: #6d28d9; font-size: 0.52rem; }
+        #bkChart .bk-chart-method.is-bank .bk-chart-method-ico { background: #dbeafe; color: #1d4ed8; }
+        #bkChart .bk-chart-method.is-cash .bk-chart-method-ico { background: #dcfce7; color: #15803d; }
+        #bkChart .bk-chart-method.is-card .bk-chart-method-ico { background: #e0e7ff; color: #4338ca; }
+        #bkChart .bk-chart-method.is-cheque .bk-chart-method-ico { background: #fef3c7; color: #b45309; }
+        #bkChart .bk-chart-method.is-other .bk-chart-method-ico { background: #f1f5f9; color: #475569; }
+        #bkChart .bk-chart-foot {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            margin: 0.15rem 0.7rem 0.7rem;
+            padding: 0.62rem 0.75rem;
+            border-radius: 10px;
+            background: #fdecee;
+        }
+        #bkChart .bk-chart-foot-title {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            color: #d4142a;
+            font-size: 0.84rem;
+            font-weight: 800;
+            white-space: nowrap;
+            padding-right: 0.7rem;
+            border-right: 1px solid #f3c5cb;
+        }
+        #bkChart .bk-chart-foot-metrics {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.4rem;
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        #bkChart .bk-chart-foot-metrics span { display: block; color: #94a3b8; font-size: 0.68rem; font-weight: 700; }
+        #bkChart .bk-chart-foot-metrics b { display: block; color: #0f172a; font-size: 0.92rem; font-weight: 800; }
+        #bkChart .bk-chart-foot-metrics b.is-paid { color: #16a34a; }
+        #bkChart .bk-chart-foot-metrics b.is-due { color: #dc2626; }
+        #bkChart .bk-chart-empty { color: #94a3b8; font-size: 0.82rem; padding: 0.7rem 0.2rem; }
+        @media (max-width: 991.98px) {
+            #bkChart .bk-chart-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 575.98px) {
+            #bkChart .bk-chart-foot { flex-direction: column; align-items: stretch; }
+            #bkChart .bk-chart-foot-title { border-right: 0; padding-right: 0; }
+            #bkChart .modal-title { font-size: 1.05rem; }
+        }
         .bk-foot { margin-top: 0.7rem; color: #64748b; font-size: 0.78rem; }
         .bk-pages button { height: 30px; min-width: 30px; border-radius: 8px; border: 1px solid #e6ebf2; background: #fff; font-weight: 700; }
         .bk-pages button.is-on { background: #e11d48; color: #fff; border-color: #e11d48; }
         .bk-empty { color: #94a3b8; padding: 1rem 0.2rem; }
-        .bk-time-item { display: grid; grid-template-columns: 16px 1fr auto; gap: 0.55rem; padding: 0.45rem 0; }
-        .bk-dot { width: 10px; height: 10px; border-radius: 50%; background: #e11d48; margin-top: 0.3rem; }
         #bkView .modal-header, #bkPay .modal-header { background: #e11d48; color: #fff; }
         #bkView .modal-header .close, #bkPay .modal-header .close { color: #fff; opacity: 1; text-shadow: none; }
         .bk-kv { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.28rem 0; font-size: 0.82rem; }
@@ -1092,11 +1307,49 @@ $boot = json_encode([
             display: flex;
             flex-direction: column;
         }
+        body.bk-page #confirmTourModal .modal-dialog {
+            max-width: min(1140px, calc(100vw - 1.25rem));
+        }
+        body.bk-page #confirmTourModal .modal-content,
+        body.bk-page #confirmTourModal .modal-body {
+            overflow-x: hidden;
+        }
+        body.bk-page #confirmTourModal .modal-body {
+            overflow-y: auto;
+        }
+        body.bk-page #confirmTourModal .ct-svc-table.ct-svc-v2 {
+            overflow-x: hidden !important;
+            overflow-y: visible;
+            max-width: 100%;
+        }
         body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-head,
         body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-row {
-            grid-template-columns: minmax(156px, 1.25fr) 112px minmax(128px, 1fr) 104px 100px 92px 118px 104px !important;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0 !important;
+            box-sizing: border-box;
+            grid-template-columns: minmax(0, 1.3fr) 92px minmax(0, 1.05fr) 84px 86px 78px 122px 108px !important;
+            column-gap: 0.38rem !important;
             align-items: center !important;
-            min-width: 1040px !important;
+            padding-left: 0.65rem !important;
+            padding-right: 0.65rem !important;
+        }
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-head > *,
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-row > * {
+            min-width: 0;
+        }
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-field .form-control {
+            width: 100%;
+            min-width: 0;
+        }
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-status-wrap,
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-actions,
+        body.bk-page #confirmTourModal .ct-svc-v2 .ct-paid-show {
+            white-space: nowrap;
+        }
+        body.bk-page #confirmTourModal .ct-detail-row.ct-row-highlight {
+            animation: none !important;
+            transform: none !important;
         }
         body.bk-page #confirmTourModal .ct-svc-v2 .ct-detail-head > div:first-child {
             text-align: left;
@@ -1221,7 +1474,6 @@ $boot = json_encode([
                         <button type="button" data-tab="completed"><i class="fas fa-check-circle" aria-hidden="true"></i><span class="bk-tab-label">Completed</span><span class="bk-tab-count">0</span></button>
                         <button type="button" data-tab="customer"><i class="fas fa-wallet" aria-hidden="true"></i><span class="bk-tab-label">Customer Payments</span><span class="bk-tab-count">0</span></button>
                         <button type="button" data-tab="supplier"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i><span class="bk-tab-label">Supplier Payments</span><span class="bk-tab-count">0</span></button>
-                        <button type="button" data-tab="timeline"><i class="fas fa-stream" aria-hidden="true"></i><span class="bk-tab-label">Timeline</span><span class="bk-tab-count">0</span></button>
                     </div>
                     <a class="bk-btn bk-btn-red bk-add-booking" href="crm/leads.php"><i class="fas fa-plus"></i> Add Booking</a>
                     </div>
@@ -1248,6 +1500,23 @@ $boot = json_encode([
         <div class="modal-content">
             <div class="modal-header"><h5 class="modal-title">Booking</h5><button type="button" class="close" data-dismiss="modal"><span>&times;</span></button></div>
             <div class="modal-body" id="bkViewBody"></div>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="bkChart" tabindex="-1" role="dialog" aria-labelledby="bkChartTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="bk-chart-brand">
+                    <span class="bk-chart-logo" aria-hidden="true"><i class="fas fa-coins"></i></span>
+                    <div class="bk-chart-brand-copy">
+                        <h5 class="modal-title" id="bkChartTitle">Payment Chart</h5>
+                        <span class="bk-chart-sub" id="bkChartSub"></span>
+                    </div>
+                </div>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body" id="bkChartBody"></div>
         </div>
     </div>
 </div>
@@ -1645,14 +1914,7 @@ $boot = json_encode([
             '<div class="bk-actions-more">' +
             '<button type="button" class="btn-icon btn-more bk-more" aria-haspopup="true" aria-expanded="false" title="More actions" aria-label="More actions"><i class="fas fa-ellipsis-v"></i></button>' +
             '<div class="bk-actions-menu" role="menu">' +
-            '<button type="button" class="dropdown-item" data-act="confirm" data-id="' + b.id + '"><i class="fas fa-check-circle text-muted"></i> Confirm Tour</button>' +
-            '<button type="button" class="dropdown-item" data-act="preview" data-id="' + b.id + '"><i class="far fa-eye text-muted"></i> Preview Quotation</button>' +
-            '<button type="button" class="dropdown-item" data-act="view" data-id="' + b.id + '"><i class="fas fa-info-circle text-muted"></i> Booking Details</button>' +
-            '<button type="button" class="dropdown-item" data-act="edit" data-id="' + b.id + '"><i class="fas fa-edit text-muted"></i> Edit Quotation</button>' +
-            '<button type="button" class="dropdown-item" data-act="itinerary" data-id="' + b.id + '"><i class="fas fa-route text-muted"></i> View Itinerary</button>' +
-            '<button type="button" class="dropdown-item" data-act="hotels" data-id="' + b.id + '"><i class="fas fa-hotel text-muted"></i> Hotel Bookings</button>' +
-            '<button type="button" class="dropdown-item" data-act="flights" data-id="' + b.id + '"><i class="fas fa-plane text-muted"></i> Flight Bookings</button>' +
-            '<button type="button" class="dropdown-item" data-act="pay" data-id="' + b.id + '"><i class="fas fa-rupee-sign text-muted"></i> Record Payment</button>' +
+            '<button type="button" class="dropdown-item" data-act="chart" data-id="' + b.id + '"><i class="fas fa-chart-pie text-muted"></i> View Chart</button>' +
             '<div class="dropdown-divider"></div>' +
             (b.phase === 'cancelled'
                 ? '<button type="button" class="dropdown-item" data-act="restore" data-id="' + b.id + '"><i class="fas fa-undo text-muted"></i> Restore Booking</button>'
@@ -1667,8 +1929,7 @@ $boot = json_encode([
             ongoing: list.filter(function (b) { return b.phase === 'ongoing'; }).length,
             completed: list.filter(function (b) { return b.phase === 'completed'; }).length,
             customer: (boot.customer_payments || []).filter(function (p) { return !!byId(p.quotation_id) && inSet(list, p.quotation_id); }).length,
-            supplier: (boot.supplier_payments || []).filter(function (p) { return inSet(list, p.quotation_id); }).length,
-            timeline: list.length
+            supplier: (boot.supplier_payments || []).filter(function (p) { return inSet(list, p.quotation_id); }).length
         };
         $('#bkTabs button').each(function () {
             var tab = $(this).data('tab');
@@ -1678,10 +1939,6 @@ $boot = json_encode([
         list.forEach(function (b) { ids[b.id] = true; });
         if (state.tab === 'customer' || state.tab === 'supplier') {
             renderLedger(state.tab, ids);
-            return;
-        }
-        if (state.tab === 'timeline') {
-            renderTimeline(tabbed(list));
             return;
         }
         closeBkSvcPopup();
@@ -1766,19 +2023,6 @@ $boot = json_encode([
         html += '</tbody></table></div>';
         $('#bkBody').html(html);
         renderPager(view.length, start, slice.length);
-    }
-    function renderTimeline(view) {
-        closeBkSvcPopup();
-        var sorted = view.slice().sort(function (a, b) { return String(a.start || '9999').localeCompare(String(b.start || '9999')); });
-        var pages = Math.max(1, Math.ceil(sorted.length / state.size));
-        if (state.page > pages) state.page = pages;
-        var start = (state.page - 1) * state.size;
-        var slice = sorted.slice(start, start + state.size);
-        var html = slice.length ? slice.map(function (b) {
-            return '<div class="bk-time-item"><span class="bk-dot"></span><div><b>' + esc(b.guest || b.code) + '</b><div class="bk-muted">' + esc(b.destination || 'Tour') + ' · ' + esc(b.code) + '</div></div><div><span class="bk-pill ' + statusClass(b) + '">' + esc(b.status) + '</span><div class="bk-muted">' + esc(b.start ? fmt(b.start) : 'Date not set') + '</div></div></div>';
-        }).join('') : '<div class="bk-empty">No bookings in this timeline.</div>';
-        $('#bkBody').html(html);
-        renderPager(sorted.length, start, slice.length);
     }
     function renderPager(total, start, shown) {
         var pages = Math.max(1, Math.ceil(total / state.size));
@@ -1904,6 +2148,171 @@ $boot = json_encode([
         if (data.resource && data.resource !== 'bookings' && data.resource !== 'all') return;
         refreshBookingsData({ highlightId: data.quotationId || data.id || 0 });
     });
+    function chartMoney(n) {
+        return money(Math.round((parseFloat(n) || 0) * 100) / 100);
+    }
+    function chartStatus(total, paid) {
+        total = Math.round((parseFloat(total) || 0) * 100) / 100;
+        paid = Math.round((parseFloat(paid) || 0) * 100) / 100;
+        if (total > 0.009 && paid + 0.009 >= total) return 'paid';
+        if (paid > 0.009) return 'partial';
+        return 'unpaid';
+    }
+    function chartStatusLabel(status) {
+        if (status === 'paid') return 'Paid';
+        if (status === 'partial') return 'Partially Paid';
+        return 'Unpaid';
+    }
+    function chartStatusBadge(status) {
+        var icon = status === 'paid' ? 'fa-check' : (status === 'partial' ? 'fa-clock' : 'fa-times');
+        return '<span class="bk-pay-status is-' + status + '"><i class="fas ' + icon + '"></i>' + chartStatusLabel(status) + '</span>';
+    }
+    function chartServiceMeta(svc) {
+        var key = String((svc && svc.key) || '');
+        var map = {
+            hotels: { icon: 'fas fa-crown', cls: 'is-hotel' },
+            flight: { icon: 'fas fa-plane', cls: 'is-flight' },
+            land_package: { icon: 'fas fa-layer-group', cls: 'is-land' },
+            tours: { icon: 'fas fa-map-marker-alt', cls: 'is-sight' },
+            transfers: { icon: 'fas fa-car', cls: 'is-car' },
+            train: { icon: 'fas fa-train', cls: 'is-train' },
+            visa: { icon: 'fas fa-stamp', cls: 'is-other' },
+            cruise: { icon: 'fas fa-ship', cls: 'is-other' },
+            forex: { icon: 'fas fa-exchange-alt', cls: 'is-other' },
+            travel_insurance: { icon: 'fas fa-shield-alt', cls: 'is-other' }
+        };
+        var meta = map[key] || { icon: 'fas fa-concierge-bell', cls: 'is-other' };
+        var label = String((svc && svc.label) || '').toLowerCase();
+        if (label.indexOf('landmark') !== -1) return { icon: 'fas fa-map-marker-alt', cls: 'is-sight' };
+        if (label.indexOf('maharaja') !== -1) return { icon: 'fas fa-crown', cls: 'is-hotel' };
+        return meta;
+    }
+    function chartMethodMeta(method) {
+        var value = String(method || '').toLowerCase();
+        if (value.indexOf('upi') !== -1) return { cls: 'is-upi', mark: 'UPI' };
+        if (value.indexOf('bank') !== -1) return { cls: 'is-bank', icon: 'fas fa-university' };
+        if (value.indexOf('cash') !== -1) return { cls: 'is-cash', icon: 'fas fa-money-bill-wave' };
+        if (value.indexOf('card') !== -1) return { cls: 'is-card', icon: 'fas fa-credit-card' };
+        if (value.indexOf('cheque') !== -1 || value.indexOf('check') !== -1) return { cls: 'is-cheque', icon: 'fas fa-money-check-alt' };
+        return { cls: 'is-other', icon: 'fas fa-wallet' };
+    }
+    function chartMethodBadge(method) {
+        var meta = chartMethodMeta(method);
+        var mark = meta.mark ? esc(meta.mark) : '<i class="' + meta.icon + '"></i>';
+        return '<span class="bk-chart-method ' + meta.cls + '"><span class="bk-chart-method-ico">' + mark + '</span>' + esc(method || '—') + '</span>';
+    }
+    function chartFoot(title, labels, values) {
+        return '<div class="bk-chart-foot">' +
+            '<div class="bk-chart-foot-title"><i class="fas fa-coins"></i><span>' + title + '</span></div>' +
+            '<div class="bk-chart-foot-metrics">' +
+                '<div><span>' + labels[0] + '</span><b>' + esc(chartMoney(values[0])) + '</b></div>' +
+                '<div><span>' + labels[1] + '</span><b class="is-paid">' + esc(chartMoney(values[1])) + '</b></div>' +
+                '<div><span>' + labels[2] + '</span><b class="is-due">' + esc(chartMoney(values[2])) + '</b></div>' +
+            '</div></div>';
+    }
+    function renderChart(booking, customerPayments) {
+        booking = booking || {};
+        var services = Array.isArray(booking.services) ? booking.services : [];
+        var seen = {};
+        var supplierTotal = 0;
+        var supplierPaid = 0;
+        var serviceRows = '';
+        var serviceNo = 0;
+        services.forEach(function (svc) {
+            var uid = String(svc.uid || '');
+            var key = uid || (String(svc.key || '') + '|' + String(svc.label || '') + '|' + String(svc.supplier || ''));
+            if (seen[key]) return;
+            seen[key] = true;
+            var total = Math.round((parseFloat(svc.total) || 0) * 100) / 100;
+            var paid = Math.round((parseFloat(svc.paid) || 0) * 100) / 100;
+            var balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+            var status = chartStatus(total, paid);
+            var meta = chartServiceMeta(svc);
+            serviceNo += 1;
+            supplierTotal += total;
+            supplierPaid += paid;
+            serviceRows += '<tr>' +
+                '<td>' + serviceNo + '</td>' +
+                '<td><span class="bk-chart-svc ' + meta.cls + '"><i class="' + meta.icon + '"></i>' + esc(svc.label || svc.key || 'Service') + '</span></td>' +
+                '<td>' + esc(svc.supplier || '—') + '</td>' +
+                '<td>' + esc(chartMoney(total)) + '</td>' +
+                '<td>' + esc(chartMoney(paid)) + '</td>' +
+                '<td>' + esc(chartMoney(balance)) + '</td>' +
+                '<td>' + chartStatusBadge(status) + '</td>' +
+                '</tr>';
+        });
+        supplierTotal = Math.round(supplierTotal * 100) / 100;
+        supplierPaid = Math.round(supplierPaid * 100) / 100;
+        var supplierBalance = Math.max(0, Math.round((supplierTotal - supplierPaid) * 100) / 100);
+        var customerTotal = Math.round((parseFloat(booking.total) || 0) * 100) / 100;
+        var customerPaid = Math.round((parseFloat(booking.customer_paid) || 0) * 100) / 100;
+        var customerBalance = Math.max(0, Math.round((customerTotal - customerPaid) * 100) / 100);
+        var history = (customerPayments || []).filter(function (p) {
+            return parseInt(p.quotation_id, 10) === parseInt(booking.id, 10);
+        }).slice().sort(function (a, b) {
+            var dateCmp = String(b.date || '').localeCompare(String(a.date || ''));
+            if (dateCmp) return dateCmp;
+            return (parseInt(b.id, 10) || 0) - (parseInt(a.id, 10) || 0);
+        });
+        var historyRows = history.map(function (p, index) {
+            return '<tr>' +
+                '<td>' + (index + 1) + '</td>' +
+                '<td>' + esc(p.date ? fmt(p.date) : '—') + '</td>' +
+                '<td>' + chartMethodBadge(p.method) + '</td>' +
+                '<td>' + esc(p.reference || '—') + '</td>' +
+                '<td class="bk-chart-amt">' + esc(chartMoney(p.amount)) + '</td>' +
+                '</tr>';
+        }).join('');
+        $('#bkChartTitle').text('Payment Chart');
+        $('#bkChartSub').text('Booking ID: ' + (booking.code || 'Booking') + '  |  Customer: ' + (booking.guest || '—'));
+        $('#bkChartBody').html(
+            '<div class="bk-chart-grid">' +
+                '<section class="bk-chart-panel">' +
+                    '<div class="bk-chart-panel-head"><i class="fas fa-truck"></i> Supplier Payments</div>' +
+                    '<div class="bk-chart-panel-body">' +
+                        (serviceRows
+                            ? '<div class="bk-chart-table-wrap"><table class="bk-chart-table bk-chart-table-supplier"><thead><tr><th>#</th><th>Service</th><th>Supplier</th><th>Total Cost</th><th>Paid</th><th>Outstanding</th><th>Status</th></tr></thead><tbody>' + serviceRows + '</tbody></table></div>'
+                            : '<div class="bk-chart-empty">No supplier services on this booking. Totals are ₹0.</div>') +
+                    '</div>' +
+                    chartFoot('Supplier Total', ['Total Cost', 'Paid', 'Outstanding'], [supplierTotal, supplierPaid, supplierBalance]) +
+                '</section>' +
+                '<section class="bk-chart-panel">' +
+                    '<div class="bk-chart-panel-head"><i class="fas fa-users"></i> Customer Payments</div>' +
+                    '<div class="bk-chart-panel-body">' +
+                        '<div class="bk-chart-history-title"><i class="fas fa-file-invoice"></i> Payment History</div>' +
+                        (historyRows
+                            ? '<div class="bk-chart-table-wrap"><table class="bk-chart-table bk-chart-table-history"><thead><tr><th>#</th><th>Payment Date</th><th>Payment Method</th><th>Reference ID</th><th>Amount</th></tr></thead><tbody>' + historyRows + '</tbody></table></div>'
+                            : '<div class="bk-chart-empty">No customer payments recorded. Amount received is ₹0.</div>') +
+                    '</div>' +
+                    chartFoot('Customer Total', ['Total Amount', 'Received', 'Outstanding'], [customerTotal, customerPaid, customerBalance]) +
+                '</section>' +
+            '</div>'
+        );
+    }
+    function openChart(id) {
+        id = parseInt(id, 10) || 0;
+        $('#bkChartTitle').text('Payment Chart');
+        $('#bkChartSub').text('Loading payment details…');
+        $('#bkChartBody').html('<div class="bk-chart-empty">Loading payment details…</div>');
+        $('#bkChart').modal('show');
+        $.post('crm/ajax/confirmed_bookings.php', { action: 'list' }, function (res) {
+            if (!res || !res.success) {
+                $('#bkChartBody').html('<div class="bk-chart-empty">Could not load payment details.</div>');
+                return;
+            }
+            var booking = null;
+            (res.bookings || []).forEach(function (row) {
+                if (parseInt(row.id, 10) === id) booking = row;
+            });
+            if (!booking) {
+                $('#bkChartBody').html('<div class="bk-chart-empty">This booking is no longer available.</div>');
+                return;
+            }
+            renderChart(booking, res.customer_payments || []);
+        }, 'json').fail(function () {
+            $('#bkChartBody').html('<div class="bk-chart-empty">Could not load payment details.</div>');
+        });
+    }
     function openView(b) {
         var services = (b.services || []).map(function (s) {
             return '<div class="bk-kv"><span>' + esc(s.label) + (s.supplier ? ' · ' + esc(s.supplier) : '') + '</span><b>' + esc(money(s.paid)) + ' / ' + esc(money(s.total)) + '</b></div>';
@@ -1978,6 +2387,7 @@ $boot = json_encode([
             }
             return;
         }
+        if (act === 'chart') openChart(b.id);
         if (act === 'view') openView(b);
         if (act === 'pay') openPay(b);
         if (act === 'edit' || act === 'itinerary' || act === 'flights') window.location.href = 'crm/quotation_generator.php?id=' + b.id;
@@ -2324,7 +2734,7 @@ $boot = json_encode([
         setSummaryCollapsed(!summaryCollapsed(), true);
     });
     $('#bkExport').on('click', function () {
-        var list = state.tab === 'all' || state.tab === 'upcoming' || state.tab === 'ongoing' || state.tab === 'completed' ? sortBookings(tabbed(filtered())) : (state.tab === 'timeline' ? tabbed(filtered()) : filtered());
+        var list = state.tab === 'all' || state.tab === 'upcoming' || state.tab === 'ongoing' || state.tab === 'completed' ? sortBookings(tabbed(filtered())) : filtered();
         var head = ['Booking ID', 'Lead', 'Customer', 'Phone', 'Destination', 'Travel start', 'Travel end', 'Pax', 'Tour type', 'Total', 'Customer paid', 'Customer balance', 'Supplier paid', 'Supplier balance', 'Status'];
         var body = list.map(function (b) {
             return [b.code, b.lead_uid, b.guest, b.phone, b.destination, b.start, b.end, b.pax, b.tour_type, b.total, b.customer_paid, b.customer_balance, b.supplier_paid, b.supplier_balance, b.status];
@@ -2545,6 +2955,29 @@ $boot = json_encode([
             entry.row.style.order = String(index + 1);
         });
         applying = false;
+        window.setTimeout(scrollHighlightedServiceRow, 0);
+    }
+    function lockConfirmTourSideScroll() {
+        var modal = document.getElementById('confirmTourModal');
+        if (!modal) return;
+        var nodes = [modal, modal.querySelector('.modal-dialog'), modal.querySelector('.modal-content'), modal.querySelector('.modal-body'), modal.querySelector('.ct-svc-table')];
+        nodes.forEach(function (node) {
+            if (node && node.scrollLeft) node.scrollLeft = 0;
+        });
+    }
+    function scrollHighlightedServiceRow() {
+        var modal = document.getElementById('confirmTourModal');
+        if (!modal || !modal.classList.contains('show')) return;
+        var body = modal.querySelector('.modal-body');
+        var row = modal.querySelector('#ctDetailRows .ct-detail-row.ct-row-highlight');
+        lockConfirmTourSideScroll();
+        if (!body || !row) return;
+        var bodyRect = body.getBoundingClientRect();
+        var rowRect = row.getBoundingClientRect();
+        if (rowRect.top < bodyRect.top + 8 || rowRect.bottom > bodyRect.bottom - 8) {
+            body.scrollTop += rowRect.top - bodyRect.top - 16;
+        }
+        lockConfirmTourSideScroll();
     }
     function quotationId() {
         var input = document.getElementById('ctQuotationId');
@@ -2599,6 +3032,30 @@ $boot = json_encode([
             queueSort();
         }
     }, true);
+    document.addEventListener('scroll', function (e) {
+        var target = e.target;
+        if (!target || !target.closest || !target.closest('#confirmTourModal')) return;
+        if (target.scrollLeft) target.scrollLeft = 0;
+    }, true);
+    if (window.MutationObserver) {
+        var confirmTourModalEl = document.getElementById('confirmTourModal');
+        if (confirmTourModalEl) {
+            new MutationObserver(function () {
+                if (!confirmTourModalEl.classList.contains('show')) return;
+                lockConfirmTourSideScroll();
+                if (confirmTourModalEl.querySelector('.ct-detail-row.ct-row-highlight')) {
+                    scrollHighlightedServiceRow();
+                }
+            }).observe(confirmTourModalEl, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
+        }
+    }
+    if (window.jQuery) {
+        window.jQuery(document).on('shown.bs.modal', '#confirmTourModal', function () {
+            lockConfirmTourSideScroll();
+            window.setTimeout(scrollHighlightedServiceRow, 120);
+            window.setTimeout(scrollHighlightedServiceRow, 360);
+        });
+    }
 })();
 </script>
 </body>
